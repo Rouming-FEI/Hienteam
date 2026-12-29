@@ -62,6 +62,14 @@ them.
   Resume on the same Worker or send the task description to another one.
   Local edits stay in the original checkout. Open 去验收 to inspect the
   submitted report and decide whether to accept the work.
+- **Execution plan (执行计划)** — describe a requirement and choose 生成计划
+  to request a draft from the project Lead. 手动拆解 works without a model
+  request. Edit the proposed tasks, roles and prerequisites. The preview
+  groups independent tasks by execution order. Drafts stay in the current
+  browser tab across reloads. 开始执行 saves the plan to the project's
+  board and starts a new Worker in the project directory for the first
+  ready task. Assign the remaining tasks from the board as prerequisites
+  pass review. Reopen a started plan from 已启动的计划.
 - **Agent status (Agent 状态)** — see each agent's runtime state, activity and
   model alongside the session's assignments. Expand 工作详情 for objective
   progress and the checkout's local changes. Only opening the conversation
@@ -185,6 +193,11 @@ clients. The two open decisions stay put. Open **调整文件工具栏按钮和�
 and expand **代码变更**. Run **Git 空白检查**, then accept or return the task.
 After a return, send **提交审查** in the same worker session to try another
 round. Demo mode ignores custom checks and makes no model requests.
+
+To try planning, enter “增加登录功能，支持邮箱登录、记住密码和退出登录” in
+执行计划. The offline demo uses a local template to simulate the Lead's
+proposal. After starting the plan, open the new Worker's session and send
+提交审查 to try the normal review flow.
 
 Type `r` and Enter in the terminal to restart on the same port with the same
 history and board. Type `q` and Enter to stop and remove this run's temporary
