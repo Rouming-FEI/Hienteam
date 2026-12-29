@@ -8,8 +8,8 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import type { Workspace, Project, SystemStatus, SearchHit } from "../state/useServer";
-import { groupWorkspaces, isGroupExpanded, type WorkspaceGroup } from "./groups";
+import type { Workspace, SystemStatus, SearchHit } from "../state/useServer";
+import { isGroupExpanded, type WorkspaceDirectory, type WorkspaceGroup } from "./groups";
 import { isAgentActive } from "../workspace/agents";
 import { Icon } from "../panels/Icon";
 import { formatRelative } from "../format";
@@ -33,8 +33,7 @@ export interface SidebarFilesPaneConfig {
 }
 
 export interface SidebarProps {
-  workspaces: Workspace[];
-  projects?: Project[];
+  directory: WorkspaceDirectory;
   activeWsId: string | null;
   connected: boolean;
   groupOverrides: Record<string, boolean>;
@@ -82,7 +81,7 @@ export interface SidebarProps {
 
 export const Sidebar = memo(function Sidebar(p: SidebarProps) {
   const now = p.now ?? Date.now();
-  const known = new Set((p.projects ?? []).map((pr) => pr.id));
+  const { groups, projects: known } = p.directory;
   const panesRef = useRef<HTMLDivElement>(null);
   const wsPaneRef = useRef<HTMLElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -172,32 +171,23 @@ export const Sidebar = memo(function Sidebar(p: SidebarProps) {
     );
   };
 
-  const groups = groupWorkspaces(p.workspaces, p.projects);
   const live = groups.filter((g) => !g.project?.archivedAt);
-  const { archiveList, renderArchives, hasArchived } = useArchives(p, groups, now, deleteButton);
+  const { archiveList, renderArchives, hasArchived } = useArchives(p, now, deleteButton);
 
   const renderGroup = (g: WorkspaceGroup, shelf = false) => {
-    const expanded = isGroupExpanded(
-      g,
-      p.groupOverrides,
-      now,
-      [...g.workspaces, ...g.archived].some((w) => w.id === p.activeWsId),
-    );
+    const isActive = (w: Workspace) => w.id === p.activeWsId;
+    const current = g.workspaces.some(isActive) || g.archived.some(isActive);
+    const expanded = isGroupExpanded(g, p.groupOverrides, now, current);
     const toggle = () => p.onToggleGroup(g.key, !expanded);
-    const lead = g.project
-      ? [...g.workspaces, ...g.archived].find((w) => w.projectLink?.role === "lead")
-      : undefined;
-    const items = g.workspaces.filter((w) => w !== lead);
+    const isLead = (w: Workspace) => w.projectLink?.role === "lead";
+    const lead = g.project ? (g.workspaces.find(isLead) ?? g.archived.find(isLead)) : undefined;
+    const items = lead ? g.workspaces.filter((w) => w !== lead) : g.workspaces;
     const past = g.archived.filter((w) => w !== lead);
     const leadUnread = lead?.unread ?? 0;
     const hasContent = items.length > 0 || past.length > 0;
-    const current = [...g.workspaces, ...g.archived].some((w) => w.id === p.activeWsId);
     const leadActive = !!lead && lead.id === p.activeWsId;
     const leadPreview = lead ? p.workspacePreviews?.get(lead.id) : undefined;
-    const leadProject =
-      lead?.projectLink?.role === "lead" && known.has(lead.projectLink.projectId)
-        ? lead.projectLink.projectId
-        : null;
+    const leadProject = lead ? g.project?.id : null;
     const menuOpen = projectMenu?.key === g.key;
     const hasOverflowMenu = Boolean(
       lead ||

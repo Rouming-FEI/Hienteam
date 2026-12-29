@@ -8,11 +8,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, fireEvent, act, waitFor } from "@testing-library/react";
 import { App } from "../src/App";
+import { clearBranchDiffMetaCache } from "../src/workbench/branchDiffCache";
 import { DocumentHost, type DocumentViewerProps } from "../src/workbench/DocumentHost";
 import { ExplorerView } from "../src/workbench/ExplorerView";
 import { parseDiff } from "../src/panels/ChangesView";
 import type { Project, Workspace } from "../src/state/useServer";
 import { FakeSocket } from "./fakeSocket";
+import { deferred } from "./deferred";
 
 const NOW = Date.now();
 const ws = (id: string, over: Partial<Workspace> = {}): Workspace => ({
@@ -271,6 +273,236 @@ describe("Phase 1 workbench integration", () => {
     // Alt+W closes the active tab and returns to Chat-only.
     fireEvent.keyDown(window, { key: "w", altKey: true });
     expect(document.querySelector(".workbench-editor")).toBeNull();
+  });
+
+  it("opens .markdown chat references in Preview and supports switching to Source", async () => {
+    const { sock, getByRole } = boot();
+    sock.receive({
+      type: "workspace_messages",
+      workspaceId: "lead",
+      hasMore: false,
+      messages: [
+        {
+          id: "guide",
+          kind: "agent",
+          agentId: "lead-a",
+          content: "See `docs/guide.markdown`.",
+          status: "done",
+          timestamp: NOW,
+        },
+      ],
+    });
+    fireEvent.click(document.querySelector(".message-content .file-ref")!);
+    await act(() => vi.dynamicImportSettled());
+    await waitFor(() => expect(document.querySelector(".workbench-editor .md-doc")).not.toBeNull());
+    fireEvent.click(getByRole("button", { name: "Source" }));
+    expect(document.querySelector(".workbench-editor .code-text")?.textContent).toContain(
+      "const a",
+    );
+    fireEvent.click(getByRole("button", { name: "Preview" }));
+    expect(document.querySelector(".workbench-editor .md-doc")).not.toBeNull();
+  });
+
+  async function pinBeforeRootsLoad() {
+    const roots = deferred<Response>();
+    const baseFetch = vi.mocked(fetch).getMockImplementation()!;
+    vi.stubGlobal("fetch", (url: string) =>
+      url.startsWith("api/files/roots?") ? roots.promise : baseFetch(url),
+    );
+    const view = boot();
+    fireEvent.click(document.querySelector(".sidebar-files-pane .sidebar-pane-toggle")!);
+    await act(() => vi.dynamicImportSettled());
+    fireEvent.click(await view.findByTitle("src"));
+    fireEvent.doubleClick(await view.findByText("index.ts"));
+    await act(() => vi.dynamicImportSettled());
+    expect(document.querySelector(".wb-tab:not(.wb-tab-preview)")?.textContent).toContain(
+      "index.ts",
+    );
+    vi.stubGlobal("fetch", baseFetch);
+    await act(async () => {
+      roots.resolve(await baseFetch("api/files/roots?ws=lead"));
+    });
+    await waitFor(() =>
+      expect(document.querySelector('[data-tree-key="file:r-main:src/index.ts"]')).not.toBeNull(),
+    );
+    return view;
+  }
+
+  function blockCanonicalSave() {
+    const save = localStorage.setItem.bind(localStorage);
+    return vi.spyOn(localStorage, "setItem").mockImplementation((key, value) => {
+      if (key === "workbench:v1:scope:local:p1:r-main") throw new DOMException("Quota exceeded");
+      save(key, value);
+    });
+  }
+
+  it.each(["immediate", "recovered"])(
+    "does not re-import closed tabs or collapsed directories after canonical save (%s)",
+    async (storage) => {
+      const blocked = storage === "recovered" ? blockCanonicalSave() : null;
+      const view = await pinBeforeRootsLoad();
+      blocked?.mockRestore();
+      fireEvent.click(document.querySelector(".wb-tab-close")!);
+      fireEvent.click(view.getByTitle("src"));
+      view.unmount();
+
+      boot();
+      await waitFor(() =>
+        expect(document.querySelector('[data-tree-key="file:r-main:README.md"]')).not.toBeNull(),
+      );
+      const src = document.querySelector('[data-tree-key="dir:r-main:src"]');
+      expect(src?.getAttribute("aria-expanded")).toBe("false");
+      fireEvent.click(document.querySelector('[data-tree-key="file:r-main:README.md"]')!);
+      await act(() => vi.dynamicImportSettled());
+      expect(document.querySelector(".wb-tabbar")?.textContent).not.toContain("index.ts");
+      expect(document.querySelector(".wb-tab")?.textContent).toContain("README.md");
+    },
+  );
+
+  it("keeps fallback pins and expanded folders when saving the canonical scope fails", async () => {
+    const blocked = blockCanonicalSave();
+    const view = await pinBeforeRootsLoad();
+    view.unmount();
+    blocked.mockRestore();
+
+    boot();
+    await waitFor(() =>
+      expect(document.querySelector('[data-tree-key="file:r-main:src/index.ts"]')).not.toBeNull(),
+    );
+    expect(document.querySelector(".wb-tab")?.textContent).toContain("index.ts");
+  });
+
+  it("refreshes a pinned branch diff and its rename after rebase and on Local reload", async () => {
+    const baseFetch = vi.mocked(fetch).getMockImplementation()!;
+    const superseded = deferred<Response>();
+    const fileQueries: URLSearchParams[] = [];
+    const path = "src/index.ts";
+    const before = "a".repeat(40);
+    const after = "b".repeat(40);
+    const changes = (against: string, oldPath?: string) =>
+      Response.json({
+        top: "/repo/main",
+        branch: "feature",
+        base: "origin/main",
+        against,
+        files: [{ path, oldPath, status: oldPath ? "renamed" : "modified", added: 1, removed: 0 }],
+        truncated: false,
+      });
+    let branchReads = 0;
+    vi.stubGlobal("fetch", (url: string) => {
+      if (url.startsWith("api/diff?") && url.includes("mode=branch")) {
+        branchReads++;
+        if (branchReads === 1) return Promise.resolve(changes(before, "src/old.ts"));
+        if (branchReads === 2) return superseded.promise;
+        return Promise.resolve(changes(after));
+      }
+      if (url.startsWith("api/diff/file?")) {
+        const query = new URLSearchParams(url.split("?")[1]);
+        fileQueries.push(query);
+        const text = query.get("against") === after ? "rebased" : "original";
+        return Promise.resolve(
+          Response.json({
+            path,
+            binary: false,
+            truncated: false,
+            diff: `@@ -0,0 +1 @@\n+${text}\n`,
+          }),
+        );
+      }
+      return baseFetch(url);
+    });
+    const view = boot();
+    fireEvent.click(document.querySelector(".files-changes-toggle")!);
+    await act(() => vi.dynamicImportSettled());
+    fireEvent.click(document.querySelector(".files-scope-trigger")!);
+    fireEvent.click(view.getByRole("menuitemradio", { name: /Branch/ }));
+    fireEvent.click(await view.findByTitle("src/old.ts → src/index.ts"));
+    await act(() => vi.dynamicImportSettled());
+    const diff = () => document.querySelector(".diff-view")?.textContent;
+    expect(diff()).toContain("original");
+    expect(fileQueries[0].get("against")).toBe(before);
+    expect(fileQueries[0].get("old")).toBe("src/old.ts");
+    fireEvent.doubleClick(view.getByRole("tab", { name: /Diff/ }));
+
+    const refresh = () => {
+      fireEvent.click(view.getByLabelText("More Explorer actions"));
+      fireEvent.click(view.getByRole("menuitem", { name: "Refresh" }));
+    };
+    refresh();
+    expect(branchReads).toBe(2);
+    expect(diff()).toContain("original");
+    refresh();
+    await waitFor(() => expect(diff()).toContain("rebased"));
+    expect(branchReads).toBe(3);
+    await act(async () => {
+      superseded.resolve(changes(before, "src/old.ts"));
+      await superseded.promise;
+    });
+    expect(diff()).toContain("rebased");
+    expect(fileQueries).toHaveLength(2);
+    expect(fileQueries[1].get("against")).toBe(after);
+    expect(fileQueries[1].has("old")).toBe(false);
+    expect(view.getByTitle("src/index.ts").classList.contains("git-modified")).toBe(true);
+
+    fireEvent.click(document.querySelector(".files-scope-trigger")!);
+    fireEvent.click(view.getByRole("menuitemradio", { name: /Local changes/ }));
+    view.unmount();
+    clearBranchDiffMetaCache();
+    boot();
+    await waitFor(() => expect(diff()).toContain("rebased"));
+    expect(branchReads).toBe(4);
+    expect(fileQueries[2].get("against")).toBe(after);
+    expect(fileQueries[2].has("old")).toBe(false);
+  });
+
+  it("invalidates a pinned branch diff when refreshing Local with its source active", async () => {
+    const view = boot();
+    fireEvent.click(document.querySelector(".files-changes-toggle")!);
+    await act(() => vi.dynamicImportSettled());
+    fireEvent.click(document.querySelector(".files-scope-trigger")!);
+    fireEvent.click(view.getByRole("menuitemradio", { name: /Branch/ }));
+    fireEvent.doubleClick(await view.findByTitle("src/index.ts"));
+    await act(() => vi.dynamicImportSettled());
+    await waitFor(() => expect(document.querySelector(".diff-view")).not.toBeNull());
+    fireEvent.click(view.getByTitle("Open source file"));
+    fireEvent.click(document.querySelector(".files-scope-trigger")!);
+    fireEvent.click(view.getByRole("menuitemradio", { name: /Local changes/ }));
+    await waitFor(() => expect(document.querySelector(".code-text")).not.toBeNull());
+
+    const after = "c".repeat(40);
+    const baseFetch = vi.mocked(fetch).getMockImplementation()!;
+    const files: URLSearchParams[] = [];
+    vi.stubGlobal("fetch", (url: string) => {
+      if (url.startsWith("api/diff?") && url.includes("mode=branch")) {
+        return Promise.resolve(
+          Response.json({
+            top: "/repo/main",
+            branch: "feature",
+            base: "origin/release",
+            against: after,
+            files: [
+              {
+                path: "src/index.ts",
+                oldPath: "src/start.ts",
+                status: "renamed",
+                added: 1,
+                removed: 0,
+              },
+            ],
+            truncated: false,
+          }),
+        );
+      }
+      if (url.startsWith("api/diff/file?")) files.push(new URLSearchParams(url.split("?")[1]));
+      return baseFetch(url);
+    });
+    fireEvent.click(view.getByLabelText("More Explorer actions"));
+    fireEvent.click(view.getByRole("menuitem", { name: "Refresh" }));
+    fireEvent.click(view.getByRole("tab", { name: /Diff/ }));
+    await waitFor(() =>
+      expect(document.querySelector(".wb-pill-diff")?.textContent).toBe("vs release"),
+    );
+    expect(files.map((q) => [q.get("against"), q.get("old")])).toEqual([[after, "src/start.ts"]]);
   });
 
   it("falls back cleanly in Quick Open when /api/files/list returns 404, and shows Explorer truncation", async () => {

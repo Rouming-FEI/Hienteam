@@ -26,13 +26,10 @@ export function isArchived(ws: Workspace): boolean {
   return ws.archivedAt != null;
 }
 
-// Archived workspaces no project holds, in a flat section of their own,
-// newest first; a project's are listed under it.
-export function archivedWorkspaces(workspaces: Workspace[], projects: Project[] = []): Workspace[] {
-  const known = new Set(projects.map((p) => p.id));
-  return workspaces
-    .filter((w) => isArchived(w) && !(w.projectLink && known.has(w.projectLink.projectId)))
-    .sort((a, b) => lastActive(b) - lastActive(a));
+export interface WorkspaceDirectory {
+  groups: WorkspaceGroup[];
+  archived: Workspace[];
+  projects: ReadonlyMap<string, Project>;
 }
 
 // Two-level sidebar: live workspaces grouped by folder, groups sorted by most
@@ -41,37 +38,47 @@ export function archivedWorkspaces(workspaces: Workspace[], projects: Project[] 
 export function groupWorkspaces(
   workspaces: Workspace[],
   projects: Project[] = [],
-): WorkspaceGroup[] {
+): WorkspaceDirectory {
   const byId = new Map(projects.map((p) => [p.id, p]));
-  const byKey = new Map<string, { live: Workspace[]; archived: Workspace[] }>();
+  const byKey = new Map<string, WorkspaceGroup>();
+  const archived: Workspace[] = [];
   for (const ws of workspaces) {
     const project = ws.projectLink && byId.get(ws.projectLink.projectId);
     // Archived ones without a project are in the flat archived section.
-    if (isArchived(ws) && !project) continue;
+    const past = isArchived(ws);
+    if (past && !project) {
+      archived.push(ws);
+      continue;
+    }
     const key = project ? `project:${project.id}` : ws.cwd || "(no path)";
-    let entry = byKey.get(key);
-    if (!entry) byKey.set(key, (entry = { live: [], archived: [] }));
-    (isArchived(ws) ? entry.archived : entry.live).push(ws);
+    let group = byKey.get(key);
+    if (!group) {
+      group = {
+        key,
+        label: project?.name ?? key.split("/").filter(Boolean).pop() ?? key,
+        project,
+        workspaces: [],
+        archived: [],
+        lastActive: lastActive(ws),
+        running: false,
+      };
+      byKey.set(key, group);
+    }
+    (past ? group.archived : group.workspaces).push(ws);
+    group.lastActive = Math.max(group.lastActive, lastActive(ws));
+    if (!past) group.running ||= ws.agents.some(isAgentActive);
   }
 
-  const groups: WorkspaceGroup[] = [];
-  for (const [key, { live, archived }] of byKey) {
-    const project = byId.get(key.slice("project:".length));
-    const isLead = (w: Workspace) => (w.projectLink?.role === "lead" ? 1 : 0);
-    live.sort((a, b) => isLead(b) - isLead(a) || lastActive(b) - lastActive(a));
-    archived.sort((a, b) => lastActive(b) - lastActive(a));
-    groups.push({
-      key,
-      label: project?.name ?? key.split("/").filter(Boolean).pop() ?? key,
-      ...(project && { project }),
-      workspaces: live,
-      archived,
-      lastActive: Math.max(...[...live, ...archived].map(lastActive)),
-      running: live.some((w) => w.agents.some(isAgentActive)),
-    });
+  const groups = [...byKey.values()];
+  const recentFirst = (a: Workspace, b: Workspace) => lastActive(b) - lastActive(a);
+  const isLead = (w: Workspace) => Number(w.projectLink?.role === "lead");
+  archived.sort(recentFirst);
+  for (const group of groups) {
+    group.workspaces.sort((a, b) => isLead(b) - isLead(a) || recentFirst(a, b));
+    group.archived.sort(recentFirst);
   }
   groups.sort((a, b) => (b.project ? 1 : 0) - (a.project ? 1 : 0) || b.lastActive - a.lastActive);
-  return groups;
+  return { groups, archived, projects: byId };
 }
 
 // A group starts expanded when it has recent activity, something running, or

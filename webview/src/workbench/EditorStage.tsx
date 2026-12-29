@@ -79,7 +79,7 @@ export function EditorStage({
   onAsk,
 }: EditorStageProps) {
   const [resolvedPath, setResolvedPath] = useState<string | null>(null);
-  const [resolvedBranchBase, setResolvedBranchBase] = useState<string | null>(null);
+  const [resolvedBranchBase, setResolvedBranchBase] = useState(activeTab.branchBase ?? null);
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
   const [mobileTabsOpen, setMobileTabsOpen] = useState(false);
   const [compareMenuOpen, setCompareMenuOpen] = useState(false);
@@ -236,7 +236,7 @@ export function EditorStage({
             {activeTab.kind === "diff" &&
               (() => {
                 const cmp = activeTab.comparison ?? "branch";
-                const branchBase = resolvedBranchBase ?? activeTab.branchBase ?? null;
+                const branchBase = resolvedBranchBase;
                 const pillLabel =
                   cmp === "branch" && branchBase
                     ? `vs ${branchBase.replace(/^origin\//, "")}`

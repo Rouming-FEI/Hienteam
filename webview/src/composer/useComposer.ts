@@ -58,13 +58,11 @@ class Drafts {
     return this.sending.size > 0;
   }
 
-  hasPendingWork() {
-    return (
-      this.isSending() ||
-      [...this.entries.values()].some(
-        (d) => d.text.length > 0 || d.context.length > 0 || d.uploading,
-      )
-    );
+  hasDraft() {
+    for (const draft of this.entries.values()) {
+      if (draft.text || draft.context.length || draft.uploading) return true;
+    }
+    return false;
   }
 
   get(id: string) {
@@ -231,11 +229,29 @@ function attachments(context: ContextItem[]) {
 export type ComposerState = ReturnType<typeof useComposer>;
 export function useComposer(
   activeWsId: string | null,
-  { workspaces, sendMessage }: Server,
+  { workspaces, sendMessage, pendingWork }: Server,
   textareaRef: React.RefObject<HTMLTextAreaElement | null>,
 ) {
   const composingRef = useRef(false);
   const [drafts] = useState(() => new Drafts());
+  const pendingInput = useRef<Server["pendingWork"]["current"] | null>(null);
+  useLayoutEffect(() => {
+    pendingWork.current = () => {
+      const input = pendingInput.current?.();
+      if (input === "busy" || drafts.isSending()) return "busy";
+      if (
+        input === "draft" ||
+        drafts.hasDraft() ||
+        document.querySelector(".dialog input, .dialog textarea, .bp-name-input")
+      )
+        return "draft";
+      return null;
+    };
+    return () => {
+      pendingWork.current = () => null;
+    };
+  }, [drafts, pendingWork]);
+
   const id = activeWsId ?? "";
   const context = useSyncExternalStore(drafts.subscribe, () => drafts.get(id).context);
   const live = useRef(new Set<string>());
@@ -305,6 +321,7 @@ export function useComposer(
   workspacesRef.current = workspaces;
   return {
     composingRef,
+    pendingInput,
     drafts,
     id,
     focus,

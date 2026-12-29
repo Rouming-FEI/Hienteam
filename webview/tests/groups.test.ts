@@ -1,12 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest";
-import {
-  groupWorkspaces,
-  isGroupExpanded,
-  STALE_MS,
-  archivedWorkspaces,
-  isArchived,
-} from "../src/sidebar/groups";
+import { groupWorkspaces, isGroupExpanded, STALE_MS, isArchived } from "../src/sidebar/groups";
 import { Workspace } from "../src/state/useServer";
 
 const NOW = 1_800_000_000_000;
@@ -31,7 +25,7 @@ function ws(id: string, cwd: string, lastMessageAt: number, busy = false): Works
 
 describe("groupWorkspaces", () => {
   it("groups by cwd and sorts groups and members by recency", () => {
-    const groups = groupWorkspaces([
+    const { groups } = groupWorkspaces([
       ws("old-a", "/repo/a", NOW - 10 * 86_400_000),
       ws("new-b", "/repo/b", NOW - 1000),
       ws("new-a", "/repo/a", NOW - 2000),
@@ -43,8 +37,22 @@ describe("groupWorkspaces", () => {
     expect(groups[1].lastActive).toBe(NOW - 2000);
   });
 
+  it("does not attach an independent folder ending in a project id to the project", () => {
+    const project = {
+      id: "p1",
+      name: "Project",
+      root: "/repo",
+      leadWorkspaceId: "lead",
+      createdAt: 0,
+      objectives: [],
+    };
+    const { groups } = groupWorkspaces([ws("independent", "/folder/p1", NOW)], [project]);
+    expect(groups[0].label).toBe("p1");
+    expect(groups[0].project).toBeUndefined();
+  });
+
   it("marks groups with busy agents as running", () => {
-    const groups = groupWorkspaces([
+    const { groups } = groupWorkspaces([
       ws("idle", "/repo/a", NOW),
       ws("busy", "/repo/a", NOW - 500, true),
     ]);
@@ -53,9 +61,9 @@ describe("groupWorkspaces", () => {
 });
 
 describe("isGroupExpanded", () => {
-  const fresh = groupWorkspaces([ws("f", "/repo/fresh", NOW - 1000)])[0];
-  const stale = groupWorkspaces([ws("s", "/repo/stale", NOW - STALE_MS - 1)])[0];
-  const staleRunning = groupWorkspaces([ws("r", "/repo/run", NOW - STALE_MS - 1, true)])[0];
+  const fresh = groupWorkspaces([ws("f", "/repo/fresh", NOW - 1000)]).groups[0];
+  const stale = groupWorkspaces([ws("s", "/repo/stale", NOW - STALE_MS - 1)]).groups[0];
+  const staleRunning = groupWorkspaces([ws("r", "/repo/run", NOW - STALE_MS - 1, true)]).groups[0];
 
   it("expands recent groups and collapses stale ones by default", () => {
     expect(isGroupExpanded(fresh, {}, NOW)).toBe(true);
@@ -92,10 +100,10 @@ describe("running state includes background subagents", () => {
         state: "waiting",
       },
     ];
-    const groups = groupWorkspaces([w]);
+    const { groups } = groupWorkspaces([w]);
     expect(groups[0].running).toBe(true);
     w.agents = [{ ...w.agents[0], state: "sleeping" }];
-    expect(groupWorkspaces([w])[0].running).toBe(false);
+    expect(groupWorkspaces([w]).groups[0].running).toBe(false);
     // Running keeps even a stale group expanded.
     expect(isGroupExpanded({ ...groups[0], lastActive: NOW - STALE_MS - 1 }, {}, NOW)).toBe(true);
   });
@@ -105,7 +113,7 @@ describe("archived workspaces", () => {
   it("keeps archived workspaces out of the folder groups", () => {
     const live = ws("live", "/repo/a", NOW - 1000);
     const old = { ...ws("old", "/repo/a", NOW - 20 * 86_400_000), archivedAt: NOW - 1000 };
-    const groups = groupWorkspaces([live, old]);
+    const { groups } = groupWorkspaces([live, old]);
     expect(groups).toHaveLength(1);
     expect(groups[0].workspaces.map((w) => w.id)).toEqual(["live"]);
     expect(isArchived(old)).toBe(true);
@@ -115,8 +123,9 @@ describe("archived workspaces", () => {
   it("lists archived workspaces newest first, and drops the group when all are archived", () => {
     const a = { ...ws("a", "/repo/x", NOW - 5000), archivedAt: NOW };
     const b = { ...ws("b", "/repo/y", NOW - 1000), archivedAt: NOW };
-    expect(archivedWorkspaces([a, b]).map((w) => w.id)).toEqual(["b", "a"]);
-    expect(groupWorkspaces([a, b])).toEqual([]);
+    const { archived, groups } = groupWorkspaces([a, b]);
+    expect(archived.map((w) => w.id)).toEqual(["b", "a"]);
+    expect(groups).toEqual([]);
   });
 });
 
@@ -140,10 +149,13 @@ describe("a project's archive", () => {
       projectLink: { projectId: "p1", role: "worker" as const },
     };
     const loose = { ...ws("loose", "/repo/other", 3000), archivedAt: 4000 };
-    const [g] = groupWorkspaces([lead, old, loose], [project]);
+    const {
+      groups: [g],
+      archived,
+    } = groupWorkspaces([lead, old, loose], [project]);
     expect(g.workspaces.map((w) => w.id)).toEqual(["lead"]);
     expect(g.archived.map((w) => w.id)).toEqual(["old"]);
     expect(g.lastActive).toBe(5000);
-    expect(archivedWorkspaces([lead, old, loose], [project]).map((w) => w.id)).toEqual(["loose"]);
+    expect(archived.map((w) => w.id)).toEqual(["loose"]);
   });
 });

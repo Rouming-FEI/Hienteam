@@ -1,4 +1,4 @@
-// Lines selected in the Files panel, a file's or a diff's, offered to ask
+// Lines selected in a source file or diff, offered to ask
 // about in the chat: which whole lines a selection covers, how they are
 // numbered, and the button that hands them over.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -6,7 +6,9 @@ import { render, fireEvent, waitFor, act } from "@testing-library/react";
 import { loadStylesCss } from "./helpers/styles";
 
 const css = loadStylesCss();
-import { FilesPanel, type CodeQuote } from "../src/panels/FilesPanel";
+import { FilesPanel } from "../src/panels/FilesPanel";
+import type { CodeQuote } from "../src/workbench/model";
+import { WorkspaceEditor } from "./helpers/WorkspaceEditor";
 import { parseDiff, pickRows } from "../src/panels/ChangesView";
 import { pickLines } from "../src/panels/selection";
 
@@ -46,7 +48,7 @@ describe("the lines a selection covers", () => {
   });
 });
 
-describe("asking about lines from the Files panel", () => {
+describe("asking about lines from files and diffs", () => {
   const file = {
     kind: "text",
     path: "/w/src/lex.cpp",
@@ -134,7 +136,9 @@ describe("asking about lines from the Files panel", () => {
 
   it("offers the lines selected in a file, and hands them over with its path", async () => {
     const asked: CodeQuote[] = [];
-    const { container, queryByTitle, getByTitle } = panel((q) => asked.push(q));
+    const { container, queryByTitle, getByTitle } = render(
+      <WorkspaceEditor target={{ path: "src/lex.cpp" }} onAsk={(q) => asked.push(q)} />,
+    );
     await waitFor(() => expect(container.querySelector(".code-text")).not.toBeNull());
     // The selection is listened to from an effect, run after the paint.
     await act(async () => {});
@@ -168,8 +172,8 @@ describe("asking about lines from the Files panel", () => {
 
     // Over the code, not in the bar, where appearing would move the lines.
     select(code, 0, code, 3);
-    expect(container.querySelector(".fp-bar .fp-ask")).toBeNull();
-    expect(container.querySelector(".files-panel > .fp-ask")).not.toBeNull();
+    expect(container.querySelector(".wb-toolbar .fp-ask")).toBeNull();
+    expect(container.querySelector(".wb-doc-host > .fp-ask")).not.toBeNull();
   });
 
   it("offers the rows selected in a diff, as a diff", async () => {

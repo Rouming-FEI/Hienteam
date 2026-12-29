@@ -1,12 +1,11 @@
-import type { ChangedFile, Changes } from "../panels/ChangesView";
+import type { Changes } from "../panels/ChangesView";
 
-export interface BranchDiffMeta {
-  base: string | null;
-  against: string;
-  files: ChangedFile[];
-}
-
-const cache = new Map<string, BranchDiffMeta>();
+// A null entry invalidates both the cached comparison and any SHA stored on a tab.
+const cache = new Map<string, Changes | null>();
+const pending = new Map<
+  string,
+  { controller: AbortController; result: Promise<Changes>; readers: number }
+>();
 
 export function checkoutIdentityKey(
   wsId: string,
@@ -17,20 +16,24 @@ export function checkoutIdentityKey(
 }
 
 export function recordBranchDiffMeta(key: string, data: Changes): void {
-  if (!key || !data.against) return;
-  cache.set(key, {
-    base: data.base ?? null,
-    against: data.against,
-    files: Array.isArray(data.files) ? data.files : [],
-  });
+  if (!Array.isArray(data.files)) data.files = [];
+  if (key && data.against) cache.set(key, data);
 }
 
-export function getBranchDiffMeta(key: string): BranchDiffMeta | null {
-  return key ? (cache.get(key) ?? null) : null;
+export function invalidateBranchDiffMeta(key: string): void {
+  cache.set(key, null);
 }
 
 export function clearBranchDiffMetaCache(): void {
   cache.clear();
+}
+
+async function loadChanges(query: string, signal: AbortSignal): Promise<Changes> {
+  const res = await fetch(`api/diff?${query}&mode=branch`, { signal });
+  const body = (await res.json()) as Changes & { error?: string };
+  if (!res.ok) throw new Error(body.error ?? res.statusText);
+  if (!body.against) throw new Error("Could not resolve branch base commit");
+  return body;
 }
 
 export async function resolveBranchDiffMeta(params: {
@@ -38,27 +41,45 @@ export async function resolveBranchDiffMeta(params: {
   rootId: string | null;
   rootPath: string | null;
   rootsApiSupported: boolean;
-  signal?: AbortSignal;
-}): Promise<BranchDiffMeta> {
+  signal: AbortSignal;
+  refresh: boolean;
+  against?: string;
+}): Promise<Changes | null> {
   const { wsId, rootId, rootPath, rootsApiSupported, signal } = params;
   const key = checkoutIdentityKey(wsId, rootId, rootPath);
-  const baseQuery =
-    rootsApiSupported && rootId
-      ? `ws=${encodeURIComponent(wsId)}&root=${encodeURIComponent(rootId)}`
-      : `ws=${encodeURIComponent(wsId)}&dir=${encodeURIComponent(rootPath ?? ".")}`;
-  const res = await fetch(`api/diff?${baseQuery}&mode=branch`, { signal });
-  const body = (await res.json()) as Partial<Changes> & { error?: string };
-  if (!res.ok) {
-    throw new Error(body.error ?? res.statusText);
+  const requestKey = key || `${wsId}:dir:${rootPath ?? "."}`;
+  let request = pending.get(requestKey);
+  if (!request) {
+    if (!params.refresh) {
+      const cached = cache.get(key);
+      if (cached || (cached === undefined && params.against)) return cached ?? null;
+    }
+    const query =
+      rootsApiSupported && rootId
+        ? `ws=${encodeURIComponent(wsId)}&root=${encodeURIComponent(rootId)}`
+        : `ws=${encodeURIComponent(wsId)}&dir=${encodeURIComponent(rootPath ?? ".")}`;
+    const controller = new AbortController();
+    const result = loadChanges(query, controller.signal).then((changes) => {
+      if (!controller.signal.aborted) recordBranchDiffMeta(key, changes);
+      return changes;
+    });
+    request = { controller, result, readers: 0 };
+    pending.set(requestKey, request);
   }
-  if (!body.against) {
-    throw new Error("Could not resolve branch base commit");
-  }
-  const meta: BranchDiffMeta = {
-    base: body.base ?? null,
-    against: body.against,
-    files: Array.isArray(body.files) ? body.files : [],
+
+  // Explorer and the editor share a comparison, but either can leave independently.
+  request.readers++;
+  const cancel = () => {
+    if (--request.readers === 0) {
+      pending.delete(requestKey);
+      request.controller.abort();
+    }
   };
-  if (key) cache.set(key, meta);
-  return meta;
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    return await request.result;
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    if (pending.get(requestKey) === request) pending.delete(requestKey);
+  }
 }

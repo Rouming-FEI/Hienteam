@@ -10,17 +10,6 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.side-rail {
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  width: 44px;
-  padding: calc(10px + env(safe-area-inset-top, 0px)) 0 10px;
-  background: var(--bg-secondary);
-  border-left: 1px solid var(--border);
-}
 .header-rail {
   display: none;
 }
@@ -56,18 +45,6 @@
     background: var(--bg-hover);
   }
 }
-/* The board opens a page, the rest panels: a line between them. */
-.side-rail .rail-page {
-  margin-bottom: 9px;
-}
-.side-rail .rail-page::after {
-  content: "";
-  position: absolute;
-  left: 6px;
-  right: 6px;
-  bottom: -6px;
-  border-bottom: 1px solid var(--border);
-}
 .rail-btn[aria-pressed="true"] {
   color: var(--control-fg);
   background: var(--control-selected);
@@ -100,32 +77,13 @@
 .side-panel:focus {
   outline: none;
 }
-.side-panel.docked {
-  position: relative;
-  flex-shrink: 0;
-}
-.side-panel.floating,
-.side-panel.maximized {
+.side-panel.floating {
   position: absolute;
   top: 0;
   bottom: 0;
   right: 44px;
   z-index: 40;
   box-shadow: -12px 0 32px rgba(0, 0, 0, 0.35);
-}
-.side-panel-resize {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -3px;
-  width: 6px;
-  cursor: col-resize;
-  z-index: 1;
-  touch-action: none;
-}
-.side-panel-resize:hover {
-  background: var(--accent);
-  opacity: 0.5;
 }
 /* As tall as the chat header beside it, so their rules meet. */
 .side-panel-head {
@@ -137,27 +95,15 @@
   padding: calc(10px + env(safe-area-inset-top, 0px)) 8px 8px 16px;
   border-bottom: 1px solid var(--border);
 }
-.side-panel-titles {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+.side-panel-title {
   flex: 1;
   min-width: 0;
-}
-.side-panel-title,
-.side-panel-sub {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.side-panel-title {
   font-size: var(--fs-name);
   font-weight: 600;
   color: var(--text-primary);
-}
-.side-panel-sub {
-  font-size: var(--fs-meta);
-  color: var(--text-muted);
 }
 .side-panel-btn {
   display: inline-flex;
@@ -176,9 +122,6 @@
 .side-panel-btn:hover {
   color: var(--text-primary);
   background: var(--bg-hover);
-}
-.side-panel-btn[aria-pressed="true"] {
-  color: var(--text-primary);
 }
 /* Quiet actions inside the panels; the border shows what is pointed at. */
 .panel-btn {
@@ -211,14 +154,6 @@
   overflow-y: auto;
   scrollbar-gutter: stable;
   padding: 10px 4px 24px 12px;
-}
-
-.side-panel-body.flush {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  scrollbar-gutter: auto;
-  padding: 0;
 }
 
 /* Files panel */

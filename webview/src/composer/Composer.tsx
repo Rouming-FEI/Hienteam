@@ -78,25 +78,17 @@ export function Composer(props: ComposerProps) {
     onNotice: setNotice,
   });
 
-  const { pendingWork } = props.server;
-  const { drafts, composingRef } = composer;
+  const { pendingInput, composingRef } = composer;
   const hasAnnotation = picks.hasPendingAnnotation;
   useLayoutEffect(() => {
-    pendingWork.current = () => {
-      if (voice.isBusy() || drafts.isSending() || composingRef.current) return "busy";
-      if (
-        voice.canRetry ||
-        hasAnnotation ||
-        drafts.hasPendingWork() ||
-        document.querySelector(".dialog input, .dialog textarea, .bp-name-input")
-      )
-        return "draft";
-      return null;
+    pendingInput.current = () => {
+      if (voice.isBusy() || composingRef.current) return "busy";
+      return voice.canRetry || hasAnnotation ? "draft" : null;
     };
     return () => {
-      pendingWork.current = () => null;
+      pendingInput.current = null;
     };
-  }, [pendingWork, voice, drafts, composingRef, hasAnnotation]);
+  }, [pendingInput, voice, composingRef, hasAnnotation]);
 
   return activeWs ? (
     <ComposerInput {...props} activeWs={activeWs} draft={draft} voice={voice} />

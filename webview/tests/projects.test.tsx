@@ -51,15 +51,17 @@ const worker = ws("w1", {
 
 describe("project groups", () => {
   it("fold a project's sessions under it wherever they work, lead first, projects on top", () => {
-    const groups = groupWorkspaces([ws("other", { lastMessageAt: NOW }), worker, lead], [project]);
+    const { groups } = groupWorkspaces(
+      [ws("other", { lastMessageAt: NOW }), worker, lead],
+      [project],
+    );
     expect(groups.map((g) => g.label)).toEqual(["clice", "repo"]);
     expect(groups[0].project).toBe(project);
     expect(groups[0].workspaces.map((w) => w.id)).toEqual(["lead", "w1"]);
   });
 
-  const sidebarProps = (): SidebarProps => ({
-    workspaces: [lead, worker],
-    projects: [project],
+  const sidebarProps = (workspaces = [lead, worker]): SidebarProps => ({
+    directory: groupWorkspaces(workspaces, [project]),
     activeWsId: "lead",
     connected: true,
     groupOverrides: {},
@@ -123,7 +125,12 @@ describe("project groups", () => {
     expect(header().querySelector(".ws-group-count")!.textContent).toBe("1");
     // The board opens from the chat header of any of its sessions.
     expect(header().querySelector('[title^="Objectives"]')).toBeNull();
-    rerender(<Sidebar {...props} workspaces={[{ ...lead, git: git("feat/x", 2) }, worker]} />);
+    rerender(
+      <Sidebar
+        {...props}
+        directory={groupWorkspaces([{ ...lead, git: git("feat/x", 2) }, worker], [project])}
+      />,
+    );
     expect(header().querySelector(".ws-group-branch")).toBeNull();
     // On touch, only the open session's project offers a new session.
     expect(header().className).toContain("current");
@@ -132,7 +139,7 @@ describe("project groups", () => {
   });
 
   it("offer no arrow while the lead has no sessions under it", () => {
-    const props = { ...sidebarProps(), workspaces: [lead] };
+    const props = sidebarProps([lead]);
     const { container, queryByLabelText } = render(<Sidebar {...props} />);
     expect(queryByLabelText("Fold clice")).toBeNull();
     expect(container.querySelector(".ws-group-project .explorer-caret-spacer")!.textContent).toBe(
@@ -150,9 +157,7 @@ describe("project groups", () => {
 
   it("omits noisy awaits-user pills from session rows, keeping clean factual status icons", () => {
     const waiting = { ...worker, awaitsUser: true };
-    const { container } = render(
-      <Sidebar {...sidebarProps()} workspaces={[lead, waiting]} activeWsId="lead" />,
-    );
+    const { container } = render(<Sidebar {...sidebarProps([lead, waiting])} activeWsId="lead" />);
     expect(container.querySelector(".task-item .awaits-tag")).toBeNull();
     expect(container.querySelector(".task-item .task-icon")).not.toBeNull();
   });
@@ -165,7 +170,7 @@ describe("project groups", () => {
       const long =
         "fix the wake-up time the CLI rounds up to the minute so the panel shows it early";
       const { container } = render(
-        <Sidebar {...sidebarProps()} workspaces={[lead, { ...worker, name: long, unread: 3 }]} />,
+        <Sidebar {...sidebarProps([lead, { ...worker, name: long, unread: 3 }])} />,
       );
       const row = container.querySelector(".task-name-text")!;
       // A flex row cuts no text of its own: the name is a box that can.
@@ -203,9 +208,8 @@ describe("project groups", () => {
 
   it("show the lead's unread count on the project's row", () => {
     const props = {
-      ...sidebarProps(),
+      ...sidebarProps([{ ...lead, unread: 2 }, worker]),
       activeWsId: "w1",
-      workspaces: [{ ...lead, unread: 2 }, worker],
     };
     const { container } = render(<Sidebar {...props} />);
     const header = container.querySelector(".ws-group-project")!;
@@ -214,7 +218,7 @@ describe("project groups", () => {
   });
 
   it("fold from anywhere on the row when the lead is gone", () => {
-    const props = { ...sidebarProps(), workspaces: [worker], activeWsId: "w1" };
+    const props = { ...sidebarProps([worker]), activeWsId: "w1" };
     const { container } = render(<Sidebar {...props} />);
     fireEvent.click(container.querySelector(".ws-group-project")!);
     expect(props.onToggleGroup).toHaveBeenCalledWith("project:p1", false);
@@ -402,9 +406,9 @@ describe("archives in the sidebar", () => {
       lastMessageAt: NOW - 2000,
       ...over,
     });
+  const sessions = [lead, worker, archived("old-a"), archived("old-b", { cwd: "/wt/clice-x" })];
   const props = (over: Partial<SidebarProps> = {}): SidebarProps => ({
-    workspaces: [lead, worker, archived("old-a"), archived("old-b", { cwd: "/wt/clice-x" })],
-    projects: [project],
+    directory: groupWorkspaces(sessions, [project]),
     activeWsId: "lead",
     connected: true,
     groupOverrides: {},
@@ -475,12 +479,10 @@ describe("archives in the sidebar", () => {
       projectLink: { projectId: "p2", role: "lead" },
     });
     const p = props({
-      workspaces: [
-        lead,
-        lead2,
-        archived("gone", { projectLink: { projectId: "p2", role: "worker" } }),
-      ],
-      projects: [project, shelved],
+      directory: groupWorkspaces(
+        [lead, lead2, archived("gone", { projectLink: { projectId: "p2", role: "worker" } })],
+        [project, shelved],
+      ),
     });
     const { container, getByLabelText, getByTitle } = render(<Sidebar {...p} />);
     const labels = () =>
@@ -506,8 +508,7 @@ describe("archives in the sidebar", () => {
       const { container, getByLabelText, getByTitle } = render(
         <Sidebar
           {...props({
-            workspaces: [...props().workspaces, lead2],
-            projects: [project, shelved],
+            directory: groupWorkspaces([...sessions, lead2], [project, shelved]),
           })}
         />,
       );
@@ -526,8 +527,7 @@ describe("archives in the sidebar", () => {
   it("open an archived project's lead from its row, and list it nowhere else", () => {
     const shelved = { ...project, archivedAt: NOW - 10 };
     const p = props({
-      workspaces: [{ ...lead, archivedAt: NOW - 10 }, archived("old-a")],
-      projects: [shelved],
+      directory: groupWorkspaces([{ ...lead, archivedAt: NOW - 10 }, archived("old-a")], [shelved]),
     });
     const { container } = render(<Sidebar {...p} />);
     // Shelf starts open because its lead is active; the row opens the lead.
@@ -569,8 +569,7 @@ describe("archives in the sidebar", () => {
       projectLink: { projectId: "p2", role: "lead" },
     });
     const p = props({
-      workspaces: [lead, worker, { ...lead2, archivedAt: 1 }],
-      projects: [project, shelved],
+      directory: groupWorkspaces([lead, worker, { ...lead2, archivedAt: 1 }], [project, shelved]),
       onArchiveProject: vi.fn(),
     });
     const { container, getByLabelText, getByTitle, queryByTitle } = render(<Sidebar {...p} />);

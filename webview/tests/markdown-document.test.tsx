@@ -3,7 +3,9 @@ import { render, fireEvent, waitFor } from "@testing-library/react";
 import { extractFrontmatter } from "../src/documents/Frontmatter";
 import { createSlugger, parseDocumentLink } from "../src/documents/documentLinks";
 import { classifyDocument } from "../src/documents/documentTypes";
-import { FilesPanel, type FileView } from "../src/panels/FilesPanel";
+import type { FileView } from "../src/panels/CodeView";
+import { FilesPanel } from "../src/panels/FilesPanel";
+import { FilePreview } from "../src/project/NotesView";
 import { MdBlock } from "../src/chat/markdown";
 import { selectionToMarkdown } from "../src/chat/clipboard";
 import { trimmedHtml } from "../src/dev/debugSnapshot";
@@ -109,7 +111,7 @@ describe("GitHub alerts in shared Markdown", () => {
   });
 });
 
-describe("Unified FilesPanel document & HTML reader", () => {
+describe("document & HTML readers", () => {
   let views: Record<string, FileView>;
 
   beforeEach(() => {
@@ -229,7 +231,14 @@ describe("Unified FilesPanel document & HTML reader", () => {
 
   it("opens HTML files in static sandboxed preview with viewport switcher and Run JavaScript", async () => {
     const { container, getByRole } = render(
-      <FilesPanel wsId="w1" target={{ path: "demo/index.html" }} roots={[]} />,
+      <FilePreview
+        project="p1"
+        file={{ path: "demo/index.html" }}
+        onRef={() => {}}
+        onResolve={() => {}}
+        onClose={() => {}}
+        editor={false}
+      />,
     );
     await waitFor(() =>
       expect(container.querySelector("iframe.html-preview-frame")).not.toBeNull(),

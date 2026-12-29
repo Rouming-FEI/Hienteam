@@ -2009,6 +2009,62 @@ it("opens a board objective in place, preserves a draft and handles browser navi
   expect(button("与 Lead 对话").hasAttribute("disabled")).toBe(true);
 });
 
+it.each(["draft", "upload"])("protects a pending %s from UI reload on Home", (pending) => {
+  vi.useFakeTimers();
+  vi.stubEnv("DEV", false);
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const alert = vi.spyOn(window, "alert").mockImplementation(() => {});
+  vi.stubGlobal("fetch", () =>
+    Promise.resolve(Response.json({ current: { id: "production", buildId: "a" }, previews: [] })),
+  );
+  vi.stubGlobal(
+    "URL",
+    class extends URL {
+      static createObjectURL() {
+        return "blob:attachment";
+      }
+      static revokeObjectURL = vi.fn();
+    },
+  );
+  history.replaceState(null, "", "/?ws=" + lead.id);
+  const view = render(<App startPage="projects" />);
+  try {
+    const socket = FakeSocket.instances.at(-1)!;
+    act(() => socket.open());
+    socket.receive({ ...init, buildId: "a" });
+    if (pending === "draft") {
+      fireEvent.input(document.querySelector("textarea")!, { target: { value: "unsent" } });
+    } else {
+      const image = new File(["image"], "shot.png", { type: "image/png" });
+      fireEvent.change(document.querySelector("input[type=file]")!, { target: { files: [image] } });
+      fireEvent.click(document.querySelector(".btn-primary-slot")!);
+      expect(button("Uploading")).toBeTruthy();
+    }
+    click("项目工作台");
+    expect(home()).toBeTruthy();
+    socket.receive({ ...init, buildId: "b" });
+    act(() => {
+      vi.advanceTimersByTime(2500);
+    });
+    expect(sessionStorage.getItem("agentTeamAutoReload")).toBeNull();
+    click("Reload");
+    if (pending === "draft") {
+      expect(confirm).toHaveBeenCalledOnce();
+      click("与 Lead 对话");
+      expect(document.querySelector("textarea")!.value).toBe("unsent");
+    } else {
+      expect(alert).toHaveBeenCalledOnce();
+      expect(confirm).not.toHaveBeenCalled();
+    }
+  } finally {
+    view.unmount();
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  }
+});
+
 it("keeps independent sessions reachable with no projects and prevents stale actions", () => {
   const socket = boot();
   socket.receive({ ...init, projects: [], workspaces: MOCK_WORKSPACES });

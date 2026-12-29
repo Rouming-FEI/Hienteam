@@ -50,11 +50,14 @@ function readJson<T>(key: string): T | null {
   }
 }
 
-function writeJson(key: string, value: unknown): void {
+function writeJson(key: string, value: unknown, replaceKey?: string): boolean {
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    if (replaceKey) localStorage.removeItem(replaceKey);
+    return true;
   } catch {
     // Private browsing or quota full: keep in memory for the session.
+    return false;
   }
 }
 
@@ -121,6 +124,13 @@ export function loadScopeState(scope: EditorScope): EditorGroup {
           Boolean(t.pinned),
       )
     : [];
+  // A pinned branch diff follows the checkout, not the merge base from the last session.
+  for (const tab of tabs) {
+    if (tab.kind !== "diff" || (tab.comparison ?? "branch") !== "branch") continue;
+    delete tab.against;
+    delete tab.oldPath;
+    delete tab.branchBase;
+  }
   const activeTabId =
     typeof raw.activeTabId === "string" && tabs.some((t) => t.id === raw.activeTabId)
       ? raw.activeTabId
@@ -136,7 +146,11 @@ export function loadScopeState(scope: EditorScope): EditorGroup {
   };
 }
 
-export function saveScopeState(scope: EditorScope, group: EditorGroup): void {
+export function saveScopeState(
+  scope: EditorScope,
+  group: EditorGroup,
+  migratedFrom?: EditorScope,
+): boolean {
   // Only pinned tabs persist across reloads; transient preview tabs stay in memory.
   const pinnedTabs = group.tabs.filter((t) => t.pinned);
   const activeTabId =
@@ -148,7 +162,7 @@ export function saveScopeState(scope: EditorScope, group: EditorGroup): void {
     activeTabId,
     expandedDirectories: group.expandedDirectories,
   };
-  writeJson(scopeStorageKey(scope), payload);
+  return writeJson(scopeStorageKey(scope), payload, migratedFrom && scopeStorageKey(migratedFrom));
 }
 
 export function loadSessionActiveTab(workspaceId: string): string | null {

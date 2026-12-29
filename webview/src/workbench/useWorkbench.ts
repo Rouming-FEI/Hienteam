@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { parseFileRef, type FileRef } from "../chat/fileRef";
 import type { Project, Workspace } from "../state/useServer";
+import { checkoutIdentityKey, invalidateBranchDiffMeta } from "./branchDiffCache";
 import {
   CHAT_MIN,
   EXTERNAL_ROOT_ID,
@@ -43,6 +44,24 @@ import {
   saveSessionActiveTab,
 } from "./persistence";
 
+type ScopeGroups = Record<string, { group: EditorGroup; migratedFrom?: EditorScope }>;
+
+function saveGroup(
+  groups: ScopeGroups,
+  scope: EditorScope,
+  key: string,
+  group: EditorGroup,
+  migratedFrom = groups[key]?.migratedFrom,
+): ScopeGroups {
+  const updated: ScopeGroups = { ...groups, [key]: { group } };
+  const saved = saveScopeState(scope, group, migratedFrom);
+  if (migratedFrom) {
+    if (saved) delete updated[scopeMapKey(migratedFrom)];
+    else updated[key].migratedFrom = migratedFrom;
+  }
+  return updated;
+}
+
 export interface RevealRequest {
   rootId: string;
   path: string;
@@ -60,9 +79,7 @@ export interface WorkbenchController {
   workspacesExpanded: boolean;
   toggleWorkspacesExpanded: () => void;
   filesExpanded: boolean;
-  setFilesExpanded: (expanded: boolean) => void;
   toggleFilesExpanded: () => void;
-  openFilesPane: (opts?: { changesOnly?: boolean }) => void;
   diffFocusActive: boolean;
   toggleDiffFocus: () => boolean;
   filesRatio: number;
@@ -71,21 +88,17 @@ export interface WorkbenchController {
   setFilesDocked: (docked: boolean) => void;
   resetFilesRatio: () => void;
   filesFilter: FilesFilter;
-  setFilesFilter: (filter: FilesFilter) => void;
   toggleFilesFilter: () => void;
   changesScope: ChangesScope;
   setChangesScope: (scope: ChangesScope) => void;
   sidebarCollapsed: boolean;
-  setSidebarCollapsed: (collapsed: boolean) => void;
   toggleSidebarCollapsed: () => void;
-  layoutMode: WorkbenchLayoutMode;
   setLayoutMode: (mode: WorkbenchLayoutMode) => void;
   layout: ReturnType<typeof computeLayout>;
   chatHidden: boolean;
   roots: FileRootDescriptor[];
   activeRoot: FileRootDescriptor | null;
   rootsApiSupported: boolean;
-  activeScope: EditorScope | null;
   group: EditorGroup;
   activeTab: EditorTab | null;
   quickOpenOpen: boolean;
@@ -180,7 +193,6 @@ export function useWorkbench(params: {
   );
   const [revealRequest, setRevealRequest] = useState<RevealRequest | null>(null);
   const [diffRefreshSeq, setDiffRefreshSeq] = useState(0);
-  const bumpDiffRefresh = useCallback(() => setDiffRefreshSeq((n) => n + 1), []);
   const revealSeqRef = useRef(0);
 
   // Engage workbench automatically whenever Files becomes expanded (e.g. via
@@ -363,6 +375,13 @@ export function useWorkbench(params: {
     return roots[0] ?? null;
   }, [roots, serverRoots, activeWsId]);
 
+  const bumpDiffRefresh = useCallback(() => {
+    if (activeWsId && activeRoot) {
+      invalidateBranchDiffMeta(checkoutIdentityKey(activeWsId, activeRoot.id, activeRoot.path));
+    }
+    setDiffRefreshSeq((n) => n + 1);
+  }, [activeWsId, activeRoot]);
+
   const activeProjectId = activeProject?.id;
   const activeWsHostId = activeWs?.hostId || "local";
   const activeRootId = activeRoot?.id ?? null;
@@ -379,44 +398,43 @@ export function useWorkbench(params: {
   const activeScopeKey = activeScope ? scopeMapKey(activeScope) : null;
 
   // Per-checkout tab groups, lazily hydrated from localStorage.
-  const [groups, setGroups] = useState<Record<string, EditorGroup>>({});
+  const [groups, setGroups] = useState<ScopeGroups>({});
   const sessionTabsRef = useRef<Record<string, string | null>>({});
 
   const group = useMemo(() => {
     if (!activeScope || !activeScopeKey) return emptyEditorGroup();
-    return groups[activeScopeKey] ?? loadScopeState(activeScope);
+    return groups[activeScopeKey]?.group ?? loadScopeState(activeScope);
   }, [activeScope, activeScopeKey, groups]);
 
   // Ensure scope state is materialized, merge any temporary fallback-scope
   // tabs onto persisted server scope state without losing saved pinned tabs,
   // and restore per-session preferred active tabs once the real scope resolves.
   const prevWsIdRef = useRef<string | null>(activeWsId);
-  const prevScopeKeyRef = useRef<string | null>(activeScopeKey);
+  const prevScopeRef = useRef(activeScope);
   const pendingSessionRestoreRef = useRef<string | null>(null);
   useEffect(() => {
     if (!activeScope || !activeScopeKey || !activeWsId) return;
     const prevWsId = prevWsIdRef.current;
     const isInitialHydration = prevWsId === null;
     const switchedSession = prevWsId !== null && prevWsId !== activeWsId;
-    const prevScopeKey = prevScopeKeyRef.current;
+    const prevScope = prevScopeRef.current;
     prevWsIdRef.current = activeWsId;
-    prevScopeKeyRef.current = activeScopeKey;
+    prevScopeRef.current = activeScope;
     if (isInitialHydration || switchedSession) pendingSessionRestoreRef.current = activeWsId;
 
     const isServerScope = !activeScope.rootId.startsWith("local-");
 
     setGroups((prev) => {
-      let current = prev[activeScopeKey] ?? loadScopeState(activeScope);
-      const migratingFromFallback =
-        !switchedSession &&
-        prevScopeKey &&
-        prevScopeKey !== activeScopeKey &&
-        prevScopeKey.includes(":local-") &&
-        isServerScope &&
-        prev[prevScopeKey];
+      let current = prev[activeScopeKey]?.group ?? group;
+      const fallback =
+        !switchedSession && isServerScope && prevScope?.rootId.startsWith("local-")
+          ? prevScope
+          : undefined;
+      const oldGroup = fallback && prev[scopeMapKey(fallback)]?.group;
+      const migrating =
+        oldGroup && (oldGroup.tabs.length > 0 || oldGroup.expandedDirectories.length > 0);
 
-      if (migratingFromFallback) {
-        const oldGroup = prev[prevScopeKey];
+      if (migrating) {
         const fallbackIdToPath = new Map(fallbackRoots.map((r) => [r.id, r.path]));
         const remapDir = (d: string): string => {
           const cut = d.indexOf(":");
@@ -430,59 +448,37 @@ export function useWorkbench(params: {
           if (!matched) return d;
           return `${matched.root.id}:${matched.relPath === "." ? "" : matched.relPath}`;
         };
-        const remapTab = (t: EditorTab): EditorTab => {
-          const fbPath = fallbackIdToPath.get(t.document.rootId);
-          const abs = t.document.absPath ?? (fbPath ? `${fbPath}/${t.document.path}` : undefined);
+        const remapDocument = (doc: DocumentRef): DocumentRef => {
+          const fbPath = fallbackIdToPath.get(doc.rootId);
+          const abs = doc.absPath ?? (fbPath ? `${fbPath}/${doc.path}` : undefined);
           const matched = abs ? resolveRootForPath(abs, roots) : null;
-          if (!matched || matched.relPath === ".") return t;
-          const nextRootId = matched.root.id;
-          const nextPath = matched.relPath;
-          const nextId =
-            t.kind === "diff"
-              ? `diff:${t.comparison ?? "branch"}:${nextRootId}:${nextPath}`
-              : `${nextRootId}:${nextPath}`;
+          if (!matched || matched.relPath === ".") return doc;
           return {
-            ...t,
-            id: nextId,
-            document: {
-              ...t.document,
-              rootId: nextRootId,
-              path: nextPath,
-              absPath: abs,
-              rootLabel: matched.root.label,
-              external: false,
-              crossWorktree: nextRootId !== activeScope.rootId,
-            },
+            ...doc,
+            rootId: matched.root.id,
+            path: matched.relPath,
+            absPath: abs,
+            rootLabel: matched.root.label,
+            external: false,
+            crossWorktree: matched.root.id !== activeScope.rootId,
           };
         };
 
         let merged = current;
         let lastMigratedActiveId: string | null = null;
         for (const oldTab of oldGroup.tabs) {
-          const remapped = remapTab(oldTab);
           merged = openTabInGroup(merged, {
-            document: remapped.document,
-            kind: remapped.kind,
-            mode: remapped.mode,
-            pin: remapped.pinned,
-            comparison: remapped.comparison,
-            oldPath: remapped.oldPath,
-            against: remapped.against,
-            line: remapped.line,
-            endLine: remapped.endLine,
+            ...oldTab,
+            document: remapDocument(oldTab.document),
+            pin: oldTab.pinned,
           });
-          if (oldTab.id === oldGroup.activeTabId) lastMigratedActiveId = remapped.id;
+          if (oldTab.id === oldGroup.activeTabId) lastMigratedActiveId = merged.activeTabId;
         }
-        if (lastMigratedActiveId && merged.tabs.some((t) => t.id === lastMigratedActiveId)) {
-          merged = activateTabInGroup(merged, lastMigratedActiveId);
-        }
+        if (lastMigratedActiveId) merged = activateTabInGroup(merged, lastMigratedActiveId);
         const mergedDirs = Array.from(
           new Set([...merged.expandedDirectories, ...oldGroup.expandedDirectories.map(remapDir)]),
         );
         current = { ...merged, expandedDirectories: mergedDirs };
-        if (oldGroup.tabs.some((t) => t.pinned) || oldGroup.expandedDirectories.length > 0) {
-          saveScopeState(activeScope, current);
-        }
       }
 
       let next = current;
@@ -499,16 +495,16 @@ export function useWorkbench(params: {
         }
       }
 
-      if (prev[activeScopeKey] === next) return prev;
-      return { ...prev, [activeScopeKey]: next };
+      if (migrating) return saveGroup(prev, activeScope, activeScopeKey, next, fallback);
+      if (prev[activeScopeKey]?.group === next) return prev;
+      return { ...prev, [activeScopeKey]: { ...prev[activeScopeKey], group: next } };
     });
 
     // Switching sessions always reveals destination Chat, restoring Split when appropriate.
     if (switchedSession) {
       setLayoutModeState((cur) => {
         if (cur !== "editor") return cur;
-        const current = groups[activeScopeKey] ?? loadScopeState(activeScope);
-        return current.tabs.length > 0 ? "split" : "chat";
+        return group.tabs.length > 0 ? "split" : "chat";
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally runs when active workspace or checkout scope changes
@@ -518,10 +514,9 @@ export function useWorkbench(params: {
     (updater: (g: EditorGroup) => EditorGroup, opts?: { autoCloseEmpty?: boolean }) => {
       if (!activeScope || !activeScopeKey) return;
       setGroups((prev) => {
-        const cur = prev[activeScopeKey] ?? loadScopeState(activeScope);
+        const cur = prev[activeScopeKey]?.group ?? loadScopeState(activeScope);
         const next = updater(cur);
         if (next === cur) return prev;
-        saveScopeState(activeScope, next);
         if (activeWsId) {
           sessionTabsRef.current[activeWsId] = next.activeTabId;
           saveSessionActiveTab(activeWsId, next.activeTabId);
@@ -529,7 +524,7 @@ export function useWorkbench(params: {
         if (opts?.autoCloseEmpty && next.tabs.length === 0) {
           setLayoutModeState("chat");
         }
-        return { ...prev, [activeScopeKey]: next };
+        return saveGroup(prev, activeScope, activeScopeKey, next);
       });
     },
     [activeScope, activeScopeKey, activeWsId],
@@ -578,17 +573,6 @@ export function useWorkbench(params: {
 
   const chatHidden = boardOpen || !layout.showChat || restoringHiddenChat;
 
-  const setFilesExpanded = useCallback((expanded: boolean) => {
-    setPaneState((prev) => ({
-      ...prev,
-      filesExpanded: expanded,
-      filesDocked: false,
-      filesRatio: expanded
-        ? Math.max(FILES_RATIO_MIN, Math.min(FILES_RATIO_MAX, prev.filesRatio))
-        : prev.filesRatio,
-    }));
-  }, []);
-
   const toggleWorkspacesExpanded = useCallback(() => {
     if (!paneStateRef.current.workspacesExpanded && diffFocusRef.current) {
       diffFocusRef.current = null;
@@ -612,19 +596,6 @@ export function useWorkbench(params: {
           : prev.filesRatio,
       };
     });
-  }, []);
-
-  const openFilesPane = useCallback((opts?: { changesOnly?: boolean }) => {
-    setWorkbenchEngaged(true);
-    setSidebarCollapsed(false);
-    setPaneState((prev) => ({
-      ...prev,
-      filesExpanded: true,
-      filesDocked: false,
-      filesRatio: Math.max(FILES_RATIO_MIN, Math.min(FILES_RATIO_MAX, prev.filesRatio)),
-      filesFilter:
-        opts?.changesOnly !== undefined ? (opts.changesOnly ? "changes" : "all") : prev.filesFilter,
-    }));
   }, []);
 
   const toggleDiffFocus = useCallback((): boolean => {
@@ -686,21 +657,6 @@ export function useWorkbench(params: {
           ? { ...prev, filesDocked: false, filesRatio: FILES_RATIO_DEFAULT }
           : { ...prev, filesDocked: true },
     );
-  }, []);
-
-  const setFilesFilter = useCallback((filter: FilesFilter) => {
-    setPaneState((prev) => {
-      const nextExpanded = filter === "changes" ? true : prev.filesExpanded;
-      return {
-        ...prev,
-        filesExpanded: nextExpanded,
-        filesDocked: nextExpanded ? false : prev.filesDocked,
-        filesRatio: nextExpanded
-          ? Math.max(FILES_RATIO_MIN, Math.min(FILES_RATIO_MAX, prev.filesRatio))
-          : prev.filesRatio,
-        filesFilter: filter,
-      };
-    });
   }, []);
 
   const toggleFilesFilter = useCallback(() => {
@@ -1067,9 +1023,7 @@ export function useWorkbench(params: {
     workspacesExpanded,
     toggleWorkspacesExpanded,
     filesExpanded,
-    setFilesExpanded,
     toggleFilesExpanded,
-    openFilesPane,
     diffFocusActive: diffFocusSnapshot !== null,
     toggleDiffFocus,
     filesRatio,
@@ -1078,21 +1032,17 @@ export function useWorkbench(params: {
     setFilesDocked,
     resetFilesRatio,
     filesFilter,
-    setFilesFilter,
     toggleFilesFilter,
     changesScope,
     setChangesScope,
     sidebarCollapsed,
-    setSidebarCollapsed,
     toggleSidebarCollapsed,
-    layoutMode,
     setLayoutMode,
     layout,
     chatHidden,
     roots,
     activeRoot,
     rootsApiSupported,
-    activeScope,
     group,
     activeTab,
     quickOpenOpen,

@@ -29,6 +29,7 @@ import {
   type ResolvedChangeRow,
 } from "./useExplorerChanges";
 import type { RevealRequest } from "./useWorkbench";
+import { checkoutIdentityKey } from "./branchDiffCache";
 
 interface DirCacheEntry {
   loading?: boolean;
@@ -158,7 +159,7 @@ export function ExplorerView({
 }: ExplorerViewProps) {
   const rootId = root?.id ?? null;
   const rootPath = root?.path ?? null;
-  const checkoutKey = rootId ? `${wsId}:${rootId}:${rootPath ?? ""}` : "";
+  const checkoutKey = checkoutIdentityKey(wsId, rootId, rootPath);
 
   const [dirs, setDirs] = useState<Record<string, DirCacheEntry>>({});
   const [foldedChangeDirs, setFoldedChangeDirs] = useState<Record<string, string[]>>({});

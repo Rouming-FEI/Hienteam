@@ -187,6 +187,34 @@ it("does not count a latest page resync as a second older page", () => {
     1,
   );
 });
+it("reveals the current chat when jumping to a search hit from editor-only mode", async () => {
+  vi.stubGlobal("innerWidth", 1440);
+  vi.stubGlobal("fetch", (url: string) =>
+    Promise.resolve(
+      url.startsWith("api/files/roots?")
+        ? new Response(null, { status: 404 })
+        : Response.json({ kind: "text", path: "/repo/app.ts", content: "const x = 1;" }),
+    ),
+  );
+  const socket = boot();
+  socket.receive({
+    type: "new_message",
+    workspaceId: "alpha",
+    message: { ...message(22), content: "Changed `app.ts`." },
+  });
+  click(".message-content .file-ref");
+  await act(() => vi.dynamicImportSettled());
+  click('.titlebar [aria-label="Editor only"]');
+  expect(document.querySelector('.main-panel[aria-hidden="true"]')).not.toBeNull();
+
+  query("text 20");
+  socket.receive(hits("text 20", "alpha", "m20"));
+  click(".search-result-item");
+  expect(
+    document.querySelector(".main-panel:not(.wb-pane-hidden) #msg-m20.message-highlight"),
+  ).not.toBeNull();
+  expect(document.querySelector(".workbench-editor")).not.toBeNull();
+});
 it("keeps the most recent highlight for its full duration", () => {
   const socket = boot();
   query("first");

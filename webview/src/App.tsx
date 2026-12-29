@@ -25,7 +25,6 @@ import { useComposer } from "./composer/useComposer";
 import { useMessagePicks } from "./composer/useMessagePicks";
 import { Composer } from "./composer/Composer";
 import { FilesPane } from "./workbench/FilesPane";
-import { checkoutIdentityKey, getBranchDiffMeta } from "./workbench/branchDiffCache";
 import { useWorkbench } from "./workbench/useWorkbench";
 import {
   CHAT_MIN,
@@ -34,11 +33,6 @@ import {
   type DiffComparison,
   type EditorTab,
 } from "./workbench/model";
-
-export { GitBar } from "./workspace/GitBar";
-export { EventItem, SubAgentItem, StepGroup, MessageItem, BannerItem } from "./chat/messages";
-export { AddAgentDialog, CreateWorkspaceDialog, ConfirmDialog } from "./workspace/dialogs";
-export { Sidebar } from "./sidebar/Sidebar";
 
 const EditorStage = lazy(async () => ({
   default: (await import("./workbench/EditorStage")).EditorStage,
@@ -114,7 +108,7 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
   const {
     atHome,
     homeProject,
-    wsGroups,
+    directory,
     goHome,
     activeWsId,
     activeWs,
@@ -151,7 +145,16 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
   // Editor-only, or mobile full-screen document view).
   useWorkspaceMarkSeen(activeWs, connected, wb.chatHidden, server.markSeen, clearFinished);
 
-  const search = useHistorySearch(server, activeWsId, onSelectWorkspace);
+  const { revealComposer } = wb;
+  const enterSession = useCallback(
+    (id: string) => {
+      closeStatusSurface();
+      openWorkspace(id);
+      revealComposer();
+    },
+    [closeStatusSurface, openWorkspace, revealComposer],
+  );
+  const search = useHistorySearch(server, activeWsId, enterSession);
   const { searchQuery, setSearchQuery, searchHits, jumpToMessage } = search;
   const isPaintingRef = useRef(false);
   const scroll = useTranscriptScroll(
@@ -265,15 +268,6 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
 
   const selectInbox = useMemo(() => createInboxSelector(projects), [projects]);
   const inbox = useMemo(() => selectInbox(workspaces), [selectInbox, workspaces]);
-  const { revealComposer } = wb;
-  const enterSession = useCallback(
-    (id: string) => {
-      closeStatusSurface();
-      openWorkspace(id);
-      revealComposer();
-    },
-    [closeStatusSurface, openWorkspace, revealComposer],
-  );
   const openInboxItem = (row: InboxItem) => {
     if (server.snapshot !== "current") return;
     closeStatusSurface();
@@ -386,33 +380,11 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
   const switchDiffComparison = useCallback(
     (tab: EditorTab, comparison: DiffComparison) => {
       if (!activeWs) return;
-      let against: string | undefined;
-      let branchBase: string | null | undefined;
-      let oldPath = tab.oldPath;
-      if (comparison === "branch") {
-        const tabRoot = wb.roots.find((r) => r.id === tab.document.rootId);
-        const ck = checkoutIdentityKey(
-          activeWs.id,
-          tabRoot?.id ?? tab.document.rootId,
-          tabRoot?.path ?? null,
-        );
-        const cached = getBranchDiffMeta(ck);
-        if (cached) {
-          against = cached.against;
-          branchBase = cached.base;
-          if (!oldPath) {
-            const match = cached.files.find((f) => f.path === tab.document.path);
-            if (match?.oldPath) oldPath = match.oldPath;
-          }
-        }
-      }
       wb.openDiff({
         rootId: tab.document.rootId,
         path: tab.document.path,
-        oldPath,
+        oldPath: tab.oldPath,
         comparison,
-        against,
-        branchBase,
         sourceWsId: tab.document.sourceWsId || activeWs.id,
         rootLabel: tab.document.rootLabel,
         pin: tab.pinned,
@@ -515,6 +487,7 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
               if (wb.layout.sidebarOverlay) setSidebarOpen(false);
             }}
             onOpenQuickOpen={wb.openQuickOpen}
+            refreshTick={wb.diffRefreshSeq}
             onRefreshChanges={wb.bumpDiffRefresh}
             rememberKnownFiles={wb.rememberKnownFiles}
             style={filesPaneStyle}
@@ -594,8 +567,7 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
               </span>
             </button>
             <Sidebar
-              workspaces={workspaces}
-              projects={projects}
+              directory={directory}
               activeWsId={activeWsId}
               connected={connected}
               groupOverrides={groupOverrides}
@@ -888,7 +860,7 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
         {atHome ? (
           <ProjectHome
             projects={projects}
-            groups={wsGroups}
+            groups={directory.groups}
             project={homeProject}
             workspaces={workspaces}
             inbox={inbox}

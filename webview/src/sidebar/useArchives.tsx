@@ -2,23 +2,23 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Workspace } from "../state/useServer";
 import { Icon } from "../panels/Icon";
 import { formatRelative } from "../format";
-import { archivedWorkspaces, type WorkspaceGroup } from "./groups";
+import type { WorkspaceGroup } from "./groups";
 import type { SidebarProps } from "./Sidebar";
 
 export function useArchives(
-  p: Pick<SidebarProps, "workspaces" | "projects" | "activeWsId" | "onSelect" | "onPurgeArchived">,
-  groups: WorkspaceGroup[],
+  p: Pick<SidebarProps, "directory" | "activeWsId" | "onSelect" | "onPurgeArchived">,
   now: number,
   deleteButton: (ws: Workspace) => ReactNode,
 ) {
-  const archived = archivedWorkspaces(p.workspaces, p.projects);
+  const { archived, groups } = p.directory;
   const activeIsArchived = archived.some((w) => w.id === p.activeWsId);
   const [archivedOverride, setArchivedOverride] = useState<boolean | null>(null);
   const showArchived = archivedOverride ?? activeIsArchived;
 
   const shelved = groups.filter((g) => g.project?.archivedAt);
-  const activeInShelf = shelved.some((g) =>
-    [...g.workspaces, ...g.archived].some((w) => w.id === p.activeWsId),
+  const isActive = (w: Workspace) => w.id === p.activeWsId;
+  const activeInShelf = shelved.some(
+    (g) => g.workspaces.some(isActive) || g.archived.some(isActive),
   );
   const [shelfOverride, setShelfOverride] = useState<boolean | null>(null);
   const showShelf = shelfOverride ?? activeInShelf;

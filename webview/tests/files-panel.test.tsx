@@ -1,13 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, fireEvent, waitFor, act } from "@testing-library/react";
-import {
-  FilesPanel,
-  languageFor,
-  type CodeQuote,
-  type FileRoot,
-  type FileView,
-} from "../src/panels/FilesPanel";
-import { fileRoots } from "../src/panels/scope";
+import { FilesPanel, type FileRoot } from "../src/panels/FilesPanel";
+import { languageFor, type FileView } from "../src/panels/CodeView";
+import { fallbackRootsFromWorkspaces, type CodeQuote } from "../src/workbench/model";
+import { WorkspaceEditor } from "./helpers/WorkspaceEditor";
 import { autoPanelWidth } from "../src/panels/SidePanel";
 import { FileOpenContext, parseFileRef } from "../src/chat/fileRef";
 import { MdBlock } from "../src/chat/markdown";
@@ -76,7 +72,7 @@ describe("languageFor", () => {
   });
 });
 
-describe("FilesPanel", () => {
+describe("file browser and workspace editor", () => {
   let views: Record<string, FileView | { error: string; status: number }>;
   const requested: string[] = [];
 
@@ -99,8 +95,9 @@ describe("FilesPanel", () => {
     Reflect.deleteProperty(document, "execCommand");
   });
 
-  const open = (path: string, line?: number, endLine?: number, roots: FileRoot[] = []) =>
-    render(<FilesPanel wsId="w1" target={{ path, line, endLine }} roots={roots} />);
+  const browse = (path: string, roots: FileRoot[] = []) =>
+    render(<FilesPanel wsId="w1" target={{ path }} roots={roots} />);
+  const open = (path: string, line?: number) => render(<WorkspaceEditor target={{ path, line }} />);
 
   it("shows code with line numbers, highlighted, marking the referenced lines", async () => {
     views = {
@@ -112,7 +109,9 @@ describe("FilesPanel", () => {
         truncated: false,
       },
     };
-    const { container } = open("src/a.ts", 2, 3);
+    const { container } = render(
+      <FilesPanel wsId="w1" target={{ path: "src/a.ts", line: 2, endLine: 3 }} roots={[]} />,
+    );
     await waitFor(() => expect(container.querySelector(".code-view")).not.toBeNull());
     expect(container.querySelector(".code-gutter")!.textContent).toBe("1\n2\n3");
     expect(container.querySelector(".code-text .hljs-keyword")).not.toBeNull();
@@ -133,7 +132,7 @@ describe("FilesPanel", () => {
         ],
       },
     };
-    const { container, getByText } = open(".");
+    const { container, getByText } = browse(".");
     await waitFor(() => expect(container.querySelector(".dir-view")).not.toBeNull());
     expect(getByText("2.0 KB")).toBeTruthy();
     fireEvent.click(
@@ -208,12 +207,7 @@ describe("FilesPanel", () => {
     };
     const asked: CodeQuote[] = [];
     const { container, getByText } = render(
-      <FilesPanel
-        wsId="w1"
-        target={{ path: "notes/plan.md" }}
-        roots={[]}
-        onAsk={(q) => asked.push(q)}
-      />,
+      <WorkspaceEditor target={{ path: "notes/plan.md" }} onAsk={(q) => asked.push(q)} />,
     );
     await waitFor(() => expect(container.querySelector(".file-markdown")).not.toBeNull());
     fireEvent.click(getByText("Source"));
@@ -237,8 +231,8 @@ describe("FilesPanel", () => {
       "b.bin": { kind: "binary", path: "/w/b.bin", size: 3000 },
     };
     const img = open("p.png");
-    await waitFor(() => expect(img.container.querySelector("img")).not.toBeNull());
-    expect(img.container.querySelector("img")!.getAttribute("src")).toBe(
+    await waitFor(() => expect(img.container.querySelector(".file-image img")).not.toBeNull());
+    expect(img.container.querySelector(".file-image img")!.getAttribute("src")).toBe(
       "api/file/raw?ws=w1&path=%2Fw%2Fp.png",
     );
     img.unmount();
@@ -268,14 +262,14 @@ describe("FilesPanel", () => {
       { label: "repo · main", path: "/repo" },
       { label: "fix · fix/crash", path: "/repo/.worktrees/fix" },
     ];
-    const { container, getByLabelText } = open("/repo", undefined, undefined, roots);
+    const { container, getByLabelText } = browse("/repo", roots);
     const select = getByLabelText("Folder") as HTMLSelectElement;
     await waitFor(() => expect(container.querySelector(".dir-view")).not.toBeNull());
     expect(select.value).toBe("/repo");
     fireEvent.change(select, { target: { value: "/repo/.worktrees/fix" } });
     await waitFor(() => expect(requested.at(-1)).toBe("/repo/.worktrees/fix"));
     await waitFor(() => expect(select.value).toBe("/repo/.worktrees/fix"));
-    const elsewhere = open("/tmp/x.log", undefined, undefined, roots);
+    const elsewhere = browse("/tmp/x.log", roots);
     await waitFor(() => expect(elsewhere.container.querySelector(".code-view")).not.toBeNull());
     const other = elsewhere.getAllByLabelText("Folder").at(-1) as HTMLSelectElement;
     expect(other.value).toBe("");
@@ -300,7 +294,7 @@ describe("FilesPanel", () => {
 
   it("goes up from a path the server has not resolved, not to the root", async () => {
     views = {};
-    const { container } = open(".");
+    const { container } = browse(".");
     await waitFor(() => expect(container.querySelector(".file-error")).not.toBeNull());
     fireEvent.click(container.querySelector('[title="Parent folder"]')!);
     await waitFor(() => expect(requested.at(-1)).toBe(".."));
@@ -364,7 +358,7 @@ describe("FilesPanel", () => {
     await waitFor(() =>
       expect(container.querySelector(".file-markdown h1")?.textContent).toBe("B"),
     );
-    expect(container.querySelector(".fp-path")!.textContent).toBe("/w/docs/b.md");
+    expect(container.querySelector(".wb-crumb-path")!.textContent).toBe("/w/docs/b.md");
     expect(getByTitle("Copy path").textContent).toBe("Copy");
 
     schedule.mockClear();
@@ -384,7 +378,7 @@ describe("FilesPanel", () => {
     views = {
       "src/a.ts": { kind: "text", path: "/w/src/a.ts", size: 2, content: "x\n", truncated: false },
     };
-    const { container } = open("src/a.ts", undefined, undefined, [{ label: "w", path: "/w" }]);
+    const { container } = browse("src/a.ts", [{ label: "w", path: "/w" }]);
     await waitFor(() => expect(container.querySelector(".code-view")).not.toBeNull());
     const shown = container.querySelector(".fp-path")!;
     expect(shown.textContent).toBe("w/src/a.ts");
@@ -393,9 +387,7 @@ describe("FilesPanel", () => {
 
   it("offers no folder choice for a single workspace", async () => {
     views = { ".": { kind: "dir", path: "/w", truncated: false, entries: [] } };
-    const { container, queryByLabelText } = open(".", undefined, undefined, [
-      { label: "w", path: "/w" },
-    ]);
+    const { container, queryByLabelText } = browse(".", [{ label: "w", path: "/w" }]);
     await waitFor(() => expect(container.querySelector(".dir-view")).not.toBeNull());
     expect(queryByLabelText("Folder")).toBeNull();
   });
@@ -412,18 +404,28 @@ describe("automatic panel widths", () => {
   });
 });
 
-describe("fileRoots", () => {
+describe("fallbackRootsFromWorkspaces", () => {
   const ws = (id: string, cwd: string, over: Partial<Workspace> = {}): Workspace =>
-    ({ id, name: id, cwd, agents: [], messages: [], createdAt: 0, ...over }) as Workspace;
+    ({
+      id,
+      name: id,
+      cwd,
+      agents: [],
+      messages: [],
+      createdAt: 0,
+      projectLink: { projectId: "p1", role: id === "lead" ? "lead" : "worker" },
+      ...over,
+    }) as Workspace;
 
   it("lists each live session's folder once, with its branch", () => {
+    const lead = ws("lead", "/repo", { git: { branch: "main" } as Workspace["git"] });
     expect(
-      fileRoots([
-        ws("lead", "/repo", { git: { branch: "main" } as Workspace["git"] }),
+      fallbackRootsFromWorkspaces(lead, [
+        lead,
         ws("w1", "/repo"),
         ws("w2", "/repo/.worktrees/fix", { git: { branch: "fix/crash" } as Workspace["git"] }),
         ws("old", "/repo/.worktrees/old", { archivedAt: 1 }),
-      ]),
+      ]).map(({ label, path }) => ({ label, path })),
     ).toEqual([
       { label: "repo · main", path: "/repo" },
       { label: "fix · fix/crash", path: "/repo/.worktrees/fix" },

@@ -82,7 +82,7 @@ export function useWorkspaceNavigation(
     } catch {}
   }, [currentProjectId, lastProjectId]);
   // Sidebar folder groups; explicit expand/collapse choices persist.
-  const wsGroups = useMemo(() => groupWorkspaces(workspaces, projects), [workspaces, projects]);
+  const directory = useMemo(() => groupWorkspaces(workspaces, projects), [workspaces, projects]);
   const [groupOverrides, setGroupOverrides] = useState<Record<string, boolean>>(() => {
     try {
       return JSON.parse(localStorage.getItem("wsGroupOverrides") ?? "{}") as Record<
@@ -108,7 +108,7 @@ export function useWorkspaceNavigation(
   // group can be collapsed again freely.
   useEffect(() => {
     if (atHome || !activeWsId) return;
-    const g = wsGroups.find((grp) => grp.workspaces.some((w) => w.id === activeWsId));
+    const g = directory.groups.find((grp) => grp.workspaces.some((w) => w.id === activeWsId));
     if (!g) return;
     setGroupOverrides((prev) => {
       if (prev[g.key] !== false) return prev;
@@ -119,7 +119,7 @@ export function useWorkspaceNavigation(
       return next;
     });
     // Deliberately keyed on the active workspace only: re-running on every
-    // wsGroups identity change would instantly undo a manual collapse.
+    // directory identity change would instantly undo a manual collapse.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeWsId, atHome]);
 
@@ -265,7 +265,7 @@ export function useWorkspaceNavigation(
   return {
     atHome,
     homeProject,
-    wsGroups,
+    directory,
     goHome,
     activeWsId: atHome ? null : activeWsId,
     activeWs: atHome ? undefined : activeWs,

@@ -1,4 +1,4 @@
-import { lazy, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, useEffect, useRef, useState } from "react";
 import { Icon } from "../panels/Icon";
 import { AnchoredMenu } from "../shell/AnchoredMenu";
 import { LazyView } from "../shell/LazyView";
@@ -46,6 +46,7 @@ export interface FilesPaneProps {
     pin: boolean;
   }) => void;
   onOpenQuickOpen: () => void;
+  refreshTick: number;
   onRefreshChanges: () => void;
   rememberKnownFiles: (rootId: string, paths: string[]) => void;
   style?: React.CSSProperties;
@@ -86,11 +87,11 @@ export function FilesPane({
   onOpenFile,
   onOpenDiff,
   onOpenQuickOpen,
+  refreshTick,
   onRefreshChanges,
   rememberKnownFiles,
   style,
 }: FilesPaneProps) {
-  const [refreshTick, setRefreshTick] = useState(0);
   const [collapseTick, setCollapseTick] = useState(0);
   const [summary, setSummary] = useState<ExplorerChangesSummary | null>(null);
   const [scopeMenuOpen, setScopeMenuOpen] = useState(false);
@@ -107,15 +108,6 @@ export function FilesPane({
       setSummary(null);
     }
   }, [rootKey]);
-
-  const handleRefresh = useCallback(() => {
-    setRefreshTick((t) => t + 1);
-    onRefreshChanges();
-  }, [onRefreshChanges]);
-
-  const handleCollapseAll = useCallback(() => {
-    setCollapseTick((t) => t + 1);
-  }, []);
 
   const effectiveScope: ChangesScope = summary && !summary.localSupported ? "branch" : changesScope;
 
@@ -320,7 +312,7 @@ export function FilesPane({
                     role="menuitem"
                     onClick={() => {
                       setMoreMenuOpen(false);
-                      handleRefresh();
+                      onRefreshChanges();
                     }}
                   >
                     <span className="sidebar-menu-label">Refresh</span>
@@ -330,7 +322,7 @@ export function FilesPane({
                     role="menuitem"
                     onClick={() => {
                       setMoreMenuOpen(false);
-                      handleCollapseAll();
+                      setCollapseTick((t) => t + 1);
                     }}
                   >
                     <span className="sidebar-menu-label">Collapse all folders</span>

@@ -439,9 +439,6 @@
 }
 
 @media (max-width: 768px), (max-height: 500px) {
-  .side-rail {
-    display: none;
-  }
   .header-rail {
     display: flex;
     align-items: center;
@@ -458,7 +455,6 @@
   }
   /* The app height, as the sidebar: pinned top+bottom it would sit under
      the keyboard. */
-  .side-panel.docked,
   .side-panel.floating {
     position: fixed;
     top: var(--app-offset, 0px);
@@ -469,11 +465,6 @@
     width: auto !important;
     left: 0 !important;
     border-left: none;
-  }
-  .side-panel-resize,
-  .side-panel-pin,
-  .side-panel-max {
-    display: none;
   }
   /* Touch targets: 40-44px. */
   .side-panel-head {
@@ -607,9 +598,6 @@
   .side-panel-body {
     scrollbar-gutter: auto;
     padding: 10px 12px calc(24px + env(safe-area-inset-bottom, 0px));
-  }
-  .side-panel-body.flush {
-    padding-bottom: env(safe-area-inset-bottom, 0px);
   }
   .tp-task {
     gap: 4px 8px;

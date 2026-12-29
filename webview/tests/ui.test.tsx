@@ -3,6 +3,7 @@ import { render, fireEvent, act } from "@testing-library/react";
 import { EventItem, BannerItem, StepGroup, MessageItem } from "../src/chat/messages";
 import { SystemStatusPanel, StatusDetails } from "../src/sidebar/SystemStatusPanel";
 import { Sidebar, SidebarProps } from "../src/sidebar/Sidebar";
+import { groupWorkspaces } from "../src/sidebar/groups";
 import { ConfirmDialog } from "../src/workspace/dialogs";
 import { StreamEvent, Message, AgentInfo, Workspace, SystemStatus } from "../src/state/useServer";
 
@@ -275,10 +276,10 @@ describe("Sidebar archived section", () => {
     ...over,
   });
   const base = (over: Partial<SidebarProps> = {}): SidebarProps => ({
-    workspaces: [
+    directory: groupWorkspaces([
       ws("live"),
       ws("dusty", { archivedAt: NOW - 86_400_000, lastMessageAt: NOW - 20 * 86_400_000 }),
-    ],
+    ]),
     activeWsId: "live",
     connected: true,
     groupOverrides: {},
@@ -345,7 +346,9 @@ describe("Sidebar archived section", () => {
   });
 
   it("omits the section when nothing is archived", () => {
-    const { container } = render(<Sidebar {...base({ workspaces: [ws("live")] })} />);
+    const { container } = render(
+      <Sidebar {...base({ directory: groupWorkspaces([ws("live")]) })} />,
+    );
     expect(container.querySelector(".ws-archived")).toBeNull();
   });
 
@@ -353,7 +356,7 @@ describe("Sidebar archived section", () => {
     const busy = ws("live", {
       agents: [{ ...agent, busy: true, activity: "Bash · 12s" }],
     });
-    const { container } = render(<Sidebar {...base({ workspaces: [busy] })} />);
+    const { container } = render(<Sidebar {...base({ directory: groupWorkspaces([busy]) })} />);
     expect(container.querySelector(".task-item .task-status")!.className).toContain("running");
     expect(container.querySelector(".task-item")!.textContent).not.toContain("Bash");
     expect(container.querySelector(".task-item")!.textContent).not.toContain("Alice");
@@ -454,7 +457,7 @@ describe("Sidebar group quick-create", () => {
   it("offers a + on each folder group that creates in that folder without toggling it", () => {
     const NOW = 1_800_000_000_000;
     const props: SidebarProps = {
-      workspaces: [
+      directory: groupWorkspaces([
         {
           id: "w",
           name: "w",
@@ -468,7 +471,7 @@ describe("Sidebar group quick-create", () => {
           createdAt: NOW - 1000,
           lastMessageAt: NOW - 1000,
         },
-      ],
+      ]),
       activeWsId: "w",
       connected: true,
       groupOverrides: {},

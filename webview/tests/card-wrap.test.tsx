@@ -3,9 +3,9 @@
 import { it, expect } from "vitest";
 import { render, fireEvent } from "@testing-library/react";
 import { loadStylesCss } from "./helpers/styles";
+import { SubAgentItem } from "../src/chat/messages";
 
 const css = loadStylesCss();
-import { SubAgentItem } from "../src/App";
 
 it("wraps a long command in a background task's card, as in the steps", () => {
   const sheet = document.createElement("style");

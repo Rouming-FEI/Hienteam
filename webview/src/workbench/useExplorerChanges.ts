@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ChangedFile, Changes, ChangeStatus } from "../panels/ChangesView";
-import { checkoutIdentityKey, recordBranchDiffMeta } from "./branchDiffCache";
+import {
+  checkoutIdentityKey,
+  recordBranchDiffMeta,
+  resolveBranchDiffMeta,
+} from "./branchDiffCache";
 import type { ChangesScope, DiffComparison, FileRootDescriptor } from "./model";
 
 export interface LocalChangesPayload {
@@ -302,10 +306,7 @@ export function useExplorerChanges(params: {
   // Fetch branch diff on demand when Branch scope is chosen (or legacy fallback).
   useEffect(() => {
     if (!enabled || !rootId || !rootPath || scope !== "branch") return;
-    let cancelled = false;
-    const baseQuery = rootsApiSupported
-      ? `ws=${encodeURIComponent(wsId)}&root=${encodeURIComponent(rootId)}`
-      : `ws=${encodeURIComponent(wsId)}&dir=${encodeURIComponent(rootPath)}`;
+    const controller = new AbortController();
 
     setBranchData((prev) =>
       prev.key === checkoutKey
@@ -313,29 +314,21 @@ export function useExplorerChanges(params: {
         : { key: checkoutKey, value: null, error: null, loading: true },
     );
 
-    fetch(`api/diff?${baseQuery}&mode=branch`)
-      .then(async (res) => {
-        const body = (await res.json()) as Changes & { error?: string };
-        if (cancelled) return;
-        if (!res.ok) {
-          setBranchData({
-            key: checkoutKey,
-            value: null,
-            error: body.error ?? res.statusText,
-            loading: false,
-          });
-          return;
+    resolveBranchDiffMeta({
+      wsId,
+      rootId,
+      rootPath,
+      rootsApiSupported,
+      refresh: true,
+      signal: controller.signal,
+    })
+      .then((value) => {
+        if (!controller.signal.aborted) {
+          setBranchData({ key: checkoutKey, value, error: null, loading: false });
         }
-        recordBranchDiffMeta(checkoutKey, body);
-        setBranchData({
-          key: checkoutKey,
-          value: body,
-          error: null,
-          loading: false,
-        });
       })
       .catch((e: unknown) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setBranchData({
             key: checkoutKey,
             value: null,
@@ -345,9 +338,7 @@ export function useExplorerChanges(params: {
         }
       });
 
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, [enabled, wsId, rootId, rootPath, rootsApiSupported, scope, checkoutKey, refreshTick]);
 
   return useMemo<ExplorerChangesState>(() => {

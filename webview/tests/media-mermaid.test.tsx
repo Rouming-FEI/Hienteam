@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, render, fireEvent, waitFor } from "@testing-library/react";
-import { FilesPanel, type FileView } from "../src/panels/FilesPanel";
+import type { FileView } from "../src/panels/CodeView";
+import { WorkspaceEditor } from "./helpers/WorkspaceEditor";
 import { SidePanel } from "../src/panels/SidePanel";
 import { FilePreview } from "../src/project/NotesView";
 import { MdBlock, StreamingMdBlock, hasUnclosedFence } from "../src/chat/markdown";
@@ -82,7 +83,7 @@ describe("mediaUrl helpers & media file refs", () => {
   });
 });
 
-describe("FilesPanel video, audio, image preview & lightbox", () => {
+describe("workspace editor video, audio, image preview & lightbox", () => {
   let views: Record<string, FileView>;
 
   beforeEach(() => {
@@ -107,9 +108,7 @@ describe("FilesPanel video, audio, image preview & lightbox", () => {
 
   it("renders an inline mobile-friendly video player with poster and error fallback", async () => {
     views["demo.mp4"] = { kind: "video", path: "/w/demo.mp4", size: 2_500_000 };
-    const { container, getByText } = render(
-      <FilesPanel wsId="w1" target={{ path: "demo.mp4" }} roots={[]} />,
-    );
+    const { container, getByText } = render(<WorkspaceEditor target={{ path: "demo.mp4" }} />);
     await waitFor(() => expect(container.querySelector("video")).not.toBeNull());
     const video = container.querySelector("video")!;
     expect(video.getAttribute("src")).toBe("api/file/raw?ws=w1&path=%2Fw%2Fdemo.mp4");
@@ -124,7 +123,7 @@ describe("FilesPanel video, audio, image preview & lightbox", () => {
 
   it("renders an inline audio player", async () => {
     views["clip.mp3"] = { kind: "audio", path: "/w/clip.mp3", size: 420_000 };
-    const { container } = render(<FilesPanel wsId="w1" target={{ path: "clip.mp3" }} roots={[]} />);
+    const { container } = render(<WorkspaceEditor target={{ path: "clip.mp3" }} />);
     await waitFor(() => expect(container.querySelector("audio")).not.toBeNull());
     const audio = container.querySelector("audio")!;
     expect(audio.getAttribute("src")).toBe("api/file/raw?ws=w1&path=%2Fw%2Fclip.mp3");
@@ -133,11 +132,9 @@ describe("FilesPanel video, audio, image preview & lightbox", () => {
 
   it("loads a WebP preview for large images, toggles original, and opens the zoom lightbox", async () => {
     views["big.png"] = { kind: "image", path: "/w/big.png", size: 4 * 1024 * 1024 };
-    const { container, getByText } = render(
-      <FilesPanel wsId="w1" target={{ path: "big.png" }} roots={[]} />,
-    );
-    await waitFor(() => expect(container.querySelector("img")).not.toBeNull());
-    const img = container.querySelector("img")!;
+    const { container, getByText } = render(<WorkspaceEditor target={{ path: "big.png" }} />);
+    await waitFor(() => expect(container.querySelector(".file-image img")).not.toBeNull());
+    const img = container.querySelector(".file-image img")!;
     expect(img.getAttribute("src")).toBe("api/file/raw?ws=w1&path=%2Fw%2Fbig.png&w=1200");
     expect(img.getAttribute("loading")).toBe("lazy");
     expect(img.getAttribute("decoding")).toBe("async");
@@ -170,16 +167,16 @@ describe("FilesPanel video, audio, image preview & lightbox", () => {
 
     // Load original inline
     fireEvent.click(getByText("Load original"));
-    expect(container.querySelector("img")!.getAttribute("src")).toBe(
+    expect(container.querySelector(".file-image img")!.getAttribute("src")).toBe(
       "api/file/raw?ws=w1&path=%2Fw%2Fbig.png",
     );
   });
 
   it("falls back automatically to original image when a ?w= preview request errors in inline or lightbox view", async () => {
     views["big.png"] = { kind: "image", path: "/w/big.png", size: 4 * 1024 * 1024 };
-    const { container } = render(<FilesPanel wsId="w1" target={{ path: "big.png" }} roots={[]} />);
-    await waitFor(() => expect(container.querySelector("img")).not.toBeNull());
-    const img = container.querySelector("img")!;
+    const { container } = render(<WorkspaceEditor target={{ path: "big.png" }} />);
+    await waitFor(() => expect(container.querySelector(".file-image img")).not.toBeNull());
+    const img = container.querySelector(".file-image img")!;
     expect(img.getAttribute("src")).toBe("api/file/raw?ws=w1&path=%2Fw%2Fbig.png&w=1200");
 
     // Open lightbox first while preview is active, then simulate lightbox ?w=1600 failure
@@ -193,7 +190,7 @@ describe("FilesPanel video, audio, image preview & lightbox", () => {
 
     // Simulate inline ?w=1200 thumbnail failure -> falls back to original URL immediately
     fireEvent.error(img);
-    expect(container.querySelector("img")!.getAttribute("src")).toBe(
+    expect(container.querySelector(".file-image img")!.getAttribute("src")).toBe(
       "api/file/raw?ws=w1&path=%2Fw%2Fbig.png",
     );
   });
@@ -445,18 +442,8 @@ describe("FilesPanel video, audio, image preview & lightbox", () => {
     views["big.png"] = { kind: "image", path: "/w/big.png", size: 4 * 1024 * 1024 };
     const closePanel = vi.fn();
     const { container } = render(
-      <SidePanel
-        title="Files"
-        pinned={false}
-        maximized={false}
-        inset={0}
-        width={500}
-        onPin={() => {}}
-        onMaximize={() => {}}
-        onClose={closePanel}
-        onWidth={() => {}}
-      >
-        <FilesPanel wsId="w1" target={{ path: "big.png" }} roots={[]} />
+      <SidePanel title="Files" onClose={closePanel}>
+        <WorkspaceEditor target={{ path: "big.png" }} />
       </SidePanel>,
     );
     await waitFor(() => expect(container.querySelector(".media-image-trigger")).not.toBeNull());
@@ -480,7 +467,7 @@ describe("FilesPanel video, audio, image preview & lightbox", () => {
     expect(closePanel).toHaveBeenCalledTimes(1);
   });
 
-  it("resolves relative markdown images and videos in FilesPanel markdown preview", async () => {
+  it("resolves relative markdown images and videos in the workspace editor", async () => {
     views["docs/demo.md"] = {
       kind: "text",
       path: "/w/docs/demo.md",
@@ -488,9 +475,7 @@ describe("FilesPanel video, audio, image preview & lightbox", () => {
       content: "![shot](./shot.png)\n\n![clip](./clip.mp4)\n",
       truncated: false,
     };
-    const { container } = render(
-      <FilesPanel wsId="w1" target={{ path: "docs/demo.md" }} roots={[]} />,
-    );
+    const { container } = render(<WorkspaceEditor target={{ path: "docs/demo.md" }} />);
     await waitFor(() => expect(container.querySelector(".md-image img")).not.toBeNull());
     expect(container.querySelector(".md-image img")!.getAttribute("src")).toBe(
       "api/file/raw?ws=w1&path=%2Fw%2Fdocs%2Fshot.png&w=960",

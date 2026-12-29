@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import type { FileRef } from "../chat/fileRef";
 import { MarkdownDocument } from "../documents/MarkdownDocument";
+import { parentDirOf, resolveRelativePath } from "../documents/documentLinks";
 import { HtmlPreview, type HtmlPreviewInput } from "../media/HtmlPreview";
 import { AudioPlayer, ImagePreview, VideoPlayer } from "../media/MediaView";
 import { formatSize, utf8Length } from "../format";
 import { CodeView, languageFor, type FileView } from "../panels/CodeView";
 import { DiffView, type FileDiff } from "../panels/ChangesView";
 import type { PickedLines } from "../panels/selection";
-import { checkoutIdentityKey, getBranchDiffMeta, resolveBranchDiffMeta } from "./branchDiffCache";
+import { resolveBranchDiffMeta } from "./branchDiffCache";
 import {
   EXTERNAL_ROOT_ID,
   type CodeQuote,
@@ -26,30 +27,12 @@ export interface DocumentViewerOverrides {
 type FileLoad = { loading: true } | { error: string; path?: string } | { view: FileView };
 type DiffLoad = { loading: true } | { error: string } | { diff: FileDiff };
 
-function parentOf(p: string): string {
-  const trimmed = p.replace(/\/+$/, "");
-  if (!trimmed.startsWith("/")) return trimmed === "." ? ".." : `${trimmed}/..`;
-  const cut = trimmed.lastIndexOf("/");
-  return cut <= 0 ? "/" : trimmed.slice(0, cut);
-}
-
-function resolveFrom(dir: string, ref: string): string {
-  if (ref.startsWith("/") || ref.startsWith("~")) return ref;
-  const parts = dir.split("/");
-  for (const seg of ref.split("/")) {
-    if (seg === "..") parts.pop();
-    else if (seg && seg !== ".") parts.push(seg);
-  }
-  return parts.join("/") || "/";
-}
-
 function DefaultMarkdownViewer({
   document: doc,
   content = "",
   mode,
   onModeChange,
   onOpen,
-  onAsk,
   resolvedPath,
   noteRefPath,
   targetLine,
@@ -76,10 +59,12 @@ function DefaultMarkdownViewer({
     );
   }
 
-  const noteRef = (p: string): string => {
-    const notes = resolvedPath.slice(0, resolvedPath.length - noteRefPath!.length + "notes".length);
+  const dir = parentDirOf(resolvedPath);
+  const resolveLink = (p: string): string => {
+    if (!noteRefPath) return resolveRelativePath(dir, p);
+    const notes = resolvedPath.slice(0, resolvedPath.length - noteRefPath.length + "notes".length);
     if (/^notes(\/|$)/.test(p)) return notes + p.slice("notes".length);
-    return /^\.\.?\//.test(p) ? resolveFrom(parentOf(resolvedPath), p) : p;
+    return /^\.\.?\//.test(p) ? resolveRelativePath(dir, p) : p;
   };
 
   const resolveMedia = (src: string): string | null => {
@@ -88,11 +73,10 @@ function DefaultMarkdownViewer({
     if (clean.startsWith("uploads/") || clean.startsWith("/uploads/")) {
       return clean.replace(/^\/+/, "");
     }
-    const resolved = noteRefPath ? noteRef(clean) : resolveFrom(parentOf(resolvedPath), clean);
+    const resolved = resolveLink(clean);
     return `api/file/raw?ws=${encodeURIComponent(doc.sourceWsId)}&path=${encodeURIComponent(resolved)}`;
   };
 
-  void onAsk;
   return (
     <MarkdownDocument
       path={resolvedPath}
@@ -100,10 +84,7 @@ function DefaultMarkdownViewer({
       outlineOpen={false}
       onCloseOutline={() => {}}
       onOpenFile={(target) => {
-        const nextPath = noteRefPath
-          ? noteRef(target.path)
-          : resolveFrom(parentOf(resolvedPath), target.path);
-        onOpen({ path: nextPath, line: target.line, endLine: target.endLine });
+        onOpen({ path: resolveLink(target.path), line: target.line, endLine: target.endLine });
       }}
       onOpenLine={(line, endLine) => {
         onModeChange("source");
@@ -196,6 +177,7 @@ export function DocumentHost({
   onResolvedPathRef.current = onResolvedPath;
   const onResolvedBranchBaseRef = useRef(onResolvedBranchBase);
   onResolvedBranchBaseRef.current = onResolvedBranchBase;
+  const lastRefresh = useRef(diffRefreshSeq);
 
   const tabRoot = roots.find((r) => r.id === tab.document.rootId);
   const tabRootId = tabRoot?.id ?? null;
@@ -289,8 +271,9 @@ export function DocumentHost({
   // refreshes of the same diff target to prevent flickering, and resolve real
   // branch merge-base metadata instead of silently falling back to HEAD.
   useEffect(() => {
+    const refresh = lastRefresh.current !== diffRefreshSeq;
+    lastRefresh.current = diffRefreshSeq;
     if (tab.kind !== "diff") return;
-    let cancelled = false;
     const controller = new AbortController();
     setDiffEntry((prev) =>
       prev.key === diffKey ? prev : { key: diffKey, state: { loading: true } },
@@ -300,30 +283,22 @@ export function DocumentHost({
       try {
         let effectiveAgainst = tab.against;
         let effectiveOldPath = tab.oldPath;
-        let resolvedBase = tab.branchBase ?? null;
-
-        if (comparison === "branch" && !effectiveAgainst) {
-          const ck = checkoutIdentityKey(wsId, tabRootId ?? tab.document.rootId, tabRootPath);
-          const cached = getBranchDiffMeta(ck);
-          const meta =
-            cached ??
-            (await resolveBranchDiffMeta({
-              wsId: tab.document.sourceWsId || wsId,
-              rootId: tabRootId,
-              rootPath: tabRootPath,
-              rootsApiSupported,
-              signal: controller.signal,
-            }));
-          if (cancelled) return;
-          effectiveAgainst = meta.against;
-          resolvedBase = meta.base;
-          if (!effectiveOldPath) {
-            const match = meta.files.find((f) => f.path === tab.document.path);
-            if (match?.oldPath) effectiveOldPath = match.oldPath;
+        if (comparison === "branch") {
+          const meta = await resolveBranchDiffMeta({
+            wsId: rootsApiSupported && tabRootId ? wsId : tab.document.sourceWsId || wsId,
+            rootId: tabRootId,
+            rootPath: tabRootPath,
+            rootsApiSupported,
+            signal: controller.signal,
+            refresh,
+            against: tab.against,
+          });
+          if (controller.signal.aborted) return;
+          if (meta) {
+            effectiveAgainst = meta.against;
+            effectiveOldPath = meta.files.find((f) => f.path === tab.document.path)?.oldPath;
           }
-          onResolvedBranchBaseRef.current?.(resolvedBase);
-        } else if (comparison === "branch") {
-          onResolvedBranchBaseRef.current?.(resolvedBase);
+          onResolvedBranchBaseRef.current?.(meta ? meta.base : (tab.branchBase ?? null));
         }
 
         const q = new URLSearchParams({ path: tab.document.path });
@@ -353,13 +328,13 @@ export function DocumentHost({
         }
 
         const body = (await res.json()) as FileDiff & { error?: string };
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setDiffEntry({
           key: diffKey,
           state: res.ok ? { diff: body } : { error: body.error ?? res.statusText },
         });
       } catch (e: unknown) {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setDiffEntry({
             key: diffKey,
             state: { error: e instanceof Error ? e.message : String(e) },
@@ -369,16 +344,12 @@ export function DocumentHost({
     };
     void run();
 
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
+    return () => controller.abort();
   }, [
     wsId,
     diffKey,
     tab.kind,
     comparison,
-    tab.document.rootId,
     tab.document.path,
     tab.document.sourceWsId,
     tab.oldPath,

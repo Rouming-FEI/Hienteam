@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
+import type { CodeQuote } from "../workbench/model";
 import { languageFor } from "./CodeView";
 import { Icon } from "./Icon";
 import {
@@ -33,29 +34,24 @@ function fetchJson<T>(url: string, done: (r: Fetched<T>) => void): () => void {
 export function FilesChangesPane({
   wsId,
   dir,
-  rootLabel,
-  changesOnly,
   folded,
   onToggleFold,
   onExitChanges,
   onOpenChangedFile,
-  onPick,
-  renderAskButton,
+  onAsk,
 }: {
   wsId: string;
   dir: string;
-  rootLabel?: string;
-  changesOnly: boolean;
   folded: ReadonlySet<string>;
   onToggleFold: (folder: string) => void;
   onExitChanges: () => void;
   onOpenChangedFile: (path: string) => void;
-  onPick?: (lines: PickedLines | null) => void;
-  renderAskButton: (path: string, lang: string | null) => ReactNode;
+  onAsk?: (quote: CodeQuote) => void;
 }) {
   const [changes, setChanges] = useState<Fetched<Changes>>({ loading: true });
   const [changed, setChanged] = useState<ChangedFile | null>(null);
   const [diff, setDiff] = useState<Fetched<FileDiff>>({ loading: true });
+  const [picked, setPicked] = useState<PickedLines | null>(null);
 
   const repo = `ws=${encodeURIComponent(wsId)}&dir=${encodeURIComponent(dir)}`;
   useEffect(() => fetchJson<Changes>(`api/diff?${repo}`, setChanges), [repo]);
@@ -74,17 +70,15 @@ export function FilesChangesPane({
   return (
     <div className="files-panel">
       <div className="fp-bar">
-        {(changed || !changesOnly) && (
-          <button
-            className="fp-btn fp-up"
-            title={changed ? "All changes" : "Files"}
-            onClick={() => (changed ? setChanged(null) : onExitChanges())}
-          >
-            <Icon name="up" />
-          </button>
-        )}
+        <button
+          className="fp-btn fp-up"
+          title={changed ? "All changes" : "Files"}
+          onClick={() => (changed ? setChanged(null) : onExitChanges())}
+        >
+          <Icon name="up" />
+        </button>
         <span className="fp-path" title={shown}>
-          <bdi>{changed ? changed.path : changesOnly ? (rootLabel ?? top) : "Changes"}</bdi>
+          <bdi>{changed ? changed.path : "Changes"}</bdi>
         </span>
         {changed ? (
           <ChangeCount added={changed.added} removed={changed.removed} />
@@ -103,19 +97,14 @@ export function FilesChangesPane({
             Open
           </button>
         )}
-        {!changesOnly && (
-          <button
-            className="fp-btn fp-toggle on"
-            title="Back to the files"
-            aria-pressed="true"
-            onClick={() => {
-              setChanged(null);
-              onExitChanges();
-            }}
-          >
-            <Icon name="changes" />
-          </button>
-        )}
+        <button
+          className="fp-btn fp-toggle on"
+          title="Back to the files"
+          aria-pressed="true"
+          onClick={onExitChanges}
+        >
+          <Icon name="changes" />
+        </button>
       </div>
       <div className="fp-body">
         {!changed && "loading" in changes && <div className="file-note">Loading…</div>}
@@ -133,10 +122,27 @@ export function FilesChangesPane({
         {changed && "loading" in diff && <div className="file-note">Loading…</div>}
         {changed && "error" in diff && <div className="file-note file-error">{diff.error}</div>}
         {changed && "value" in diff && (
-          <DiffView diff={diff.value} lang={languageFor(changed.path)} onPick={onPick} />
+          <DiffView
+            diff={diff.value}
+            lang={languageFor(changed.path)}
+            onPick={onAsk && setPicked}
+          />
         )}
       </div>
-      {changed && renderAskButton(shown, "diff")}
+      {changed && onAsk && picked && (
+        <button
+          className="fp-btn fp-ask"
+          title="Ask about these lines in the chat"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            onAsk({ ...picked, path: shown, lang: "diff" });
+            document.getSelection()?.removeAllRanges();
+          }}
+        >
+          Ask · L{picked.from}
+          {picked.to > picked.from && `–${picked.to}`}
+        </button>
+      )}
     </div>
   );
 }

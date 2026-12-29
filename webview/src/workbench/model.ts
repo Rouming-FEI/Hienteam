@@ -1,4 +1,5 @@
 import type { FileRef } from "../chat/fileRef";
+import { classifyDocument } from "../documents/documentTypes";
 import type { Workspace } from "../state/useServer";
 import type { PickedLines } from "../panels/selection";
 
@@ -226,15 +227,12 @@ export function scopeMapKey(scope: EditorScope): string {
 
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif|apng|svg|bmp|ico)$/i;
 const MEDIA_EXT = /\.(mp4|webm|mov|m4v|ogv|mkv|mp3|wav|m4a|ogg|opus|flac|aac)$/i;
-const MARKDOWN_EXT = /\.(md|mdx)$/i;
-const HTML_EXT = /\.html?$/i;
 
 export function inferDocumentKind(filePath: string, isDiff = false): DocumentKind {
   if (isDiff) return "diff";
-  if (MARKDOWN_EXT.test(filePath)) return "markdown";
-  if (HTML_EXT.test(filePath)) return "html";
   if (IMAGE_EXT.test(filePath) || MEDIA_EXT.test(filePath)) return "media";
-  return "file";
+  const kind = classifyDocument(filePath);
+  return kind === "source" ? "file" : kind;
 }
 
 export function defaultModeFor(kind: DocumentKind, hasLine?: boolean): DocumentViewMode {
