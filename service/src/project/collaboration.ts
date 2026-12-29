@@ -123,7 +123,8 @@ export class Collaboration {
     if (w === from || w.isArchived || w.projectLink?.isolated || !w.agents.size)
       throw Error("请选择项目中的其他协作 Worker。");
     if (awaitsUser(w)) throw Error("此 Worker 正在等待用户回复，请先处理待办问题。");
-    if (w.isIdle) this.space(w);
+    if (!w.isQuiet) throw Error("此 Worker 正忙，请在当前回合结束后发送协作请求。");
+    this.space(w);
     const title = from?.name ?? "项目工作台";
     const body = "协作请求 · " + title + "\n" + message;
     this.sessions.deliver(
@@ -145,6 +146,9 @@ export class Collaboration {
           (other) =>
             other !== w &&
             !other.isArchived &&
+            other.isQuiet &&
+            !awaitsUser(other) &&
+            !!other.agents.size &&
             !other.projectLink?.isolated &&
             !other.projectLink?.unreported,
         );
@@ -179,7 +183,7 @@ export class Collaboration {
               {
                 name: "request_collaboration",
                 description:
-                  "Send a specific coordination request to another worker in this project. Use read_project_memory for session IDs.",
+                  "Send a specific coordination request to another idle worker in this project. Use read_project_memory for session IDs.",
                 shape: { session_id: key, text },
                 handler: (a: Record<string, unknown>) =>
                   Promise.resolve().then(() =>

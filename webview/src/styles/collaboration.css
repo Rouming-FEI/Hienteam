@@ -191,6 +191,14 @@
 .co-scroll > .co-warning {
   margin-bottom: 12px;
 }
+.co-scroll > [role="alert"] {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: color-mix(in srgb, var(--warning) 12%, var(--bg-primary));
+  max-height: 40%;
+  overflow: auto;
+}
 .co-tag {
   display: inline-flex;
   align-items: center;

@@ -97,6 +97,7 @@ it("keeps a worker question outstanding until the user answers it", async () => 
     await h.call(h.lead, "start_session", { title, cwd: ".", task: title });
   const [a, b] = h.workers();
   await tick();
+  await expect(h.op({ op: "notify", sessionId: b.id, text: "协助检查" })).rejects.toThrow(/忙/);
   h.session(b).emit("event", { kind: "text_delta", content: "A 还是 B？" });
   h.endTurn(b);
   expect(h.manager.awaitsUser(b)).toBe(true);

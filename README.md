@@ -374,7 +374,7 @@ other sessions. The offline demo includes two worktrees editing `NOTES.md`.
   paths and local changes. Compare two live or accepted patches side by
   side. Each snapshot covers the entire checkout. Use **发送请求** or the
   Worker tool `request_collaboration` to coordinate with another reporting
-  Worker without transferring task ownership. Answer pending Worker
+  Worker without transferring task ownership. Choose an idle Worker and answer pending
   questions in the inbox before sending a coordination request.
 - **预览合并** checks an accepted commit against the project checkout with
   `git merge-tree --write-tree`. Resolve any conflicts in the source branch.

@@ -231,8 +231,8 @@ it("keeps an unsaved edit on refresh after another client updates the memory", a
   await screen.findByRole("alert");
   click("刷新协作数据");
   await screen.findAllByText("v2");
-  expect((screen.getByLabelText("记忆内容") as HTMLTextAreaElement).value).toBe("本地草稿");
-  expect((button("保存记忆") as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByLabelText<HTMLTextAreaElement>("记忆内容").value).toBe("本地草稿");
+  expect(button("保存记忆").hasAttribute("disabled")).toBe(true);
   click("基于新版继续编辑");
   click("保存记忆");
   await waitFor(() => expect(saved).toBe("本地草稿"));

@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { CollaborationResult, Patch, MergePreview } from "../../../shared/collaboration";
 import type { WorkProps } from "./work";
 import type { Execute } from "./Collaboration";
+import { agentState } from "../workspace/agents";
 import { Icon } from "../panels/Icon";
 
 interface Props {
@@ -102,6 +103,12 @@ function Compare({ data, execute, busy }: Omit<Props, "team">) {
     </section>
   );
 }
+function unavailable(w: WorkProps["team"][number]) {
+  if (w.awaitsUser) return " · 等待回复";
+  if (!w.agents.length || w.agents.some((a) => agentState(a) !== "idle")) return " · 暂不可用";
+  return "";
+}
+
 export function GitCollaboration({ data, execute, busy, team }: Props) {
   const { trees = [], accepted = [], overlaps = [] } = data;
   const workers = team.filter(
@@ -204,9 +211,9 @@ export function GitCollaboration({ data, execute, busy, team }: Props) {
             >
               <option value="">选择 Worker</option>
               {workers.map((w) => (
-                <option value={w.id} key={w.id} disabled={w.awaitsUser}>
+                <option value={w.id} key={w.id} disabled={!!unavailable(w)}>
                   {w.name}
-                  {w.awaitsUser ? " · 等待回复" : ""}
+                  {unavailable(w)}
                 </option>
               ))}
             </select>
@@ -223,7 +230,9 @@ export function GitCollaboration({ data, execute, busy, team }: Props) {
             />
             <button
               className="home-button"
-              disabled={busy || !text.trim() || !workers.some((w) => w.id === to && !w.awaitsUser)}
+              disabled={
+                busy || !text.trim() || !workers.some((w) => w.id === to && !unavailable(w))
+              }
               type="button"
               onClick={() => void notify()}
             >
