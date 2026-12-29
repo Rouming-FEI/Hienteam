@@ -3,8 +3,8 @@ import { DatabaseSync } from "node:sqlite";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
+import { StreamLog } from "../../src/workspace/stream-log";
 import {
-  appendLog,
   closeHistory,
   deleteWorkspaceState,
   historyFile,
@@ -301,6 +301,51 @@ describe("saving a history", () => {
   });
 });
 
+describe("diagnostic logs", () => {
+  it("batches in order, flushes one conversation and never resurrects discarded logs", () => {
+    const base = tmpBase();
+    const log = new StreamLog(base);
+    const root = path.join(base, ".agent-team", "logs");
+    log.append("one", { n: 1 });
+    log.append("two", { n: 0 });
+    log.append("one", { n: 2 });
+    log.flush("one");
+    expect(fs.readFileSync(path.join(root, "one", "stream.jsonl"), "utf8")).toBe(
+      '{"n":1}\n{"n":2}\n',
+    );
+    log.discard("two");
+    log.flush();
+    expect(fs.existsSync(path.join(root, "two"))).toBe(false);
+    expect(log.stats).toMatchObject({ writes: 1, events: 3 });
+  });
+
+  it("rotates at a record boundary and expires only its own stale logs", async () => {
+    const base = tmpBase();
+    const log = new StreamLog(base, () => ({ log_max_mb: 1, log_retention_days: 1 }));
+    const dir = path.join(base, ".agent-team", "logs", "one");
+    log.append("one", { text: "字".repeat(300000) });
+    log.append("one", { text: "字".repeat(80000) });
+    log.flush();
+    const previous = path.join(dir, "stream.1.jsonl");
+    expect(JSON.parse(fs.readFileSync(previous, "utf8"))).toMatchObject({
+      text: "字".repeat(300000),
+    });
+    fs.utimesSync(previous, 0, 0);
+    fs.writeFileSync(path.join(dir, "notes.txt"), "keep");
+    await log.prune();
+    expect(fs.readdirSync(dir).sort()).toEqual(["notes.txt", "stream.jsonl"]);
+  });
+
+  it("counts failed writes without blocking history or keeping an unbounded retry buffer", () => {
+    const base = tmpBase();
+    fs.writeFileSync(path.join(base, ".agent-team"), "unwritable");
+    const log = new StreamLog(base);
+    log.append("one", { content: "private" });
+    log.flush();
+    expect(log.stats).toMatchObject({ events: 1, dropped: 1, writes: 0 });
+  });
+});
+
 describe("unloaded workspaces", () => {
   it("keeps the on-disk history when a state without messages is saved", () => {
     const base = tmpBase();
@@ -318,7 +363,9 @@ describe("unloaded workspaces", () => {
   it("deleting a workspace removes its files and log directory", () => {
     const base = tmpBase();
     saveWorkspace(base, wsWithRaw());
-    appendLog(base, "ws-1", { hello: 1 });
+    const log = new StreamLog(base);
+    log.append("ws-1", { hello: 1 });
+    log.flush();
     const logDir = path.join(base, ".agent-team", "logs", "ws-1");
     expect(fs.existsSync(logDir)).toBe(true);
     deleteWorkspaceState(base, "ws-1");

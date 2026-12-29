@@ -5,6 +5,8 @@ import { z } from "zod";
 
 export interface ServerConfig {
   remote_uploads_url?: string;
+  log_max_mb?: number;
+  log_retention_days?: number;
 }
 
 export type CodexSandbox = "read-only" | "workspace-write" | "danger-full-access";
@@ -191,6 +193,14 @@ export function loadConfig(baseDir: string, env: NodeJS.ProcessEnv = process.env
   const server: ServerConfig = {
     remote_uploads_url: (serverSection?.remote_uploads_url as string) || undefined,
   };
+  for (const key of ["log_max_mb", "log_retention_days"] as const) {
+    const value = serverSection?.[key];
+    if (value === undefined) continue;
+    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+      throw new Error(`[server] ${key} must be a non-negative integer`);
+    }
+    server[key] = value;
+  }
 
   const codex = parsed.codex as Record<string, unknown> | undefined;
   if (codex !== undefined && (!codex || typeof codex !== "object" || Array.isArray(codex))) {

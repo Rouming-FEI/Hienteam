@@ -74,6 +74,11 @@ background_check_minutes = 3
 # 仅在附件由外部服务保存时使用。服务端通过 curl 按文件名下载。
 # [server]
 # remote_uploads_url = "https://files.example/uploads"
+# 仅作用于辅助流日志。0 或不设置表示不限制；不会删除会话历史或附件。
+# 单个工作区的 stream.jsonl 按批次滚动，只保留上一份 stream.1.jsonl。
+# log_max_mb = 32
+# 清理超过指定天数未写入的流日志文件。
+# log_retention_days = 14
 
 # 空 [browser] 自动连接本机浏览器。指向其他浏览器时仅选一种连接方式，
 # 详见 docs/browser-control.md。省略此节则不改写 cd4a 配置。

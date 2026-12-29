@@ -7,11 +7,13 @@ const git = vi.hoisted(() => ({
   status: new Map<string, GitInfo | null>(),
   pr: new Map<string, PrInfo | null>(),
   prCalls: [] as Array<[string, string | null]>,
+  calls: [] as string[],
   statusGate: null as Promise<void> | null,
 }));
 
 vi.mock("../../src/repo/git", () => ({
   gitStatus: async (cwd: string) => {
+    git.calls.push(cwd);
     if (git.statusGate) await git.statusGate;
     return git.status.get(cwd) ?? null;
   },
@@ -44,11 +46,49 @@ beforeEach(() => {
   git.status.clear();
   git.pr.clear();
   git.prCalls.length = 0;
+  git.calls.length = 0;
   git.statusGate = null;
 });
 afterEach(() => vi.useRealTimers());
 
 describe("GitScanner", () => {
+  it("bounds simultaneous probes and scans a shared root at its highest priority", async () => {
+    const folders = Array.from({ length: 10 }, (_, i) => target(String(i), `/r${i}`));
+    const s = new GitScanner(() => [...folders, target("selected", "/r9")], vi.fn(), {
+      intervalMs: (t) => (t.id === "selected" ? 0 : 60_000),
+    });
+    const scan = s.scan();
+    expect(git.calls).toHaveLength(4);
+    expect(git.calls[0]).toBe("/r9");
+    await s.scan();
+    await scan;
+    expect(git.calls).toHaveLength(10);
+    expect(s.stats.skipped).toBe(1);
+    git.calls.length = 0;
+    await s.scan();
+    expect(git.calls).toEqual(["/r9"]);
+    s.requestPrRefresh("/r4");
+    await s.scan();
+    expect(git.calls.slice(1)).toEqual(["/r4", "/r9"]);
+    vi.advanceTimersByTime(60_000);
+    await s.scan();
+    expect(git.calls).toHaveLength(13);
+  });
+
+  it("keeps manual refreshes requested in flight and does not publish to a moved target", async () => {
+    const a = target("a", "/a");
+    const b = target("b", "/b");
+    git.status.set("/a", info("old"));
+    const scanner = new GitScanner(() => [a, b], vi.fn(), { intervalMs: () => 60_000 });
+    const scan = scanner.scan();
+    scanner.requestPrRefresh("/b");
+    a.cwd = "/moved";
+    await scan;
+    expect(a.git).toBeNull();
+    await scanner.scan();
+    expect(git.calls.filter((cwd) => cwd === "/b")).toHaveLength(2);
+  });
+
   it("refreshes local changes without querying a PR in offline mode", async () => {
     const t = target("a", "/r");
     const scanner = new GitScanner(() => [t], vi.fn(), { checkPullRequests: false });

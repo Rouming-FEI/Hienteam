@@ -178,6 +178,15 @@ describe("pickFailoverAccount", () => {
 });
 
 describe("workspace housekeeping config", () => {
+  it("rejects invalid log retention before applying cleanup", () => {
+    const d = writeConfig("[server]\nlog_retention_days = -1");
+    try {
+      expect(() => loadConfig(d)).toThrow(/log_retention_days/);
+    } finally {
+      fs.rmSync(d, { recursive: true, force: true });
+    }
+  });
+
   it("defaults archive_after_days to 14 and accepts an override (0 disables)", () => {
     expect(loadConfig(dir).workspace.archive_after_days).toBe(14);
     const d = writeConfig(`[workspace]\narchive_after_days = 0\n`);
