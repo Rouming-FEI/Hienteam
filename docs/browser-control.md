@@ -1,84 +1,57 @@
-# Browser Control
+# 让 Hienteam 连接浏览器
 
-`agent-team` bundles `chrome-devtools-mcp` (and its `chrome-devtools` CLI) together with the [`browser-control`](../skills/browser-control/SKILL.md) skill. Agents call the CLI only when a task actually involves the browser — no permanent MCP tool schemas in every turn, and all backends (Claude, Codex, Cursor, agy) share the same path and single Chrome remote-debugging approval via the CLI's background daemon.
+[返回使用说明](../README.md) · [配置示例](../config.example.toml)
 
-When `agent-team` starts:
+这是让 Agent 操作 Chrome 的可选能力，与访问 Hienteam 页面的浏览器无关。连接后能读取页面、使用登录态并操作标签页。建议使用单独的浏览器资料目录，只连接可信服务，不要公开 DevTools 端口。
 
-1. Prepends `<repo>/node_modules/.bin` to `PATH` so `chrome-devtools` is available in every workspace shell.
-2. Symlinks `skills/browser-control` into `~/.claude/skills/`, `~/.codex/skills/`, and `~/.gemini/config/skills/` (covering Claude, Codex, Cursor, and agy without overwriting user-managed directories).
-3. If `[browser]` is present in `config.toml`, writes `~/.config/cd4a/config.json` with mode `0600` (and restarts any stale `chrome-devtools` daemon if the file changed). Hot-reloads when `config.toml` changes.
+## 本机或 WSL
 
-## Prerequisites (Chrome 144+)
-
-Chrome blocks `--remote-debugging-port` on your default daily profile. To let agents attach to your everyday Chrome (keeping active logins and tabs):
-
-1. Open `chrome://inspect/#remote-debugging` in Chrome.
-2. Check **Allow remote debugging**.
-3. On the first connection, Chrome shows an **Allow remote debugging?** dialog — click **Allow**. Because `chrome-devtools` keeps one shared background daemon on Linux/WSL, subsequent commands and agent sessions reuse that connection without prompting again (until Chrome restarts or the SSH tunnel drops).
-
-## Topology 1: Local WSL2 → Windows Chrome
-
-Requires WSL2 mirrored networking (`networkingMode=mirrored` in Windows `%USERPROFILE%\.wslconfig`) so WSL2 and Windows share `127.0.0.1`.
-
-Add an empty `[browser]` section to `config.toml`:
+1. 在目标 Chrome 打开 `chrome://inspect/#remote-debugging`，启用远程调试，按浏览器提示确认连接。下面的自动发现方式需要浏览器提供 `DevToolsActivePort`。
+2. 在服务读取的 `config.toml` 中增加一个空的 `[browser]`。服务会配置随项目安装的 `chrome-devtools` CLI 自动连接。首次连接若弹出授权提示，需要在浏览器端确认。
+3. WSL 会尝试发现 Windows 用户的 Chrome 数据目录。多用户或自定义路径时显式指定目录，且必须能从 WSL 访问 Chrome 的调试端口：
 
 ```toml
 [browser]
+user_data_dir = "/mnt/c/Users/用户名/AppData/Local/Google/Chrome/User Data"
 ```
 
-On WSL2, `agent-team` automatically locates `/mnt/c/Users/<user>/AppData/Local/Google/Chrome/User Data` and writes `autoConnect: true` + `userDataDir` to `~/.config/cd4a/config.json`. Set `user_data_dir` explicitly if you have multiple Windows users or a non-default profile location.
+目录应包含 `DevToolsActivePort`，不是其中的 `Default` 子目录。若已自行管理 cd4a 配置，省略整个 `[browser]` 段，不要留下空节。
 
-## Topology 2: Remote Linux `agent-team` ← SSH `-R` ← macOS Chrome
+## 服务在远端 Linux，Chrome 在本机
 
-Chrome's `chrome://inspect/#remote-debugging` is WebSocket-only (`GET /json/version` returns `404`) and rotates a random `/devtools/browser/<uuid>` path in `DevToolsActivePort` on every Chrome restart. Plain `ssh -R 9222:127.0.0.1:9222` therefore cannot connect directly.
+在有 Chrome 和 SSH 客户端的机器运行 [browser-bridge.mjs](../scripts/browser-bridge.mjs)。该脚本独立运行，不需要把服务端配置或账号复制到本机。将 `devbox` 换成可登录的 SSH 主机名。
 
-Copy the standalone zero-dependency script [`scripts/browser-bridge.mjs`](../scripts/browser-bridge.mjs) to your Mac (requires Node.js ≥ 18, no `npm install`). On every incoming upgrade it re-reads macOS Chrome's `DevToolsActivePort`, rewrites the `Host` header to `127.0.0.1:<chromePort>`, strips `Origin`/`Authorization`, and keeps the SSH reverse tunnel alive across Mac sleep/wake.
+### 方式一：Unix socket
 
-### Option A: Unix Socket Reverse Forwarding (Recommended on Multi-User Linux)
+优先使用此方式。远端 SSH 服务须允许 Unix socket 转发。路径用引号包起来，避免本机 shell 提前展开 `~`；使用专门给此桥接进程的路径，脚本会清理该路径上残留的 socket。
 
-A Unix socket inside a `0700` directory gives kernel-level isolation from other Linux users on the same server. `agent-team` bridges that socket locally behind a per-boot 256-bit Bearer token stored only in `0600` `~/.config/cd4a/config.json` (never on CLI command lines / `ps aux`).
+```sh
+node scripts/browser-bridge.mjs --ssh devbox --remote-socket '~/.cache/agent-team/cdp.sock'
+```
 
-1. On **macOS**:
-   ```bash
-   node browser-bridge.mjs --ssh <linux-host> --remote-socket ~/.cache/agent-team/cdp.sock
-   ```
-   Before each connect/reconnect, the script cleans up any stale remote socket so default `StreamLocalBindUnlink no` on corporate `sshd` does not block reconnection after Mac sleep.
-2. On **Linux** (`config.toml`):
-   ```toml
-   [browser]
-   socket = "~/.cache/agent-team/cdp.sock"
-   ```
+在远端服务的配置中使用同一路径。SSH 用户和服务用户应相同，或确保路径和权限与服务账号匹配。
 
-### Option B: Loopback TCP + Bearer Token (Fallback)
+```toml
+[browser]
+socket = "~/.cache/agent-team/cdp.sock"
+```
 
-Use this if corporate `sshd` sets `AllowStreamLocalForwarding no`. The Mac bridge enforces `Authorization: Bearer <token>` (constant-time comparison) before dialing Chrome, and the token lives only in `0600` `~/.config/cd4a/config.json`.
+保持桥接进程运行。服务为本次代理生成独立的 Bearer 凭据，通过回环地址将 CLI 请求转到 socket。这里不要再配置 `token`。
 
-1. Generate a shared secret once (`openssl rand -hex 24`).
-2. On **macOS**:
-   ```bash
-   export AGENT_TEAM_BROWSER_TOKEN="<secret>"
-   node browser-bridge.mjs --ssh <linux-host> --remote-port 19222
-   ```
-   _(Or run `node browser-bridge.mjs --port 19222` standalone with your own `~/.ssh/config` `RemoteForward` / `autossh`.)_
-3. On **Linux** (`config.toml`):
-   ```toml
-   [browser]
-   ws_endpoint = "ws://127.0.0.1:19222/cdp"
-   token = "<secret>"
-   ```
+### 方式二：带令牌的回环 TCP
 
-## Troubleshooting
+仅在无法转发 Unix socket 时使用：
 
-- Verify daemon and connection:
-  ```bash
-  chrome-devtools status
-  chrome-devtools list_pages
-  ```
-- Reset a wedged daemon after changing Chrome or SSH state:
-  ```bash
-  chrome-devtools stop
-  ```
-- Optional `[browser]` keys in `config.toml`:
-  - `background_new_pages = true` (default) — keep agent-opened tabs in the background.
-  - `redact_network_headers = true` (default) — redact `Authorization` / `Cookie` headers before returning network output to agents.
-  - `idle_timeout = "30m"` — disconnect from Chrome after inactivity while leaving Chrome open.
+```sh
+node scripts/browser-bridge.mjs --ssh devbox --remote-port 19222
+```
+
+把终端打印的 `[browser]` 段复制到远端私有配置。`ws_endpoint` 应为 `ws://127.0.0.1:19222/cdp`，`token` 必须是该进程实际使用的值。未设置 `AGENT_TEAM_BROWSER_TOKEN` 时每次启动会生成新值，重启后同步更新。终端输出含密钥，不要贴入日志或聊天。
+
+## 配置与排查
+
+- `user_data_dir`、`socket`、`ws_endpoint` 三选一；`token` 只配合 `ws_endpoint`。已有独立端点时也可填写 `ws://` 或 `wss://` 地址。
+- `background_new_pages` 和 `redact_network_headers` 默认均为 `true`。前者让新页面在后台打开，后者隐藏网络请求头中的敏感信息；这不限制 Agent 读取页面内容。
+- 服务把配置写到服务用户的 `~/.config/cd4a/config.json`。若 `XDG_CONFIG_HOME` 为绝对路径，则使用其下的 `cd4a/config.json`。配置变化时会停止旧 CLI 守护进程。移除 `[browser]` 会关闭服务管理的代理，不会恢复之前的配置文件。
+- 连不上时依次检查浏览器授权、`DevToolsActivePort` 是否属于目标用户、SSH 进程是否存活、远端服务账号能否访问 socket，最后看服务的 `[browser]` 日志。切换连接方式时删除上一种方式的字段。
+- 停用远程控制时退出桥接进程并在 Chrome 关闭远程调试。手动管理过配置的用户应自行恢复原文件。

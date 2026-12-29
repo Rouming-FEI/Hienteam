@@ -1,125 +1,82 @@
-# Agent Team Configuration
-# Copy this file to config.toml and fill in your values:
-#   cp config.example.toml config.toml
+# 复制为 AGENT_TEAM_BASE_DIR 下的 config.toml。使用真实凭据前限制文件读取权限。
+# 只想试用时运行 npm run dev:demo，不需要此文件。
 
-# Server settings
-[server]
-# URL for remote image/file uploads (optional)
-# remote_uploads_url = "http://your-server/uploads"
-
-# Login is required for LAN or reverse-proxy use. Replace BOTH example values.
-# Direct loopback only: remove this entire section to run without login.
-# A change to credentials or cookie lifetime signs out existing clients.
+# 仅限直接通过本机回环地址访问时，可删除整个 [auth] 段。
+# 登录只支持一个用户。下列两个示例值都必须替换，不能作为默认凭据使用。
 [auth]
 username = "agent"
-# Plain-text password checked against the form input.
-# Use a long random value. Keep this file private.
 password = "changeme"
-# Random hex string used to sign session cookies. Generate with:
-#   openssl rand -hex 32
+# 生成独立随机密钥：node -p "require('node:crypto').randomBytes(32).toString('hex')"
 session_secret = "generate-a-random-hex-string"
 max_age_days = 30
 
-# Codex command sandbox for new and restored sessions. Restart after changing.
-# read-only, workspace-write (default), or danger-full-access (unrestricted).
-# On Windows, first configure the sandbox in the service user's Codex profile.
+# 修改后需重启。可选 read-only、workspace-write、danger-full-access。
+# 仅约束 Codex 的命令执行，不限制其他后端或验收命令。
 [codex]
 sandbox = "workspace-write"
 
-# Optional task checks. Each command runs in a registered worker worktree as
-# the service account, outside the Codex sandbox. Use trusted repositories
-# only and keep this configuration outside worker write access. Restart to apply.
-# Repeat this block with a unique name per check. Use node or an absolute
-# executable path. On Windows, literal TOML paths like 'D:\projects\app' work.
+[workspace]
+# 空闲会话自动归档天数。0 禁用；归档不会删除历史。
+archive_after_days = 14
+# 后台任务首次健康检查间隔（分钟）。0 禁用。
+background_check_minutes = 3
+
+# 以下均可选。取消注释时连同对应节名一起启用。
+
+# 新项目的默认模型，以及未单独指定模型的 Worker。使用模型选择器中的 ID。
+# 不使用 agy 时，可按本机后端修改下例。
+# [projects]
+# model = "gpt-6.3-astra"
+# effort = "high"
+# disabled_backends = ["agy"]
+
+# 额外的 Claude 账号；本机登录无需配置此节。
+# [accounts.work]
+# oauth_token = ""
+
+# 也可通过服务进程的 CURSOR_API_KEY 提供。
+# [cursor]
+# api_key = ""
+
+# 以模型 ID 前缀匹配兼容的 Anthropic API，使用实际服务地址。
+# [providers.example]
+# api_key = ""
+# base_url = "https://provider.example/anthropic"
+
+# Gemini 密钥也可通过 GEMINI_API_KEY 提供。配置有效密钥后默认开启语音输入。
+# [gemini]
+# api_key = ""
+# base_url = "https://generativelanguage.googleapis.com"
+
+# 显式禁用语音输入时只填写 enabled = false。
+# provider 可选 gemini、openai；后者也支持免密钥的本地 OpenAI 兼容 ASR。
+# [voice]
+# enabled = true
+# provider = "openai"
+# base_url = "http://127.0.0.1:8000/v1"
+# model = "whisper-1"
+# language = "zh"
+# api_key = ""
+
+# 每项检查须有唯一名称，root 指向主仓库绝对路径，不是临时工作树。
+# command 是参数数组，首项须为 node 或可执行文件绝对路径。超时 1–1800 秒。
+# 命令以服务账号在工作树内运行，不受 Codex 沙箱限制。仅用于可信代码，修改后需重启。
 # [[review.checks]]
 # name = "Unit tests"
-# root = "/absolute/path/to/main/checkout"
+# root = "/absolute/path/to/project"
 # command = ["node", "--test", "tests/unit.test.mjs"]
 # timeout_seconds = 120
 
-# Workspace housekeeping
-[workspace]
-# Workspaces with no activity for this many days are archived automatically:
-# they move to the sidebar's "Archived" section, their history leaves memory
-# (still on disk, restored when opened) and idle CLI processes are shut down.
-# Sending a message to an archived workspace restores it. 0 disables.
-archive_after_days = 14
-# Periodic health checks for non-daemon background shell/monitor tasks (minutes
-# until the first check; backs off 1x, 2x, 5x, max 3 checks per task). 0 disables.
-background_check_minutes = 3
+# 默认已有 local 主机。额外的主机名称同样表示本机，不会建立远程连接。
+# [hosts.local]
+# label = "Local"
 
-# Hosts — currently only "local" type is supported
-[hosts.local]
-label = "Local"
-type = "local"
+# 仅在附件由外部服务保存时使用。服务端通过 curl 按文件名下载。
+# [server]
+# remote_uploads_url = "https://files.example/uploads"
 
-# Additional Claude accounts (optional)
-# Generate a long-lived token on the other account with `claude setup-token`,
-# then pick the account per agent in the Add Agent dialog. The locally
-# logged-in account is always available as "local".
-# [accounts.work]
-# oauth_token = "sk-ant-oat01-..."
-
-# Projects (optional): the model a new project's lead runs on, and the
-# workers it starts without naming one; agy/gemini-4-neon when unset. Any
-# enabled model from the picker; effort if the model has it. List unavailable
-# backends in disabled_backends to hide them from project leads' start_session.
-# [projects]
-# model = "agy/gemini-4-neon"
-# effort = "xhigh"
-# disabled_backends = ["claude"]
-
-# Cursor (optional): the key the cursor/ models run on, a user API key
-# (cursor.com/dashboard/api) or a service account key; runs bill to its plan.
-# [cursor]
-# api_key = "key_..."
-
-# Gemini API (optional): shared Google AI Studio credentials (falls back to
-# GEMINI_API_KEY env var). Used by voice transcription and future Gemini features.
-# [gemini]
-# api_key = "AIza..."
-# base_url = "https://generativelanguage.googleapis.com"
-
-# Mobile voice input (optional): enabled automatically when [gemini].api_key
-# (or GEMINI_API_KEY) is configured, or point provider = "openai" at a local
-# OpenAI-compatible ASR server (e.g. Qwen3-ASR 1.7B / faster-whisper).
-# [voice]
-# enabled = true
-# provider = "gemini"                  # "gemini" | "openai"
-# model = "gemini-3.8-flash"           # Gemini audio model or OpenAI/local ASR model
-# language = "zh"                      # optional primary language hint
-# api_key = ""                         # optional override (gemini falls back to [gemini])
-# base_url = ""                        # optional override (e.g. "http://127.0.0.1:8000/v1")
-
-# External LLM providers (optional)
-# The provider name must be a prefix of the model ID you want to route.
-# [providers.deepseek]
-# api_key = "your-api-key"
-# base_url = "https://api.deepseek.com/anthropic"
-
-# Browser control (optional): drives your live Chrome via the bundled
-# `chrome-devtools` CLI (writes ~/.config/cd4a/config.json with mode 0600,
-# adds node_modules/.bin to PATH, and links skills/browser-control for all
-# backends). Omit this section if you manage cd4a/config.json yourself.
-#
-# Home WSL2 (networkingMode=mirrored) -> Windows Chrome 144+:
-# Enable chrome://inspect/#remote-debugging in Chrome; an empty [browser]
-# auto-detects /mnt/c/Users/*/AppData/Local/Google/Chrome/User Data.
+# 空 [browser] 自动连接本机浏览器。指向其他浏览器时仅选一种连接方式，
+# 详见 docs/browser-control.md。省略此节则不改写 cd4a 配置。
 # [browser]
-# user_data_dir = "/mnt/c/Users/<you>/AppData/Local/Google/Chrome/User Data"
-#
-# Company remote Linux <- SSH -R <- macOS Chrome (see docs/browser-control.md):
-# Option A (recommended on multi-user Linux): reverse-forward a 0600 Unix socket
-# with `node browser-bridge.mjs --ssh <host> --remote-socket ~/.cache/agent-team/cdp.sock`
-# [browser]
-# socket = "~/.cache/agent-team/cdp.sock"
-#
-# Option B (fallback when sshd disables streamlocal forwarding): loopback TCP + token
-# [browser]
-# ws_endpoint = "ws://127.0.0.1:19222/cdp"
-# token = "replace-with-a-random-secret"
-#
-# Optional tuning (defaults shown):
 # background_new_pages = true
 # redact_network_headers = true
-# idle_timeout = "30m"
