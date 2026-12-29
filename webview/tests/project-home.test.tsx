@@ -539,6 +539,7 @@ it("starts direct steps manually and shows missing prerequisites before dispatch
             id,
             area,
             status: "active",
+            title: "手动计划 · 开发",
             dependsOn: blocked ? ["absent/t2", "old/t1"] : [],
             tasks: [task],
           },
@@ -549,6 +550,7 @@ it("starts direct steps manually and shows missing prerequisites before dispatch
           workers: {},
           paused: false,
           runs: {
+            "plan-ijklmnop": { automatic: true, roles: {}, held: {}, profiles: [] },
             [area]: {
               roles: { [id]: "开发" },
               profiles: [],
@@ -561,10 +563,13 @@ it("starts direct steps manually and shows missing prerequisites before dispatch
       },
     });
   update(true);
-  click("任务看板");
+  click("执行计划");
+  click(/手动计划.*已完成/);
+  expect(screen.queryByRole("button", { name: "暂停调度" })).toBeNull();
   expect(screen.queryByRole("button", { name: "启动独立工作树" })).toBeNull();
   expect(screen.getByText(/absent\/t2（不可用）、旧版设计（已放弃）/)).toBeTruthy();
   update(false);
+  expect(screen.getByText("直接交付")).toBeTruthy();
   click("启动直接交付");
   await waitFor(() => expect(requests[0]).toMatchObject({ action: "launchStep", objectiveId: id }));
 });

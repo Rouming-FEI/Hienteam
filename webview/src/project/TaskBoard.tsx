@@ -109,7 +109,7 @@ export function TaskBoard({
               {current?.automatic ? "转为手动派发" : "开启自动调度"}
             </button>
           )}
-          {settings && (automatic || settings.paused) && (
+          {settings && (!filter || current?.automatic) && (automatic || settings.paused) && (
             <>
               <span className={settings.paused ? undefined : "dispatch-active"}>
                 {settings.paused ? "项目调度已暂停" : "自动调度中"} · {count} /{" "}
@@ -319,6 +319,7 @@ export function TaskBoard({
                             )}
                           </div>
                         )}
+                      {planned && !code && <span className="task-delivery">直接交付</span>}
                       {tree && (
                         <span className="task-delivery">
                           {tree.phase === "merged"
