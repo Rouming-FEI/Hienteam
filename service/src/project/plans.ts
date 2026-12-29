@@ -58,15 +58,23 @@ export function readProposal(
   const matches = (m: { from?: { role: string; name: string } }) =>
     m.from?.role === "panel" && m.from.name === "执行计划 " + id;
   const turn = lead.lastDelivered().find((t) => matches(t.input));
-  if (!turn) {
-    if (lead.messages.some((m) => m.status === "queued" && matches(m))) return { pending: true };
-    throw new Error("未找到此次规划的回复，请查看 Lead 会话或重新生成。");
+  let replies = turn?.replies;
+  if (!replies) {
+    // Another worker can replace lastDelivered between a completed draft and the next poll.
+    const messages = lead.getMessages();
+    const index = messages.findIndex(matches);
+    if (index < 0) throw new Error("未找到此次规划的回复，请查看 Lead 会话或重新生成。");
+    if (messages[index].status === "queued") return { pending: true };
+    replies = [];
+    for (let i = index + 1; i < messages.length && messages[i].kind !== "user"; i++) {
+      if (messages[i].kind === "agent") replies.push(messages[i]);
+    }
   }
-  if (turn.stopped || turn.replies.some((r) => r.status === "error"))
+  if (turn?.stopped || replies.some((r) => r.status === "error"))
     throw new Error("Lead 未完成规划，请检查会话后重试。");
-  if (turn.replies.some((r) => r.status === "streaming") || (!turn.replies.length && !lead.isIdle))
+  if (replies.some((r) => r.status === "streaming") || (!replies.length && !lead.isIdle))
     return { pending: true };
-  const text = turn.replies
+  const text = replies
     .map((r) => r.content)
     .join("")
     .trim();
@@ -90,10 +98,10 @@ export function writePlan(registry: BoardRegistry, request: z.infer<typeof start
   if (board.list().some((o) => o.id.startsWith(area + "/")))
     throw new Error("此计划已写入项目，请在任务看板查看。");
   const id = (step: string) => area + "/" + step;
-  const steps = plan.steps.map((t): Objective => ({
+  const steps = plan.steps.map((t, index): Objective => ({
     id: id(t.id),
     area,
-    title: plan.title + " · " + t.role,
+    title: plan.title + " · " + (index + 1) + " " + t.role,
     goal: requirement,
     status: "active",
     priority: "normal",

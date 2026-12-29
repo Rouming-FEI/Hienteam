@@ -47,6 +47,24 @@ it("requests a Lead proposal without writing tasks or starting workers and binds
   expect(objectives()).toHaveLength(0);
 });
 
+it("retains a finished proposal when another worker reports before the next poll", async () => {
+  const { lead, run, base, session, endTurn } = prepare();
+  run({ ...base, action: "generatePlan" });
+  await tick();
+  session(lead).emit("event", { kind: "text_delta", content: JSON.stringify(plan) });
+  endTurn(lead);
+  lead.deliver("test result", { role: "worker", name: "worker", workspaceId: "w" }, "test result");
+  await tick();
+  expect(run({ action: "readPlan", projectId: base.projectId, planId: base.planId })).toMatchObject(
+    { plan },
+  );
+});
+it("distinguishes steps that have the same role after launch", () => {
+  const { run, start, objectives } = prepare();
+  run({ ...start, plan: { ...plan, steps: plan.steps.map((t) => ({ ...t, role: "开发" })) } });
+  expect(new Set(objectives().map((o) => o.title)).size).toBe(plan.steps.length);
+});
+
 it("starts only the first ready step, keeps the edited roles and dependency graph, and prevents repeat runs", async () => {
   const { run, start, workers, objectives, session } = prepare();
   const ids = plan.steps.map((t) => "plan-" + start.planId + "/" + t.id);
