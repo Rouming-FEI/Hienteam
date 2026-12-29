@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { generatePlan, readPlan, startPlan } from "./plans";
+import { teamActions } from "./teams";
 import { LIMITS } from "./objectives";
 
 const objective = z.object({
@@ -10,6 +11,7 @@ const objective = z.object({
 const task = objective.extend({ taskId: z.string().min(1) });
 
 export const taskRequest = z.discriminatedUnion("action", [
+  ...teamActions,
   generatePlan,
   readPlan,
   startPlan,

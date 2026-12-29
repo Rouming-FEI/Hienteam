@@ -36,16 +36,21 @@ const ref = z.object({
 const input = ref.extend({ requirement: z.string().trim().min(1).max(planLimits.requirement) });
 export const generatePlan = input.extend({ action: z.literal("generatePlan") }).strict();
 export const readPlan = ref.extend({ action: z.literal("readPlan") }).strict();
-export const startPlan = input.extend({ action: z.literal("startPlan"), plan: proposal }).strict();
+export const startPlan = input
+  .extend({ action: z.literal("startPlan"), plan: proposal, automatic: z.boolean().optional() })
+  .strict();
 
 export const PLAN_PROMPT = "工作台 · 仅生成执行计划";
-export function planPrompt(requirement: string) {
+export function planPrompt(requirement: string, roles: string[] = []) {
   return [
     PLAN_PROMPT,
     "基于当前项目拆解以下需求。当前仅供用户审阅，不执行需求、不写文件、不修改看板、不创建会话、不调用工具。",
     "只返回一个 JSON 对象，无 Markdown。title 是简短计划名。steps 每项包含唯一顺序编号 id（t1、t2…）、单行可验收任务 text、建议角色 role 和前置任务 id 数组 dependsOn。独立任务可并行，不能循环。",
     `最多 ${planLimits.steps} 项。计划名、任务、角色长度分别不超过 ${planLimits.title}、${planLimits.text}、${planLimits.role} 字。`,
     '{"title":"计划名称","steps":[{"id":"t1","text":"交付内容","role":"开发","dependsOn":[]}]}',
+    ...(roles.length
+      ? ["优先使用团队中现有角色，role 必须匹配以下名称之一：" + roles.join("、")]
+      : []),
     "需求：",
     requirement,
   ].join("\n");

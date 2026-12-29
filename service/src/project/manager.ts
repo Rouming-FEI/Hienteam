@@ -10,6 +10,10 @@ import { resolveWorkspacePath } from "../repo/dirs";
 import { gitHead, repositoryRoot } from "../repo/git";
 import { checkWorkspaceMembership, onHistoryRecovery } from "../workspace/state";
 import type { Workspace } from "../workspace/workspace";
+import { PlanDispatcher } from "./dispatch";
+import { TeamStore, applyRole, teamModels, validateRoles } from "./teams";
+import { builtInTeams, resolveRole, type WorkerRole } from "../../../shared/teams";
+import type { Objective } from "./objectives";
 import { ProjectStore, type Project } from "./store";
 import { dependencies, type Stamp } from "./objectives";
 import { planPrompt, readProposal, writePlan } from "./plans";
@@ -53,6 +57,8 @@ const PEER_WINDOW_MS = 10 * 60_000;
 // send path, shown with its sender (Message.from).
 export class ProjectManager {
   private store: ProjectStore;
+  private teams: TeamStore;
+  private dispatch: PlanDispatcher;
   private peerLog = new Map<string, number[]>();
 
   private sessions: ProjectSessions;
@@ -72,7 +78,16 @@ export class ProjectManager {
     this.store = new ProjectStore(baseDir);
 
     this.sessions = new ProjectSessions(host, this.store);
-    this.registry = new BoardRegistry(this.store, host);
+    this.teams = new TeamStore(baseDir);
+    this.registry = new BoardRegistry(
+      this.store,
+      host,
+      (id) => this.teams.get(id),
+      (id) => this.dispatch.schedule(id),
+    );
+    this.dispatch = new PlanDispatcher(this.teams, this.store, this.registry, (pid, o, r, reuse) =>
+      this.launchStep(pid, o, r, reuse),
+    );
     this.history = new HistoryTools(host, this.store, this.sessions);
     this.scheduler = new WorkerScheduler(host, this.store, this.sessions);
     this.format = new ObjectiveFormat(host, this.store, this.registry, this.sessions);
@@ -134,6 +149,50 @@ export class ProjectManager {
     const { projectId } = request;
     const project = this.require(projectId);
     if (project.archivedAt != null) throw new Error("项目已归档。");
+    switch (request.action) {
+      case "teamCatalog":
+        return {
+          action: request.action,
+          templates: this.teams.catalog(),
+          models: teamModels(this.workerModels()),
+        };
+      case "saveTemplate":
+        validateRoles(request.config, this.workerModels());
+        return {
+          action: request.action,
+          templates: this.teams.template(request.config.name, request.config, request.replace),
+        };
+      case "deleteTemplate":
+        return { action: request.action, templates: this.teams.template(request.name) };
+      case "configureTeam":
+        validateRoles(request.config, this.workerModels());
+        this.teams.update(projectId, (s) => {
+          s.config = request.config;
+        });
+        this.registry.changed(projectId);
+        return { action: request.action };
+      case "pauseDispatch":
+        this.teams.update(projectId, (s) => {
+          s.paused = request.paused;
+        });
+        this.registry.changed(projectId);
+        return { action: request.action };
+      case "planDispatch":
+        this.dispatch.enable(projectId, request.area, request.automatic);
+        return { action: request.action };
+      case "retryDispatch": {
+        const o = this.registry.objective(projectId, request.objectiveId);
+        this.teams.update(projectId, (s) => {
+          const run = s.runs[o.area];
+          if (!run?.automatic || !run.held[o.id]) throw Error("当前任务无需重试。");
+          delete run.held[o.id];
+        });
+        this.registry.changed(projectId);
+        return { action: request.action };
+      }
+    }
+    const team = this.teams.get(projectId);
+    const config = team?.config ?? builtInTeams[0];
     if (request.action === "generatePlan" || request.action === "readPlan") {
       const lead = this.sessions.leadOf(projectId);
       if (!lead || lead.isArchived || !this.host.restoreWorkspace(lead))
@@ -145,29 +204,21 @@ export class ProjectManager {
         lead,
         "生成执行计划\n\n" + request.requirement,
         { role: "panel", workspaceId: lead.id, name: "执行计划 " + request.planId },
-        planPrompt(request.requirement),
+        planPrompt(
+          request.requirement,
+          config.roles.map((r) => r.name),
+        ),
       );
       return { action: request.action };
     }
     if (request.action === "startPlan") {
       const first = writePlan(this.registry, request);
-      const task = first.tasks[0];
+      const automatic = request.automatic === true;
+      this.dispatch.remember(projectId, first.area, request.plan, automatic);
+      if (automatic) return { action: request.action };
       const step = request.plan.steps.find((t) => !t.dependsOn.length)!;
-      const taskPrompt = [
-        first.title,
-        "需求：" + first.goal,
-        "你的角色：" + step.role,
-        "仅执行当前任务：" + task.text,
-        `完成后调用 finish_task，objective_id=${first.id}，task_id=${task.id}。其余任务由用户另行派发。`,
-      ].join("\n\n");
       try {
-        this.startSession(projectId, {
-          title: first.title,
-          cwd: ".",
-          task: taskPrompt,
-          objectiveId: first.id,
-          taskId: task.id,
-        });
+        this.launchStep(projectId, first, resolveRole(config, step.role), false);
       } catch {
         return {
           action: request.action,
@@ -243,9 +294,17 @@ export class ProjectManager {
       throw new Error("隔离 Worker 已有执行中的任务，请先完成或暂停它。");
     const verb = task.session === w.id ? "继续任务" : "分配任务";
     const message = `${verb} · ${o.id} / ${task.id}\n${o.title} · ${o.goal}\n\n${task.text}\n\n完成后请调用 finish_task 提交审查。`;
-    const instructions = w.projectLink?.isolated
-      ? message
-      : message + `\nobjective_id=${o.id}, task_id=${task.id}`;
+    const run = team?.runs[o.area];
+    const roleName = task.id === "t1" && run?.roles[o.id];
+    const profile = roleName && run ? resolveRole({ roles: run.profiles }, roleName) : undefined;
+    const instructions = [
+      message,
+      profile && "你的角色：" + profile.name,
+      profile?.prompt,
+      !w.projectLink?.isolated && `objective_id=${o.id}, task_id=${task.id}`,
+    ]
+      .filter(Boolean)
+      .join("\n\n");
     update("doing", w.id);
     try {
       this.scheduler.spaceStart(w);
@@ -254,6 +313,12 @@ export class ProjectManager {
     } catch (error) {
       this.objectives.saveObjective(projectId, o);
       throw error;
+    }
+    if (run?.held[o.id] && task.id === "t1") {
+      this.teams.update(projectId, (s) => {
+        delete s.runs[o.area].held[o.id];
+      });
+      this.registry.changed(projectId);
     }
     return { action: request.action };
   }
@@ -356,6 +421,7 @@ export class ProjectManager {
   }
 
   close(): void {
+    this.dispatch.close();
     this.reviews.close();
     this.scheduler.close();
     this.registry.close();
@@ -371,6 +437,25 @@ export class ProjectManager {
 
   workerIdle(w: Workspace): void {
     this.scheduler.workerIdle(w);
+    if (w.projectLink?.role !== "worker") return;
+    const pid = w.projectLink.projectId;
+    const team = this.teams.get(pid);
+    if (!team) return;
+    if (w.isQuiet && w.lastTurns().some((t) => t.replies.at(-1)?.status === "error")) {
+      this.objectives.rewrite(
+        pid,
+        (o) =>
+          !!team.runs[o.area]?.automatic &&
+          o.tasks.some((t) => t.id === "t1" && t.session === w.id && t.state === "doing"),
+        (o) => {
+          this.teams.update(pid, (s) => {
+            s.runs[o.area].held[o.id] = "执行失败，请查看会话后继续或改派。";
+          });
+          return { ...o, tasks: o.tasks.map((t) => (t.id === "t1" ? { ...t, state: "todo" } : t)) };
+        },
+      );
+    }
+    this.dispatch.schedule(pid);
   }
 
   awaitsUser(w: Workspace): boolean {
@@ -391,6 +476,7 @@ export class ProjectManager {
 
   recheckWorkers(): void {
     this.scheduler.recheckWorkers();
+    for (const p of this.store.list()) this.dispatch.schedule(p.id);
   }
 
   private enabledModels(): string[] {
@@ -630,6 +716,20 @@ export class ProjectManager {
   forget(workspace: Workspace): void {
     const id = workspace.projectLink?.projectId;
     if (!id || !this.store.get(id)) return;
+    if (this.teams.get(id)) {
+      const affected = this.registry.objectivesOf(id, workspace.id);
+      this.teams.update(id, (s) => {
+        delete s.workers[workspace.id];
+        for (const obj of affected) {
+          const run = s.runs[obj.area];
+          if (
+            run?.automatic &&
+            obj.tasks.some((t) => t.id === "t1" && t.session === workspace.id && t.state !== "done")
+          )
+            run.held[obj.id] = "原会话已移除，请重新派发。";
+        }
+      });
+    }
     this.objectives.rewrite(
       id,
       (o) => o.sessions.includes(workspace.id) || o.tasks.some((t) => t.session === workspace.id),
@@ -668,16 +768,19 @@ export class ProjectManager {
       workspace.dropLeadRetries();
     }
     if (!link || !project) return null;
-    return link.role === "lead"
-      ? leadToolset(this.api, project, this.store.notesDir(project.id), this.workerModels())
-      : workerToolset(
-          this.api,
-          workspace.id,
-          project,
-          this.store.notesDir(project.id),
-          link.isolated === true,
-          link.unreported === true,
-        );
+    if (link.role === "lead")
+      return leadToolset(this.api, project, this.store.notesDir(project.id), this.workerModels());
+    return applyRole(
+      workerToolset(
+        this.api,
+        workspace.id,
+        project,
+        this.store.notesDir(project.id),
+        link.isolated === true,
+        link.unreported === true,
+      ),
+      link.unreported ? undefined : this.teams.get(project.id)?.workers[workspace.id],
+    );
   }
 
   // The user switches whether a worker session reports to the lead. One
@@ -711,7 +814,85 @@ export class ProjectManager {
     return requireProject(this.store, id);
   }
 
-  private startSession(projectId: string, a: StartSessionArgs): string {
+  private launchStep(pid: string, o: Objective, r: WorkerRole, reuse: boolean) {
+    const task = o.tasks.find((t) => t.id === "t1")!;
+    const defaults = this.defaultModel();
+    const model = r.model || defaults.model;
+    const effort = r.effort || (model === defaults.model ? defaults.effort : undefined);
+    const profile = { ...r, model, effort: effort ?? "" };
+    if (reuse) {
+      const workers = this.teams.get(pid)?.workers;
+      const idle = this.sessions.workers(pid).find((w) => {
+        const member = workers?.[w.id];
+        if (
+          !member ||
+          w.isArchived ||
+          w.projectLink?.unreported ||
+          w.agents.size !== 1 ||
+          !w.isQuiet ||
+          this.awaitsUser(w)
+        )
+          return false;
+        if (
+          member.name !== profile.name ||
+          member.model !== model ||
+          member.effort !== profile.effort ||
+          member.tools !== r.tools ||
+          member.prompt !== r.prompt
+        )
+          return false;
+        const agent = w.resolveAgent();
+        if (!agent || agent.info.model !== model) return false;
+        return !this.registry
+          .objectivesOf(pid, w.id)
+          .some(
+            (obj) =>
+              !obj.archived &&
+              obj.tasks.some(
+                (t) => t.session === w.id && t.state !== "done" && t.state !== "dropped",
+              ),
+          );
+      });
+      if (idle) {
+        this.changeTask({
+          projectId: pid,
+          objectiveId: o.id,
+          taskId: task.id,
+          action: "assign",
+          sessionId: idle.id,
+          updatedAt: o.updatedAt,
+        });
+        return;
+      }
+    }
+    const prompt = [
+      o.title,
+      "需求：" + o.goal,
+      "你的角色：" + r.name,
+      r.prompt,
+      "仅执行当前任务：" + task.text,
+      "完成后调用 finish_task 提交审查。" +
+        (r.tools === "isolated" ? "" : `objective_id=${o.id}，task_id=${task.id}。`),
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+    this.startSession(
+      pid,
+      {
+        title: o.title,
+        cwd: ".",
+        task: prompt,
+        objectiveId: o.id,
+        taskId: task.id,
+        model,
+        effort,
+        isolated: r.tools === "isolated",
+      },
+      profile,
+    );
+  }
+
+  private startSession(projectId: string, a: StartSessionArgs, profile?: WorkerRole): string {
     const project = this.require(projectId);
     const input =
       a.cwd === "~" || a.cwd.startsWith("~/") ? path.join(os.homedir(), a.cwd.slice(1)) : a.cwd;
@@ -755,6 +936,10 @@ export class ProjectManager {
       ...(a.isolated && { isolated: true }),
     });
     try {
+      if (profile)
+        this.teams.update(projectId, (s) => {
+          s.workers[w.id] = profile;
+        });
       this.host.addAgent(w, preset.name, model, preset.avatar, preset.color, effort);
       if (objective) {
         this.objectives.saveObjective(projectId, {
@@ -769,6 +954,10 @@ export class ProjectManager {
       }
     } catch (e) {
       this.host.removeWorkspace(w.id);
+      if (profile)
+        this.teams.update(projectId, (s) => {
+          delete s.workers[w.id];
+        });
       throw e;
     }
     let delay: number;
@@ -778,6 +967,10 @@ export class ProjectManager {
     } catch (error) {
       if (objective) this.objectives.saveObjective(projectId, objective);
       this.host.removeWorkspace(w.id);
+      if (profile)
+        this.teams.update(projectId, (s) => {
+          delete s.workers[w.id];
+        });
       throw error;
     }
     const started = `Started session ${w.id} ("${a.title}") in ${cwd} on ${model}.`;

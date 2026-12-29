@@ -1,3 +1,4 @@
+import type { ProjectTeam } from "../../../shared/teams";
 import type { HistoryService } from "../workspace/history-service";
 import type { ProjectLink, Workspace } from "../workspace/workspace";
 import type { ProjectStore, Project } from "./store";
@@ -36,7 +37,10 @@ export interface ProjectHost {
   broadcast(msg: unknown): void;
 }
 
-export type ProjectInfo = Project & { objectives: Array<Objective | BrokenObjective> };
+export type ProjectInfo = Project & {
+  objectives: Array<Objective | BrokenObjective>;
+  team?: ProjectTeam;
+};
 
 export function requireProject(store: Pick<ProjectStore, "get">, id: string): Project {
   const project = store.get(id);

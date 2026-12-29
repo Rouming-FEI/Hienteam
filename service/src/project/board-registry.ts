@@ -1,3 +1,4 @@
+import type { ProjectTeam } from "../../../shared/teams";
 import type { ProjectStore } from "./store";
 import { ObjectiveStore, checkId, type Objective } from "./objectives";
 import { IssueStore, type ModuleEntry } from "./issues";
@@ -12,6 +13,8 @@ export class BoardRegistry {
   constructor(
     private store: Pick<ProjectStore, "get" | "list" | "objectivesDir" | "issuesDir">,
     private host: Pick<ProjectHost, "broadcast">,
+    private team?: (id: string) => ProjectTeam | undefined,
+    private onChanged?: (id: string) => void,
   ) {}
 
   close(): void {
@@ -30,7 +33,9 @@ export class BoardRegistry {
   }
 
   list(): ProjectInfo[] {
-    return this.store.list().map((p) => ({ ...p, objectives: this.board(p.id).list() }));
+    return this.store
+      .list()
+      .map((p) => ({ ...p, team: this.team?.(p.id), objectives: this.board(p.id).list() }));
   }
 
   // Each project's issues, for a client that connects; those with none are
@@ -122,8 +127,12 @@ export class BoardRegistry {
     const project = this.store.get(id);
     if (!project) return;
     const objectives = this.board(id).list();
+    this.onChanged?.(id);
     try {
-      this.host.broadcast({ type: "project_updated", project: { ...project, objectives } });
+      this.host.broadcast({
+        type: "project_updated",
+        project: { ...project, team: this.team?.(id), objectives },
+      });
     } catch (e) {
       console.error(`[projects] ${id}: update not broadcast`, e);
     }

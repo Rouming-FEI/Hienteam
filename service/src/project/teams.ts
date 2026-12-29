@@ -1,0 +1,154 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { z } from "zod";
+import {
+  builtInTeams,
+  type ProjectTeam,
+  type TeamConfig,
+  type WorkerRole,
+} from "../../../shared/teams";
+import { effortLevelsForModel, MODEL_OPTIONS } from "../config/presets";
+import type { PanelToolset } from "./tools";
+
+const name = z
+  .string()
+  .trim()
+  .min(1)
+  .max(40)
+  .regex(/^[^\n\r]+$/);
+const profile = z.object({
+  name,
+  model: z.string().max(160),
+  effort: z.string().max(32),
+  prompt: z.string().trim().max(1000),
+  tools: z.enum(["standard", "read", "isolated"]),
+});
+const config = z
+  .object({
+    name,
+    concurrency: z.number().int().min(1).max(4),
+    roles: z.array(profile).min(1).max(12),
+  })
+  .refine((c) => new Set(c.roles.map((r) => r.name)).size === c.roles.length);
+const run = z.object({
+  automatic: z.boolean(),
+  roles: z.record(z.string(), name),
+  profiles: z.array(profile),
+  held: z.record(z.string(), z.string()),
+});
+const teamSchema = z.object({
+  config,
+  paused: z.boolean(),
+  runs: z.record(z.string(), run),
+  workers: z.record(z.string(), profile),
+});
+const project = z.object({ projectId: z.string().min(1) });
+export const teamActions = [
+  project.extend({ action: z.literal("teamCatalog") }).strict(),
+  project.extend({ action: z.literal("configureTeam"), config }).strict(),
+  project
+    .extend({ action: z.literal("saveTemplate"), config, replace: z.boolean().optional() })
+    .strict(),
+  project.extend({ action: z.literal("deleteTemplate"), name }).strict(),
+  project.extend({ action: z.literal("pauseDispatch"), paused: z.boolean() }).strict(),
+  project
+    .extend({
+      action: z.literal("planDispatch"),
+      area: z.string().regex(/^plan-[a-z0-9]{8,32}$/),
+      automatic: z.boolean(),
+    })
+    .strict(),
+  project.extend({ action: z.literal("retryDispatch"), objectiveId: z.string().min(1) }).strict(),
+] as const;
+
+function save(file: string, data: unknown) {
+  const tmp = file + "." + process.pid + ".tmp";
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, file);
+}
+
+export class TeamStore {
+  private state = new Map<string, ProjectTeam | null>();
+  private dir: string;
+  constructor(base: string) {
+    this.dir = path.join(base, ".agent-team");
+  }
+
+  private file(pid: string) {
+    return path.join(this.dir, "projects", pid, "team.json");
+  }
+  get(pid: string): ProjectTeam | undefined {
+    if (!this.state.has(pid)) {
+      const file = this.file(pid);
+      this.state.set(
+        pid,
+        fs.existsSync(file) ? teamSchema.parse(JSON.parse(fs.readFileSync(file, "utf8"))) : null,
+      );
+    }
+    return this.state.get(pid) ?? undefined;
+  }
+  update(pid: string, change: (team: ProjectTeam) => void) {
+    const team: ProjectTeam = structuredClone(
+      this.get(pid) ?? { config: builtInTeams[0], paused: false, runs: {}, workers: {} },
+    );
+    change(team);
+    save(this.file(pid), team);
+    this.state.set(pid, team);
+  }
+
+  catalog() {
+    const file = path.join(this.dir, "team-templates.json");
+    return fs.existsSync(file)
+      ? z.array(config).parse(JSON.parse(fs.readFileSync(file, "utf8")))
+      : [];
+  }
+  template(title: string, value?: TeamConfig, replace = false) {
+    const all = this.catalog();
+    const found = all.some((t) => t.name === title);
+    if (value && found && !replace) throw new Error("同名模板已存在，请确认覆盖或修改名称。");
+    const rest = all.filter((t) => t.name !== title);
+    if (value) rest.push(value);
+    save(path.join(this.dir, "team-templates.json"), rest);
+    return rest;
+  }
+}
+
+export function teamModels(ids: string[]) {
+  return ids.map((id) => ({
+    id,
+    label: MODEL_OPTIONS.find((m) => m.id === id)?.label ?? id,
+    effortLevels: effortLevelsForModel(id),
+  }));
+}
+export function validateRoles(team: TeamConfig, models: string[]) {
+  for (const r of team.roles) {
+    if (r.model && !models.includes(r.model))
+      throw new Error(r.name + " 的模型不可用，请重新选择。");
+    if (r.effort && (!r.model || !effortLevelsForModel(r.model).includes(r.effort)))
+      throw new Error(r.name + " 的思考强度不适用于当前模型。");
+  }
+}
+
+const writes = new Set([
+  "write_objective",
+  "add_items",
+  "update_item",
+  "write_issues",
+  "write_issue_group",
+  "close_issues",
+]);
+export function applyRole(tools: PanelToolset, r?: WorkerRole): PanelToolset {
+  if (!r) return tools;
+  return {
+    ...tools,
+    instructions: [
+      tools.instructions,
+      "执行角色：" + r.name,
+      r.prompt,
+      r.tools === "read" ? "项目看板只读。通过 report_progress 和 finish_task 汇报工作。" : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+    tools: r.tools === "read" ? tools.tools.filter((t) => !writes.has(t.name)) : tools.tools,
+  };
+}

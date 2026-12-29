@@ -1,0 +1,67 @@
+export type ToolScope = "standard" | "read" | "isolated";
+export interface WorkerRole {
+  name: string;
+  model: string;
+  effort: string;
+  prompt: string;
+  tools: ToolScope;
+}
+export interface TeamConfig {
+  name: string;
+  concurrency: number;
+  roles: WorkerRole[];
+}
+export interface PlanRun {
+  automatic: boolean;
+  roles: Record<string, string>;
+  profiles: WorkerRole[];
+  held: Record<string, string>;
+}
+export interface ProjectTeam {
+  config: TeamConfig;
+  paused: boolean;
+  runs: Record<string, PlanRun>;
+  workers: Record<string, WorkerRole>;
+}
+
+export const roleTools = { standard: "项目协作", read: "只读看板", isolated: "仅当前任务" };
+export function role(name: string, prompt = "", tools: ToolScope = "standard"): WorkerRole {
+  return { name, model: "", effort: "", prompt, tools };
+}
+const design = role("架构师", "明确用户流程、模块边界、接口与验收条件。");
+const tests = role("测试工程师", "验证验收条件，补充自动化用例，汇报复现步骤与测试结果。", "read");
+const reviewer = role("代码审查员", "检查实现和回归风险，列出可复现的问题与证据。", "read");
+export const builtInTeams: TeamConfig[] = [
+  {
+    name: "Web 开发团队",
+    concurrency: 2,
+    roles: [
+      design,
+      role("前端开发", "实现页面交互、响应式布局和界面测试。"),
+      role("后端开发", "实现服务接口和数据存取，验证请求与响应。"),
+      role("全栈开发", "完成端到端功能、联调并验证关键用户路径。"),
+      tests,
+      reviewer,
+    ],
+  },
+  {
+    name: "UE 游戏开发团队",
+    concurrency: 2,
+    roles: [
+      design,
+      role("玩法开发", "实现玩法与网络同步，检查权威端和客户端行为。"),
+      role("引擎开发", "按项目引擎版本实现模块，验证编译目标和运行性能。"),
+      role("UI 开发", "实现游戏界面与输入反馈，检查分辨率和缩放。"),
+      tests,
+      reviewer,
+    ],
+  },
+  {
+    name: "代码重构团队",
+    concurrency: 1,
+    roles: [design, role("开发", "分步重构并保持现有行为和对外接口。"), tests, reviewer],
+  },
+];
+export function resolveRole(config: Pick<TeamConfig, "roles">, name: string): WorkerRole {
+  return config.roles.find((r) => r.name === name) ?? role(name);
+}
