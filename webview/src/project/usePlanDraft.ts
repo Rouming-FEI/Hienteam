@@ -106,14 +106,14 @@ export function usePlanDraft(
     setError("");
     setDraft((d) => ({ ...d, ...patch }));
   }
-  function manual() {
+  function manual(role: string) {
     const text = requirement.trim().replace(/[\r\n]+/g, " ");
     update({
       planId: nextId(),
       waiting: false,
       plan: {
         title: text.slice(0, planLimits.title),
-        steps: [{ id: "t1", text: text.slice(0, planLimits.text), role: "开发", dependsOn: [] }],
+        steps: [{ id: "t1", text: text.slice(0, planLimits.text), role, dependsOn: [] }],
       },
     });
   }

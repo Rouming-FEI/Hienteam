@@ -177,6 +177,9 @@
   height: 16px;
   margin: 0;
 }
+.plan-current > .dispatch-active {
+  color: var(--accent);
+}
 .plan-mode small {
   color: var(--warning);
   font-size: inherit;

@@ -23,9 +23,11 @@ const help = {
 
 export function TeamSettings({ project, fixture, ready }: WorkProps) {
   const active = project.team?.config ?? builtInTeams[0];
-  const [config, setConfig] = useState(active);
+  const [draft, setConfig] = useState<TeamConfig>();
+  const config = draft ?? active;
   const [catalog, setCatalog] = useState<Catalog>({ templates: [], models: [] });
-  const [selected, select] = useState(0);
+  const [index, select] = useState(0);
+  const selected = Math.min(index, config.roles.length - 1);
   const [template, pick] = useState("");
   const [confirm, setConfirm] = useState<"saveTemplate" | "deleteTemplate" | null>(null);
   const [error, setError] = useState("");
@@ -72,6 +74,7 @@ export function TeamSettings({ project, fixture, ready }: WorkProps) {
         : active;
     if (!item) return;
     edit(item);
+    if (!key) setConfig(undefined);
     pick(key);
     select(0);
   }
@@ -86,11 +89,15 @@ export function TeamSettings({ project, fixture, ready }: WorkProps) {
         ...(action === "deleteTemplate" ? { name: current } : { config }),
         ...(action === "saveTemplate" && existing ? { replace: true } : {}),
       });
+      if (action === "configureTeam" || action === "deleteTemplate") {
+        setConfig(undefined);
+        pick("");
+      }
       if (action === "configureTeam") {
         setNotice("已应用到当前项目。已启动的计划保留原角色配置。");
       } else {
         setCatalog((prev) => ({ ...prev, templates: data.templates }));
-        pick(action === "saveTemplate" ? "user:" + config.name.trim() : "");
+        if (action === "saveTemplate") pick("user:" + config.name.trim());
         setNotice(
           action === "saveTemplate" ? "已保存为跨项目模板。" : "模板已删除，当前项目配置保持不变。",
         );
@@ -327,6 +334,7 @@ export function TeamSettings({ project, fixture, ready }: WorkProps) {
             <label>
               角色提示词
               <textarea
+                aria-label="角色提示词"
                 rows={5}
                 maxLength={1000}
                 value={member.prompt}

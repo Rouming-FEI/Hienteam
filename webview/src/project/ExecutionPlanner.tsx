@@ -13,9 +13,11 @@ import type { WorkProps } from "./work";
 
 function StepList({
   plan,
+  defaultRole,
   onChange,
 }: {
   plan: ExecutionPlan;
+  defaultRole: string;
   onChange: (plan: ExecutionPlan) => void;
 }) {
   const [expanded, setExpanded] = useState("");
@@ -34,7 +36,7 @@ function StepList({
   function add() {
     const id = "t" + (1 + Math.max(...steps.map((s) => Number(s.id.slice(1)))));
     setExpanded("");
-    replace([...steps, { id, text: "", role: "开发", dependsOn: [] }]);
+    replace([...steps, { id, text: "", role: defaultRole, dependsOn: [] }]);
   }
   return (
     <div className="plan-editor">
@@ -228,6 +230,12 @@ export function ExecutionPlanner({
 }) {
   const enabled = ready && !fixture;
   const config = project.team?.config ?? builtInTeams[0];
+  const defaultRole =
+    (
+      config.roles.find((r) => r.name.endsWith("全栈开发")) ??
+      config.roles.find((r) => r.name.endsWith("开发")) ??
+      config.roles[0]
+    )?.name ?? "开发";
   const unconfigured = !!draft.plan?.steps.some(
     (t) => !config.roles.some((r) => r.name === t.role.trim()),
   );
@@ -281,7 +289,7 @@ export function ExecutionPlanner({
                     type="button"
                     className="home-button"
                     disabled={busy || !requirement.trim()}
-                    onClick={manual}
+                    onClick={() => manual(defaultRole)}
                   >
                     手动拆解
                   </button>
@@ -355,7 +363,11 @@ export function ExecutionPlanner({
                   <option key={r.name} value={r.name} />
                 ))}
               </datalist>
-              <StepList plan={plan} onChange={(next) => update({ plan: next })} />
+              <StepList
+                defaultRole={defaultRole}
+                plan={plan}
+                onChange={(next) => update({ plan: next })}
+              />
               <div className="plan-mode">
                 <label>
                   <input

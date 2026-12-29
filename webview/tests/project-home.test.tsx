@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { builtInTeams } from "../../shared/teams";
 import { App } from "../src/App";
 import { MOCK_PROJECTS, MOCK_PROJECT_WORKSPACES, MOCK_WORKSPACES } from "../src/dev/mockData";
 import { FakeSocket } from "./fakeSocket";
@@ -120,6 +121,104 @@ it("configures a team, saves a reusable template and applies a role profile with
     tools: "read",
     prompt: "给出复现步骤",
   });
+});
+
+it("keeps an untouched team in sync and resets to the project after removing a template", async () => {
+  const config = builtInTeams[1];
+  const calls: Record<string, unknown>[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((_: string, opts: RequestInit) => {
+      if (typeof opts.body !== "string") throw Error("Expected JSON");
+      const req = JSON.parse(opts.body) as Record<string, unknown>;
+      calls.push(req);
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            action: req.action,
+            models: [],
+            templates: req.action === "teamCatalog" ? [builtInTeams[2]] : [],
+          }),
+        ),
+      );
+    }),
+  );
+  const socket = boot();
+  click("团队配置");
+  await screen.findByRole("option", { name: config.name });
+  socket.receive({
+    type: "project_updated",
+    project: { ...project, team: { config, paused: false, runs: {}, workers: {} } },
+  });
+  const name = screen.getByLabelText<HTMLInputElement>("团队名称");
+  expect(name.value).toBe(config.name);
+  const menu = screen.getByLabelText("载入团队模板");
+  fireEvent.change(menu, { target: { value: "user:" + builtInTeams[2].name } });
+  expect(name.value).toBe(builtInTeams[2].name);
+  click("删除模板");
+  click("确认删除");
+  await waitFor(() => expect(name.value).toBe(config.name));
+  fireEvent.change(screen.getByLabelText("项目并发上限"), { target: { value: "4" } });
+  click("应用到项目");
+  await waitFor(() =>
+    expect(calls.at(-1)).toMatchObject({
+      action: "configureTeam",
+      config: { ...config, concurrency: 4 },
+    }),
+  );
+  click("执行计划");
+  fireEvent.change(screen.getByLabelText("需求描述"), { target: { value: "角色跳跃" } });
+  click("手动拆解");
+  click("添加任务");
+  for (const n of [1, 2]) {
+    expect(config.roles.map((r) => r.name)).toContain(
+      screen.getByLabelText<HTMLInputElement>("角色 " + n).value,
+    );
+  }
+});
+
+it("allows resuming after an archived prerequisite and disables manual dispatch at capacity", () => {
+  const socket = boot();
+  const o = project.objectives.find((o) => o.id === "foundation/identity")!;
+  if (!("tasks" in o)) throw Error();
+  const area = "plan-abcdefgh";
+  const first = { ...o, id: area + "/t1", area, status: "done", archived: true, tasks: [] };
+  const paused = {
+    ...o,
+    id: area + "/t2",
+    area,
+    status: "active",
+    dependsOn: [first.id],
+    tasks: [{ id: "t1", state: "todo", session: worker.id, text: "改派联调" }],
+  };
+  const running = {
+    ...paused,
+    id: area + "/t3",
+    tasks: [{ id: "t1", state: "doing", session: "other", text: "检查接口" }],
+  };
+  const team = {
+    config: { ...builtInTeams[0], concurrency: 1 },
+    paused: false,
+    workers: {},
+    runs: {
+      [area]: {
+        automatic: true,
+        profiles: [],
+        held: {},
+        roles: { [paused.id]: "开发", [running.id]: "开发" },
+      },
+    },
+  };
+  const update = (busy: boolean) =>
+    socket.receive({
+      type: "project_updated",
+      project: { ...project, team, objectives: busy ? [first, paused, running] : [first, paused] },
+    });
+  update(false);
+  click("任务看板");
+  expect(button("继续或改派").hasAttribute("disabled")).toBe(false);
+  update(true);
+  expect(button("继续或改派").hasAttribute("disabled")).toBe(true);
 });
 
 it("opts into automatic dispatch and pauses only the selected project from the board", async () => {

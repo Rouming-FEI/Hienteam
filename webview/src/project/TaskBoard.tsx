@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { dispatchedCount } from "../../../shared/teams";
 import { hasAssignment } from "../../../shared/progress";
 import { formatRelative } from "../format";
 import { Icon } from "../panels/Icon";
@@ -19,11 +20,13 @@ export function TaskBoard({
   items,
   filter,
   clearFilter,
+  dependencies,
   objectives: allObjectives,
 }: WorkProps & {
   items: WorkItem[];
   filter?: StartedPlan;
   clearFilter: () => void;
+  dependencies: Objective[];
   objectives: Objective[];
 }) {
   const now = useWorkTime();
@@ -67,10 +70,9 @@ export function TaskBoard({
   const settings = project.team;
   const current = filter && settings?.runs[filter.area];
   const automatic = !!settings && Object.values(settings.runs).some((run) => run.automatic);
-  const count = items.filter(
-    ({ objective: o, task: t }) =>
-      settings?.runs[o.area]?.automatic && t.id === "t1" && t.state === "doing",
-  ).length;
+  const count = settings ? dispatchedCount(settings, dependencies) : 0;
+  const full = !!settings && count >= settings.config.concurrency;
+  const parents = new Map(dependencies.map((o) => [o.id, o]));
   async function control(action: string, values: Record<string, unknown>) {
     if (disabled || pending) return;
     setPending(true);
@@ -109,7 +111,7 @@ export function TaskBoard({
           )}
           {automatic && settings && (
             <>
-              <span>
+              <span className={settings.paused ? undefined : "dispatch-active"}>
                 {settings.paused ? "项目调度已暂停" : "自动调度中"} · {count} /{" "}
                 {settings.config.concurrency} 执行中
               </span>
@@ -259,9 +261,7 @@ export function TaskBoard({
                   const scheduled = !!run?.automatic && !!run.roles[o.id];
                   const held = run?.held[o.id];
                   const blockedIds = scheduled
-                    ? o.dependsOn.filter(
-                        (dep) => allObjectives.find((item) => item.id === dep)?.status !== "done",
-                      )
+                    ? o.dependsOn.filter((dep) => parents.get(dep)?.status !== "done")
                     : blockedBy;
                   const blocked = dispatch && blockedIds.length > 0;
                   const open = () => onBoard(project.id, o.id, t.id);
@@ -281,7 +281,7 @@ export function TaskBoard({
                           等待{" "}
                           {blockedIds
                             .map((id) => {
-                              const parent = allObjectives.find((x) => x.id === id);
+                              const parent = parents.get(id);
                               if (!parent) return id + "（不可用）";
                               const step = parent.tasks.find((t) => t.id === "t1");
                               if (!scheduled || !step) return parent.title;
@@ -318,7 +318,11 @@ export function TaskBoard({
                         !blocked &&
                         !paused && (
                           <span className="task-paused">
-                            {settings?.paused ? "项目调度已暂停" : "等待自动派发"}
+                            {settings?.paused
+                              ? "项目调度已暂停"
+                              : full
+                                ? "并发已满，等待自动派发"
+                                : "等待自动派发"}
                           </span>
                         )
                       )}
@@ -353,7 +357,12 @@ export function TaskBoard({
                           <button
                             type="button"
                             className="work-link"
-                            disabled={disabled}
+                            disabled={disabled || (scheduled && full && t.state === "todo")}
+                            title={
+                              scheduled && full && t.state === "todo"
+                                ? "项目并发已满，请等待空闲名额"
+                                : undefined
+                            }
                             onClick={() => setEdit({ action: "assign", objective: o, task: t })}
                           >
                             {paused ? "继续或改派" : "分配任务"}

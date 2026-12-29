@@ -14,7 +14,7 @@ const views = [
   { key: "tasks", label: "任务看板", icon: "board" },
   { key: "plan", label: "执行计划", icon: "network" },
   { key: "agents", label: "Agent 状态", icon: "activity" },
-  { key: "team", label: "团队配置", icon: "filter" },
+  { key: "team", label: "团队配置", icon: "team" },
 ] as const;
 
 export function ProjectWork({
@@ -29,7 +29,7 @@ export function ProjectWork({
   const openPlan = (plan: StartedPlan) =>
     setTab((current) => (current.view === "plan" ? { view: "tasks", filter: plan } : current));
   const draft = usePlanDraft(props.project.id, props.ready && !props.fixture, openPlan);
-  const { objectives, items } = useMemo(() => {
+  const { objectives, items, all } = useMemo(() => {
     const all = props.project.objectives.filter((o): o is Objective => !isBroken(o));
     const links = relations(all);
     const objectives = all
@@ -44,7 +44,7 @@ export function ProjectWork({
           blockedBy: links.get(objective.id)!.blockedBy,
         })),
     );
-    return { objectives, items };
+    return { objectives, items, all };
   }, [props.project.objectives]);
   return (
     <>
@@ -71,6 +71,7 @@ export function ProjectWork({
         <TaskBoard
           {...props}
           filter={filter}
+          dependencies={all}
           clearFilter={() => setTab({ view: "tasks" })}
           team={[...props.team, ...archived]}
           objectives={objectives}
