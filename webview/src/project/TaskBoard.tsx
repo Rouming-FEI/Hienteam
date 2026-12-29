@@ -289,20 +289,18 @@ export function TaskBoard({
                             .map((id) => {
                               const parent = parents.get(id);
                               if (!parent) return id + "（不可用）";
+                              if (parent.status === "dropped") return parent.title + "（已放弃）";
                               const step = parent.tasks.find((t) => t.id === "t1");
                               if ((!scheduled && !planned) || !step) return parent.title;
-                              const reason =
-                                parent.status === "dropped"
-                                  ? "已放弃"
-                                  : settings?.runs[parent.area]?.held[id]
-                                    ? "异常"
-                                    : step.state === "review"
-                                      ? settings?.trees?.[id + "/t1"]?.phase === "pending"
-                                        ? "待合并"
-                                        : "待验收"
-                                      : step.state === "todo" && step.session
-                                        ? "已暂停"
-                                        : "未完成";
+                              const reason = settings?.runs[parent.area]?.held[id]
+                                ? "异常"
+                                : step.state === "review"
+                                  ? settings?.trees?.[id + "/t1"]?.phase === "pending"
+                                    ? "待合并"
+                                    : "待验收"
+                                  : step.state === "todo" && step.session
+                                    ? "已暂停"
+                                    : "未完成";
                               return step.text + "（" + reason + "）";
                             })
                             .join("、")}

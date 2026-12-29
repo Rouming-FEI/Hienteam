@@ -539,9 +539,10 @@ it("starts direct steps manually and shows missing prerequisites before dispatch
             id,
             area,
             status: "active",
-            dependsOn: blocked ? ["absent/t2"] : [],
+            dependsOn: blocked ? ["absent/t2", "old/t1"] : [],
             tasks: [task],
           },
+          { ...source, id: "old/t1", area: "old", title: "旧版设计", status: "dropped", tasks: [] },
         ],
         team: {
           config: builtInTeams[0],
@@ -562,7 +563,7 @@ it("starts direct steps manually and shows missing prerequisites before dispatch
   update(true);
   click("任务看板");
   expect(screen.queryByRole("button", { name: "启动独立工作树" })).toBeNull();
-  expect(screen.getByText(/absent\/t2（不可用）/)).toBeTruthy();
+  expect(screen.getByText(/absent\/t2（不可用）、旧版设计（已放弃）/)).toBeTruthy();
   update(false);
   click("启动直接交付");
   await waitFor(() => expect(requests[0]).toMatchObject({ action: "launchStep", objectiveId: id }));
