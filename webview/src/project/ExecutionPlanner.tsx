@@ -7,7 +7,7 @@ import {
 } from "../../../shared/execution-plan";
 import { Icon } from "../panels/Icon";
 import type { Objective } from "../state/useServer";
-import { usePlanDraft, type StartedPlan } from "./usePlanDraft";
+import type { usePlanDraft, StartedPlan } from "./usePlanDraft";
 import type { WorkProps } from "./work";
 
 function StepList({
@@ -216,12 +216,16 @@ export function ExecutionPlanner({
   ready,
   fixture,
   objectives,
+  draft,
   onStarted,
   onSession,
-}: WorkProps & { objectives: Objective[]; onStarted: (value: StartedPlan) => void }) {
+}: WorkProps & {
+  objectives: Objective[];
+  draft: ReturnType<typeof usePlanDraft>;
+  onStarted: (value: StartedPlan) => void;
+}) {
   const enabled = ready && !fixture;
-  const { requirement, plan, waiting, sending, error, update, manual, generate, start } =
-    usePlanDraft(project.id, enabled, onStarted);
+  const { requirement, plan, waiting, sending, error, update, manual, generate, start } = draft;
   const layers = plan && planLayers(plan.steps);
   const busy = !!waiting || sending;
   const valid = !!(

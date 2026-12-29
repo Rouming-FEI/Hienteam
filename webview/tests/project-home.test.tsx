@@ -77,6 +77,38 @@ function planApi() {
   return requests;
 }
 
+it("keeps pending generation and launch independent from the currently visible workbench tab", async () => {
+  let resolve!: (value: Response) => void;
+  const request = vi.fn(
+    () =>
+      new Promise<Response>((done) => {
+        resolve = done;
+      }),
+  );
+  vi.stubGlobal("fetch", request);
+  boot();
+  click("执行计划");
+  fireEvent.change(screen.getByLabelText("需求描述"), { target: { value: "账号登录" } });
+  click("生成计划");
+  click("Agent 状态");
+  const finish = async (action: string) =>
+    act(async () => {
+      resolve(new Response(JSON.stringify({ action, plan: planned })));
+      await Promise.resolve();
+    });
+  await finish("generatePlan");
+  expect(button("Agent 状态").getAttribute("aria-pressed")).toBe("true");
+  click("执行计划");
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  await finish("readPlan");
+  click("开始执行");
+  click("Agent 状态");
+  await finish("startPlan");
+  expect(button("Agent 状态").getAttribute("aria-pressed")).toBe("true");
+  click("执行计划");
+  expect(screen.getByLabelText<HTMLTextAreaElement>("需求描述").value).toBe("");
+});
+
 it("edits a Lead draft, shows parallel tasks and submits only after approval", async () => {
   const requests = planApi();
   boot();

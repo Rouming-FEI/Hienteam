@@ -126,11 +126,9 @@ export function usePlanDraft(
     setSending(true);
     try {
       const { warning } = await request("startPlan", { projectId, planId, requirement, plan });
-      try {
-        sessionStorage.removeItem(key);
-      } catch {
-        /* No persisted draft. */
-      }
+      setDraft((current) =>
+        current.planId === planId ? { requirement: "", planId: "" } : current,
+      );
       onStarted({ area: "plan-" + planId, title: plan.title, warning });
     } catch (err) {
       setError(err instanceof Error ? err.message : "启动失败，请核对看板后重试。");

@@ -4,7 +4,7 @@ import type { Objective, Workspace } from "../state/useServer";
 import { isBroken, relations, compareObjectives } from "./board";
 import { TaskBoard } from "./TaskBoard";
 import { ExecutionPlanner } from "./ExecutionPlanner";
-import type { StartedPlan } from "./usePlanDraft";
+import { usePlanDraft, type StartedPlan } from "./usePlanDraft";
 import { AgentStatus } from "./AgentStatus";
 import type { WorkProps } from "./work";
 
@@ -20,8 +20,13 @@ export function ProjectWork({
   archived,
   ...props
 }: WorkProps & { archived: Workspace[]; children: ReactNode }) {
-  const [view, setView] = useState<(typeof views)[number]["key"]>("overview");
-  const [filter, setFilter] = useState<StartedPlan>();
+  const [{ view, filter }, setTab] = useState<{
+    view: (typeof views)[number]["key"];
+    filter?: StartedPlan;
+  }>({ view: "overview" });
+  const openPlan = (plan: StartedPlan) =>
+    setTab((current) => (current.view === "plan" ? { view: "tasks", filter: plan } : current));
+  const draft = usePlanDraft(props.project.id, props.ready && !props.fixture, openPlan);
   const { objectives, items } = useMemo(() => {
     const all = props.project.objectives.filter((o): o is Objective => !isBroken(o));
     const links = relations(all);
@@ -47,10 +52,7 @@ export function ProjectWork({
             key={key}
             type="button"
             aria-pressed={view === key}
-            onClick={() => {
-              setView(key);
-              setFilter(undefined);
-            }}
+            onClick={() => setTab({ view: key })}
           >
             <Icon name={icon} />
             {label}
@@ -60,19 +62,12 @@ export function ProjectWork({
       {view === "overview" ? (
         children
       ) : view === "plan" ? (
-        <ExecutionPlanner
-          {...props}
-          objectives={objectives}
-          onStarted={(value) => {
-            setFilter(value);
-            setView("tasks");
-          }}
-        />
+        <ExecutionPlanner {...props} objectives={objectives} draft={draft} onStarted={openPlan} />
       ) : view === "tasks" ? (
         <TaskBoard
           {...props}
           filter={filter}
-          clearFilter={() => setFilter(undefined)}
+          clearFilter={() => setTab({ view: "tasks" })}
           team={[...props.team, ...archived]}
           objectives={objectives}
           items={items}
