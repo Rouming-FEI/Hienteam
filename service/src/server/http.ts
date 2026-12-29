@@ -1,6 +1,7 @@
 import type * as http from "http";
 import * as path from "path";
 import type { Auth } from "./auth";
+import { taskRequest, type TaskRequest } from "../project/task-board";
 import { requestSchema, type ReviewService } from "../project/review";
 import type { VoiceConfig } from "../config/config";
 import { MediaPreviewCache } from "./media";
@@ -63,6 +64,7 @@ export class HttpHandler {
     rootsOf?: (workspaceId: string) => WorkspaceRootSource[],
     private readonly demo = false,
     private readonly reviews?: ReviewService,
+    private readonly changeTask?: (request: TaskRequest) => { action: string },
   ) {
     this.mediaCache = mediaCache ?? new MediaPreviewCache();
     this.assets = new Assets(webDir);
@@ -136,7 +138,7 @@ export class HttpHandler {
       (id !== null ||
         !localRequest(req) ||
         (!["GET", "HEAD"].includes(req.method ?? "") &&
-          !(pathname === "/api/review" && req.method === "POST")))
+          !((pathname === "/api/review" || pathname === "/api/tasks") && req.method === "POST")))
     ) {
       return json(res, 403, { error: "本地演示仅支持浏览项目和文字会话。" });
     }
@@ -237,7 +239,7 @@ export class HttpHandler {
       return;
     }
 
-    if (req.method === "POST" && pathname === "/api/review" && this.reviews) {
+    if (req.method === "POST" && (pathname === "/api/review" || pathname === "/api/tasks")) {
       if (!hasUiRequestHeader(req)) return json(res, 403, { error: "Missing UI header" });
       const parts: Buffer[] = [];
       let bytes = 0;
@@ -245,7 +247,7 @@ export class HttpHandler {
         bytes += chunk.length;
         if (bytes > 16384) {
           req.resume();
-          return json(res, 413, { error: "验收请求过长" });
+          return json(res, 413, { error: "请求过长" });
         }
         parts.push(chunk);
       }
@@ -253,13 +255,21 @@ export class HttpHandler {
       try {
         body = JSON.parse(Buffer.concat(parts).toString());
       } catch {
-        return json(res, 400, { error: "无效的验收请求" });
+        return json(res, 400, { error: "无效的请求" });
       }
-      const parsed = requestSchema.safeParse(body);
-      if (!parsed.success) return json(res, 400, { error: "请检查任务、决策内容或修改意见。" });
+
       const authorized = () => !res.destroyed && this.auth.isAuthenticated(req);
       if (!authorized()) return json(res, 401, { error: "请重新登录" });
       try {
+        if (pathname === "/api/tasks") {
+          if (!this.changeTask) return json(res, 404, { error: "任务看板暂不可用。" });
+          const parsed = taskRequest.safeParse(body);
+          if (!parsed.success) return json(res, 400, { error: "请检查任务名称、目标或负责人。" });
+          return json(res, 200, this.changeTask(parsed.data));
+        }
+        if (!this.reviews) return json(res, 404, { error: "任务验收暂不可用。" });
+        const parsed = requestSchema.safeParse(body);
+        if (!parsed.success) return json(res, 400, { error: "请检查任务、决策内容或修改意见。" });
         const result = await this.reviews.handle(parsed.data, authorized);
         if (!authorized()) return json(res, 401, { error: "请重新登录" });
         return json(res, 200, result);

@@ -11,7 +11,8 @@ import { gitHead, repositoryRoot } from "../repo/git";
 import { checkWorkspaceMembership, onHistoryRecovery } from "../workspace/state";
 import type { Workspace } from "../workspace/workspace";
 import { ProjectStore, type Project } from "./store";
-import type { Stamp } from "./objectives";
+import { dependencies, type Stamp } from "./objectives";
+import type { TaskRequest } from "./task-board";
 import { locate, type IssueModule, type ModuleEntry } from "./issues";
 import {
   leadToolset,
@@ -125,6 +126,88 @@ export class ProjectManager {
       this.objectives,
       (location, text) => this.reviews.report(this.reviewTarget(location, true), text),
     );
+  }
+
+  changeTask(request: TaskRequest) {
+    const { projectId, objectiveId, updatedAt } = request;
+    const project = this.require(projectId);
+    const o = this.registry.objective(projectId, objectiveId);
+    if (
+      project.archivedAt != null ||
+      o.archived ||
+      o.updatedAt !== updatedAt ||
+      (o.status !== "active" && !(request.action === "create" && o.status === "done"))
+    )
+      throw new Error("目标已更新，请核对最新状态后重试。");
+    if (request.action === "create") {
+      this.objectives.addItems(projectId, objectiveId, [request.text], []);
+      return { action: request.action };
+    }
+    const task = o.tasks.find((t) => t.id === request.taskId);
+    if (!task || !(task.state === "todo" || task.state === "doing"))
+      throw new Error("任务已更新，无法执行此操作。");
+    const update = (state: "todo" | "doing", session?: string) => {
+      this.objectives.saveObjective(projectId, {
+        ...o,
+        sessions: session ? [...new Set([...o.sessions, session])] : o.sessions,
+        tasks: o.tasks.map((t) => (t === task ? { ...t, state, session } : t)),
+      });
+    };
+    if (request.action === "pause") {
+      if (task.state !== "doing" || !task.session) throw new Error("该任务没有正在执行的 Worker。");
+      const w = this.sessions.managed(projectId, task.session);
+      const busy = this.registry
+        .objectivesOf(projectId, w.id)
+        .some(
+          (other) =>
+            !other.archived &&
+            other.tasks.some(
+              (t) =>
+                t.session === w.id &&
+                t.state === "doing" &&
+                (other.id !== o.id || t.id !== task.id),
+            ),
+        );
+      if (busy) throw new Error("此会话正在处理多项任务，请进入会话协调暂停。");
+      if (!w.isArchived && !w.isQuiet) {
+        if (
+          w.agents.size !== 1 ||
+          w.messages.some((m) => m.status === "queued" && !m.from) ||
+          (!w.isIdle &&
+            !w.messages.some((m) => m.status === "queued" && m.from) &&
+            !w.lastTurns().some((t) => t.input.from))
+        )
+          throw new Error("会话中还有其他操作，请先在会话中停止。");
+        this.api.stopSession(projectId, w.id);
+      }
+      update("todo", task.session);
+      return { action: request.action };
+    }
+    const blockers = dependencies(this.registry.objectives(projectId)).get(o.id);
+    if (blockers?.blockedBy.length) throw new Error("请先完成依赖目标再派发任务。");
+    if (task.state === "doing" && task.session) throw new Error("请先暂停原任务，再重新分配。");
+    const w = this.sessions.managed(projectId, request.sessionId);
+    if (w.isArchived || !w.agents.size || !this.host.restoreWorkspace(w))
+      throw new Error("Worker 会话不可用。");
+    if (
+      !w.isIdle ||
+      [...w.agents.values()].some((a) => a.retryPending || w.agentInfo(a).state !== "idle")
+    )
+      throw new Error("Worker 正忙，请选择空闲的会话。");
+    const verb = task.session === w.id ? "继续任务" : "分配任务";
+    const message = `${verb} · ${o.id} / ${task.id}\n${o.title} · ${o.goal}\n\n${task.text}\n\n完成后请调用 finish_task 提交审查。`;
+    const instructions = w.projectLink?.isolated
+      ? message
+      : message + `\nobjective_id=${o.id}, task_id=${task.id}`;
+    update("doing", w.id);
+    try {
+      this.scheduler.spaceStart(w);
+      this.sessions.deliver(w, message, ...this.sessions.fromLead(projectId, instructions));
+    } catch (error) {
+      this.objectives.saveObjective(projectId, o);
+      throw error;
+    }
+    return { action: request.action };
   }
 
   private settleDecision({
