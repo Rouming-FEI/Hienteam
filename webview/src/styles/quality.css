@@ -150,6 +150,26 @@
 .delivery-accepted {
   margin-top: 8px;
 }
+.task-review-panel .delivery-accepted .work-link,
+.task-review-panel .delivery-images button {
+  background: transparent;
+  padding: 0;
+  border: 0;
+}
+.delivery-accepted .work-link {
+  cursor: pointer;
+}
+.delivery-gate ol > li > p {
+  max-height: 6.4em;
+  overflow: auto;
+}
+.delivery-gate ol > li + li {
+  border-top: 1px solid var(--divider);
+  padding-top: 10px;
+}
+.delivery-gate li > .delivery-accepted {
+  margin-top: 0;
+}
 .delivery-accepted p,
 .delivery-gate p {
   white-space: pre-wrap;
