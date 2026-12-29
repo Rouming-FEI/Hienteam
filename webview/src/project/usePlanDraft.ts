@@ -1,7 +1,13 @@
 import { useEffect, useState } from "react";
 import { planLimits, type ExecutionPlan } from "../../../shared/execution-plan";
 
-type Draft = { requirement: string; planId: string; waiting?: boolean; plan?: ExecutionPlan };
+type Draft = {
+  automatic?: boolean;
+  requirement: string;
+  planId: string;
+  waiting?: boolean;
+  plan?: ExecutionPlan;
+};
 export type StartedPlan = { area: string; title: string; warning?: string };
 type PlanReply = {
   action: string;
@@ -11,14 +17,18 @@ type PlanReply = {
   warning?: string;
 };
 
-async function request(action: string, data: Record<string, unknown>, signal?: AbortSignal) {
+export async function request<T = PlanReply>(
+  action: string,
+  data: Record<string, unknown>,
+  signal?: AbortSignal,
+) {
   const result = await fetch("./api/tasks", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Agent-Team-UI": "1" },
     body: JSON.stringify({ action, ...data }),
     signal,
   });
-  const reply = (await result.json()) as PlanReply;
+  const reply = (await result.json()) as PlanReply & T;
   if (!result.ok || reply.action !== action)
     throw new Error(reply.error || "操作未完成，请稍后重试。");
   return reply;
@@ -125,7 +135,13 @@ export function usePlanDraft(
     setError("");
     setSending(true);
     try {
-      const { warning } = await request("startPlan", { projectId, planId, requirement, plan });
+      const { warning } = await request("startPlan", {
+        projectId,
+        planId,
+        requirement,
+        plan,
+        automatic: !!draft.automatic,
+      });
       setDraft((current) =>
         current.planId === planId ? { requirement: "", planId: "" } : current,
       );
@@ -136,5 +152,16 @@ export function usePlanDraft(
       setSending(false);
     }
   }
-  return { requirement, plan, waiting, sending, error, update, manual, generate, start };
+  return {
+    requirement,
+    plan,
+    waiting,
+    sending,
+    error,
+    update,
+    manual,
+    generate,
+    start,
+    automatic: !!draft.automatic,
+  };
 }

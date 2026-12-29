@@ -5,6 +5,7 @@ import {
   type ExecutionPlan,
   type PlanStep,
 } from "../../../shared/execution-plan";
+import { builtInTeams } from "../../../shared/teams";
 import { Icon } from "../panels/Icon";
 import type { Objective } from "../state/useServer";
 import type { usePlanDraft, StartedPlan } from "./usePlanDraft";
@@ -79,6 +80,7 @@ function StepList({
                 onChange={(e) => patch(t.id, { text: e.target.value })}
               />
               <input
+                list="plan-roles"
                 aria-label={"角色 " + number}
                 value={t.role}
                 placeholder="建议角色"
@@ -225,6 +227,10 @@ export function ExecutionPlanner({
   onStarted: (value: StartedPlan) => void;
 }) {
   const enabled = ready && !fixture;
+  const config = project.team?.config ?? builtInTeams[0];
+  const unconfigured = !!draft.plan?.steps.some(
+    (t) => !config.roles.some((r) => r.name === t.role.trim()),
+  );
   const { requirement, plan, waiting, sending, error, update, manual, generate, start } = draft;
   const layers = plan && planLayers(plan.steps);
   const busy = !!waiting || sending;
@@ -344,14 +350,38 @@ export function ExecutionPlanner({
           )}
           {plan ? (
             <fieldset disabled={busy}>
+              <datalist id="plan-roles">
+                {config.roles.map((r) => (
+                  <option key={r.name} value={r.name} />
+                ))}
+              </datalist>
               <StepList plan={plan} onChange={(next) => update({ plan: next })} />
+              <div className="plan-mode">
+                <label>
+                  <input
+                    type="checkbox"
+                    aria-label="自动调度"
+                    checked={draft.automatic}
+                    onChange={(e) => update({ automatic: e.target.checked })}
+                  />
+                  自动调度
+                </label>
+                <span>
+                  {config.name} · 最多并行 {config.concurrency} 项
+                </span>
+                {unconfigured && <small>未匹配团队的角色使用项目默认模型和协作工具。</small>}
+              </div>
               <div className="plan-launch">
                 <span>
-                  {layers
-                    ? "将在项目目录新建 Worker，启动任务 " +
-                      (plan.steps.indexOf(layers[0][0]) + 1) +
-                      "。其余任务在看板手动派发。"
-                    : "请先解决依赖冲突。"}
+                  {draft.automatic
+                    ? project.team?.paused
+                      ? "项目调度已暂停，计划将等待恢复。"
+                      : "优先复用空闲的同角色 Worker，新 Worker 共用项目目录。前置任务验收后自动派发。"
+                    : layers
+                      ? "将在项目目录新建 Worker，启动任务 " +
+                        (plan.steps.indexOf(layers[0][0]) + 1) +
+                        "。其余任务在看板手动派发。"
+                      : "请先解决依赖冲突。"}
                 </span>
                 <button
                   type="button"

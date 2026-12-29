@@ -96,6 +96,7 @@ export function AgentStatus({
                     : w.projectLink?.unreported
                       ? "独立会话"
                       : "Worker"}
+                  {project.team?.workers[w.id] && " · " + project.team.workers[w.id].name}
                   {w.git?.branch ? " · " + w.git.branch : ""}
                 </small>
               </div>

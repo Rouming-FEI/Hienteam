@@ -77,6 +77,92 @@ function planApi() {
   return requests;
 }
 
+it("configures a team, saves a reusable template and applies a role profile with model-specific effort", async () => {
+  const requests: Record<string, unknown>[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((_url: string, options: RequestInit) => {
+      if (typeof options.body !== "string") throw Error();
+      const body = JSON.parse(options.body) as Record<string, unknown>;
+      requests.push(body);
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            action: body.action,
+            models: [{ id: "test-model", label: "Test", effortLevels: ["high"] }],
+            templates: body.config ? [body.config] : [],
+          }),
+        ),
+      );
+    }),
+  );
+  boot();
+  click("团队配置");
+  await screen.findByRole("option", { name: "Test" });
+  fireEvent.change(screen.getByLabelText("团队名称"), { target: { value: "验收团队" } });
+  fireEvent.change(screen.getByLabelText("角色模型"), { target: { value: "test-model" } });
+  fireEvent.change(screen.getByLabelText("思考强度"), { target: { value: "high" } });
+  fireEvent.change(screen.getByLabelText("角色提示词"), { target: { value: "给出复现步骤" } });
+  fireEvent.change(screen.getByLabelText("项目工具"), { target: { value: "read" } });
+  click("保存为模板");
+  await waitFor(() =>
+    expect(requests[1]).toMatchObject({ action: "saveTemplate", config: { name: "验收团队" } }),
+  );
+  await waitFor(() => expect(button("应用到项目").hasAttribute("disabled")).toBe(false));
+  click("应用到项目");
+  await waitFor(() =>
+    expect(requests[2]).toMatchObject({ action: "configureTeam", projectId: project.id }),
+  );
+  const data = requests[2].config as { roles: unknown[] };
+  expect(data.roles[0]).toMatchObject({
+    model: "test-model",
+    effort: "high",
+    tools: "read",
+    prompt: "给出复现步骤",
+  });
+});
+
+it("opts into automatic dispatch and pauses only the selected project from the board", async () => {
+  const requests = planApi();
+  const socket = boot();
+  click("执行计划");
+  fireEvent.change(screen.getByLabelText("需求描述"), { target: { value: "实现消息通知" } });
+  click("手动拆解");
+  const auto = screen.getByLabelText<HTMLInputElement>("自动调度");
+  expect(auto.checked).toBe(false);
+  fireEvent.click(auto);
+  click("开始执行");
+  await waitFor(() => expect(requests[0]).toMatchObject({ action: "startPlan", automatic: true }));
+  await screen.findByRole("region", { name: "项目任务" });
+  socket.receive({
+    type: "project_updated",
+    project: {
+      ...project,
+      team: {
+        config: { name: "示例团队", concurrency: 2, roles: [] },
+        paused: false,
+        workers: {},
+        runs: {
+          ["plan-" + String(requests[0].planId)]: {
+            automatic: true,
+            roles: {},
+            profiles: [],
+            held: {},
+          },
+        },
+      },
+    },
+  });
+  click("暂停调度");
+  await waitFor(() =>
+    expect(requests[1]).toMatchObject({
+      action: "pauseDispatch",
+      projectId: project.id,
+      paused: true,
+    }),
+  );
+});
+
 it("keeps pending generation and launch independent from the currently visible workbench tab", async () => {
   let resolve!: (value: Response) => void;
   const request = vi.fn(

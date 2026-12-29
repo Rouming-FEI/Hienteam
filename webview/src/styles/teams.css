@@ -1,0 +1,241 @@
+.team-settings {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--section) var(--inset) calc(28px + env(safe-area-inset-bottom, 0px));
+  font-size: var(--fs-text);
+  color: var(--text-primary);
+}
+.team-settings > header,
+.team-tools,
+.team-list > div,
+.team-profile-head,
+.team-confirm,
+.plan-mode,
+.plan-mode label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.team-settings > header,
+.team-confirm,
+.team-tools,
+.plan-mode {
+  flex-wrap: wrap;
+}
+.team-settings > header,
+.team-list > div,
+.team-profile-head {
+  justify-content: space-between;
+}
+.team-settings h2 {
+  font-size: var(--fs-name);
+  color: var(--text-strong);
+  margin: 0;
+}
+.team-settings p,
+.plan-mode {
+  margin: 6px 0 0;
+  font-size: var(--fs-meta);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.team-settings input,
+.team-settings textarea,
+.team-settings select {
+  position: static;
+  opacity: 1;
+  min-width: 0;
+  width: 100%;
+  height: auto;
+  min-height: 38px;
+  padding: 8px 10px;
+  font: inherit;
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--bg-secondary);
+  color-scheme: dark;
+}
+.team-settings textarea {
+  resize: vertical;
+  line-height: 1.65;
+}
+.team-settings select:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.team-settings :is(input, textarea, select):focus {
+  border-color: var(--accent);
+}
+.team-tools select {
+  width: auto;
+  max-width: 210px;
+}
+.team-fields {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  border: none;
+}
+.team-general,
+.team-pair,
+.team-columns {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.team-general {
+  grid-template-columns: minmax(0, 1fr) minmax(120px, 24%);
+  margin: 22px 0;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--divider);
+}
+.team-settings label {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--text-secondary);
+}
+.team-columns {
+  grid-template-columns: minmax(208px, 28%) minmax(0, 1fr);
+  gap: 24px;
+}
+.team-list nav,
+.team-profile {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.team-list nav {
+  margin-top: 14px;
+  gap: 6px;
+}
+.team-list nav button {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 5px;
+  padding: 12px 14px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+}
+.team-list nav button:hover {
+  background: var(--bg-hover);
+}
+.team-list nav button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent-edge);
+}
+.team-list nav :is(strong, small) {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.team-list small {
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+}
+.team-profile {
+  gap: 18px;
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--border);
+  padding: 20px;
+  background: var(--bg-secondary);
+}
+.team-profile :is(input, select, textarea) {
+  background: var(--bg-primary);
+}
+.team-profile p {
+  margin: 0;
+}
+.team-confirm,
+.team-settings p[role],
+.dispatch-error {
+  margin-top: 12px;
+  color: var(--warning);
+  overflow-wrap: anywhere;
+}
+.team-settings p[role="status"] {
+  color: var(--accent);
+}
+.plan-mode {
+  margin-top: 18px;
+  gap: 10px 16px;
+}
+.plan-mode label {
+  font-size: var(--fs-text);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.plan-mode input {
+  accent-color: var(--accent);
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+.plan-mode small {
+  color: var(--warning);
+  font-size: inherit;
+}
+@media (max-width: 970px) {
+  .work-views {
+    gap: 16px;
+    overflow-x: auto;
+  }
+  .work-views button {
+    flex: none;
+  }
+  .team-columns {
+    gap: 14px;
+  }
+}
+@media (max-width: 814px) {
+  .team-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .team-list nav {
+    flex-direction: row;
+    overflow: auto;
+  }
+  .team-list nav button {
+    flex: none;
+    max-width: 210px;
+  }
+  .team-profile {
+    padding: 14px;
+  }
+  .team-tools {
+    gap: 8px;
+  }
+  .team-tools select {
+    max-width: 100%;
+  }
+}
+@media (max-width: 560px) {
+  .team-general,
+  .team-pair {
+    gap: 12px;
+  }
+  .team-tools select {
+    flex: 1 1 75%;
+  }
+  .team-general {
+    margin: 16px 0;
+    padding-bottom: 16px;
+  }
+  .work-views {
+    justify-content: space-between;
+    gap: 10px;
+    font-size: var(--fs-meta);
+  }
+}
+@media (max-width: 360px) {
+  .work-views {
+    gap: 6px;
+    font-size: var(--fs-tag);
+  }
+}

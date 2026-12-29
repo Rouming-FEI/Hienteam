@@ -6,7 +6,7 @@ import { SessionAvatar } from "../shell/Identity";
 import type { Objective } from "../state/useServer";
 import { priorityLabel } from "./boardShared";
 import { lanes, useWorkTime, type WorkItem, type WorkProps } from "./work";
-import type { StartedPlan } from "./usePlanDraft";
+import { request, type StartedPlan } from "./usePlanDraft";
 import { TaskEditor, type EditTask } from "./TaskEditor";
 
 export function TaskBoard({
@@ -62,26 +62,83 @@ export function TaskBoard({
   }));
   const active = mobileLane || columns.find((c) => c.cards.length)?.state || "todo";
   const disabled = !ready || fixture;
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const settings = project.team;
+  const current = filter && settings?.runs[filter.area];
+  const automatic = !!settings && Object.values(settings.runs).some((run) => run.automatic);
+  const count = items.filter(
+    ({ objective: o, task: t }) =>
+      settings?.runs[o.area]?.automatic && t.id === "t1" && t.state === "doing",
+  ).length;
+  async function control(action: string, values: Record<string, unknown>) {
+    if (disabled || pending) return;
+    setPending(true);
+    setError("");
+    try {
+      await request(action, { projectId: project.id, ...values });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "操作失败，请稍后重试。");
+    } finally {
+      setPending(false);
+    }
+  }
   return (
     <section className="task-board" aria-label="项目任务">
-      {filter && (
+      {error && (
+        <span className="dispatch-error" role="alert">
+          {error}
+        </span>
+      )}
+      {(filter || automatic) && (
         <div className="plan-current" role="status">
           <Icon name="network" />
-          <strong>{filter.title}</strong>
-          {filter.warning && <span>{filter.warning}</span>}
-          <button
-            type="button"
-            className="work-link"
-            onClick={() => {
-              clearFilter();
-              setGoal("");
-              setQuery("");
-              setOwner("");
-              setMobileLane("");
-            }}
-          >
-            查看全部任务
-          </button>
+          <strong>{filter?.title ?? "项目调度"}</strong>
+          {filter?.warning && <span>{filter.warning}</span>}
+          {filter && (
+            <button
+              type="button"
+              className="work-link"
+              disabled={disabled || pending}
+              onClick={() =>
+                void control("planDispatch", { area: filter.area, automatic: !current?.automatic })
+              }
+            >
+              {current?.automatic ? "转为手动派发" : "开启自动调度"}
+            </button>
+          )}
+          {automatic && settings && (
+            <>
+              <span>
+                {settings.paused ? "项目调度已暂停" : "自动调度中"} · {count} /{" "}
+                {settings.config.concurrency} 执行中
+              </span>
+              <button
+                type="button"
+                className="home-button"
+                disabled={disabled || pending}
+                title="暂停新任务派发，已派发的任务继续执行"
+                onClick={() => void control("pauseDispatch", { paused: !settings.paused })}
+              >
+                {settings.paused ? "继续调度" : "暂停调度"}
+              </button>
+            </>
+          )}
+          {filter && (
+            <button
+              type="button"
+              className="work-link"
+              onClick={() => {
+                clearFilter();
+                setGoal("");
+                setQuery("");
+                setOwner("");
+                setMobileLane("");
+              }}
+            >
+              查看全部任务
+            </button>
+          )}
         </div>
       )}
       <div className="task-tools">
@@ -198,7 +255,15 @@ export function TaskBoard({
                   const w = t.session ? sessions.get(t.session) : undefined;
                   const paused = t.state === "todo" && !!t.session;
                   const dispatch = t.state === "todo" || (t.state === "doing" && !t.session);
-                  const blocked = dispatch && blockedBy.length > 0;
+                  const run = t.id === "t1" ? settings?.runs[o.area] : undefined;
+                  const scheduled = !!run?.automatic && !!run.roles[o.id];
+                  const held = run?.held[o.id];
+                  const blockedIds = scheduled
+                    ? o.dependsOn.filter(
+                        (dep) => allObjectives.find((item) => item.id === dep)?.status !== "done",
+                      )
+                    : blockedBy;
+                  const blocked = dispatch && blockedIds.length > 0;
                   const open = () => onBoard(project.id, o.id, t.id);
                   return (
                     <article key={o.id + "/" + t.id} className="task-card">
@@ -214,12 +279,49 @@ export function TaskBoard({
                       {blocked && (
                         <span className="task-blocked">
                           等待{" "}
-                          {blockedBy
-                            .map((id) => objectives.find((x) => x.id === id)?.title ?? id)
+                          {blockedIds
+                            .map((id) => {
+                              const parent = allObjectives.find((x) => x.id === id);
+                              if (!parent) return id + "（不可用）";
+                              const step = parent.tasks.find((t) => t.id === "t1");
+                              if (!scheduled || !step) return parent.title;
+                              const reason = settings?.runs[parent.area]?.held[id]
+                                ? "异常"
+                                : step.state === "review"
+                                  ? "待验收"
+                                  : step.state === "todo" && step.session
+                                    ? "已暂停"
+                                    : "未完成";
+                              return step.text + "（" + reason + "）";
+                            })
                             .join("、")}
                         </span>
                       )}
                       {paused && <span className="task-paused">已暂停</span>}
+                      {t.state === "todo" && held ? (
+                        <div className="task-blocked">
+                          {held}
+                          {scheduled && !paused && (
+                            <button
+                              type="button"
+                              className="work-link"
+                              disabled={disabled || pending || settings?.paused}
+                              onClick={() => void control("retryDispatch", { objectiveId: o.id })}
+                            >
+                              重试派发
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        scheduled &&
+                        t.state === "todo" &&
+                        !blocked &&
+                        !paused && (
+                          <span className="task-paused">
+                            {settings?.paused ? "项目调度已暂停" : "等待自动派发"}
+                          </span>
+                        )
+                      )}
                       {w ? (
                         <button
                           type="button"
