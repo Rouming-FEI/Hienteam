@@ -504,7 +504,7 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
               if (wb.layout.sidebarOverlay) setSidebarOpen(false);
             }}
             onOpenQuickOpen={wb.openQuickOpen}
-            refreshTick={wb.diffRefreshSeq}
+            refreshTick={wb.explorerRefreshSeq}
             onRefreshChanges={() => {
               wb.bumpDiffRefresh();
               viewWorkspace(explorerWs.id, true);

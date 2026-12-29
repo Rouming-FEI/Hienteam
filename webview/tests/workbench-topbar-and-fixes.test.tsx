@@ -371,6 +371,28 @@ describe("desktop TitleBar, Command Center, AnchoredMenu, and workbench P1 fixes
     expect(document.querySelector(".ws-info-path")?.textContent).toBe(
       active === "lead" ? lead.cwd : worker.cwd,
     );
+
+    if (active === "lead") {
+      const folder = view.getByLabelText("Explorer folder");
+      fireEvent.change(folder, { target: { value: lead.cwd } });
+      await waitFor(() =>
+        expect(view.getByTitle("Change comparison scope").textContent).toBe("vs main"),
+      );
+      base = "next";
+      against = "f".repeat(40);
+      view.sock.receive({
+        type: "workspace_git_update",
+        workspaceId: "w1",
+        git: worker.git,
+        pr: { ...pr, base },
+      });
+      await waitFor(() => expect(diff()).toContain("change since next f"));
+      expect(document.querySelector(".wb-pill-diff")?.textContent).toBe("vs next");
+      fireEvent.change(folder, { target: { value: worker.cwd } });
+      await waitFor(() =>
+        expect(view.getByTitle("Change comparison scope").textContent).toBe("vs next"),
+      );
+    }
   });
 
   it("tracks sibling dirty updates without switching Chat", async () => {

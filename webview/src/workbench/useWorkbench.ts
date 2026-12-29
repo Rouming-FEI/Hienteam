@@ -143,6 +143,7 @@ export interface WorkbenchController {
   resetSidebarWidth: () => void;
   resetChatWidth: () => void;
   revealComposer: () => void;
+  explorerRefreshSeq: number;
   diffRefreshSeq: number;
   bumpDiffRefresh: () => void;
   knownFilesByRoot: React.RefObject<Map<string, Set<string>>>;
@@ -202,6 +203,7 @@ export function useWorkbench(params: {
     () => initialLayout.layoutMode !== "chat" || initialLayout.filesExpanded,
   );
   const [revealRequest, setRevealRequest] = useState<RevealRequest | null>(null);
+  const [explorerRefreshSeq, setExplorerRefreshSeq] = useState(0);
   const [diffRefreshSeq, setDiffRefreshSeq] = useState(0);
   const revealSeqRef = useRef(0);
 
@@ -407,22 +409,17 @@ export function useWorkbench(params: {
   );
 
   const explorerWs = checkoutWorkspace(explorerRoot);
-  const explorerKey =
-    explorerWs && explorerRoot
-      ? checkoutIdentityKey(explorerWs.id, explorerRoot.id, explorerRoot.path)
-      : null;
-  const bumpDiffRefresh = useCallback(() => {
-    if (explorerKey) invalidateBranchDiffMeta(explorerKey);
-    setDiffRefreshSeq((n) => n + 1);
-  }, [explorerKey]);
-
-  const prBase = explorerWs?.pr?.base ?? null;
-  const previousBase = useRef<{ key: string; base: string | null } | null>(null);
-  useEffect(() => {
-    const previous = previousBase.current;
-    previousBase.current = explorerKey ? { key: explorerKey, base: prBase } : null;
-    if (previous && previous.key === explorerKey && previous.base !== prBase) bumpDiffRefresh();
-  }, [explorerKey, prBase, bumpDiffRefresh]);
+  const checkoutKeys = useMemo(() => {
+    if (!workbenchEngaged) return null;
+    const keys = new Map<string, string>();
+    for (const root of roots) {
+      for (const id of root.workspaceIds) {
+        keys.set(id, checkoutIdentityKey(id, root.id, root.path));
+      }
+    }
+    return keys;
+  }, [roots, workbenchEngaged]);
+  const explorerKey = explorerWs && checkoutKeys?.get(explorerWs.id);
 
   const activeProjectId = activeProject?.id;
   const activeWsHostId = activeWs?.hostId || "local";
@@ -577,10 +574,37 @@ export function useWorkbench(params: {
     () => (group.activeTabId ? (group.tabs.find((t) => t.id === group.activeTabId) ?? null) : null),
     [group.tabs, group.activeTabId],
   );
-  const diffWsId =
+  const diffRoot =
     activeTab?.kind === "diff"
-      ? checkoutWorkspace(roots.find((root) => root.id === activeTab.document.rootId))?.id
+      ? roots.find((root) => root.id === activeTab.document.rootId)
       : undefined;
+  const diffWsId = diffRoot && checkoutWorkspace(diffRoot)?.id;
+  const diffKey = diffWsId && checkoutKeys?.get(diffWsId);
+  const bumpDiffRefresh = useCallback(() => {
+    if (!explorerKey) return;
+    invalidateBranchDiffMeta(explorerKey);
+    setExplorerRefreshSeq((n) => n + 1);
+    if (diffKey === explorerKey) setDiffRefreshSeq((n) => n + 1);
+  }, [explorerKey, diffKey]);
+
+  const previousBases = useRef(new Map<string, string | null>());
+  const explorerBranch = changesScope === "branch" || !rootsApiSupported;
+  const editorBranch = (activeTab?.comparison ?? "branch") === "branch";
+  useEffect(() => {
+    if (!checkoutKeys) return;
+    for (const ws of workspaces) {
+      const key = checkoutKeys.get(ws.id);
+      if (!key) continue;
+      const base = ws.pr?.base ?? null;
+      const previous = previousBases.current.get(key);
+      if (previous === base) continue;
+      previousBases.current.set(key, base);
+      if (previous === undefined) continue;
+      invalidateBranchDiffMeta(key);
+      if (key === explorerKey && explorerBranch) setExplorerRefreshSeq((n) => n + 1);
+      if (key === diffKey && editorBranch) setDiffRefreshSeq((n) => n + 1);
+    }
+  }, [workspaces, checkoutKeys, explorerKey, explorerBranch, diffKey, editorBranch]);
 
   const layout = useMemo(
     () =>
@@ -1130,6 +1154,7 @@ export function useWorkbench(params: {
     resetSidebarWidth,
     resetChatWidth,
     revealComposer,
+    explorerRefreshSeq,
     diffRefreshSeq,
     bumpDiffRefresh,
     knownFilesByRoot,
