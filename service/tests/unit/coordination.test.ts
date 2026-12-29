@@ -132,6 +132,35 @@ it("uses a free role for a consultation and returns its answer without transferr
   expect(h.session(h.workers().at(-1)!).sent[0]).toContain("模拟两次点击");
 });
 
+it("cancels a queued consultation on restart before its reserved start slot fires", async () => {
+  const h = await scenario();
+  vi.spyOn(WorkerScheduler.prototype, "spaceStart").mockImplementationOnce((w) => {
+    w.pauseAgent(w.resolveAgent()!.info.id, Date.now() + 60000);
+    return 60000;
+  });
+  const response = h.call(h.worker, "request_role_help", {
+    role: "测试工程师",
+    question: "验证建议",
+  });
+  await tick();
+  const helper = h.workers()[1];
+  expect(helper.messages.some((m) => m.status === "queued")).toBe(true);
+  const restored = h.restart(helper);
+  h.manager.close();
+  await expect(response).rejects.toThrow(/中断/);
+  const back = new ProjectManager(h.base, h.host);
+  try {
+    back.recheckWorkers();
+    expect(back.list()[0].team?.assistance?.[h.oid]?.state).toBe("failed");
+    expect(restored.messages.some((m) => m.status === "queued")).toBe(false);
+    expect(restored.isArchived).toBe(true);
+    restored.endPause(restored.resolveAgent()!.info.id);
+    expect(h.session(restored).sent).toHaveLength(0);
+  } finally {
+    back.close();
+  }
+});
+
 it("keeps the concurrency limit and skips automatic handoff during pause or user input", async () => {
   const h = await scenario({}, true);
   await expect(

@@ -21,6 +21,7 @@ import type { WorkerScheduler } from "./worker-scheduler";
 type Hooks = {
   replace: (pid: string, o: Objective, profile: WorkerRole, handoff: string) => void;
   hold: (pid: string, o: Objective, reason: string) => void;
+  stopConsultant: (w: Workspace) => void;
   consult: (
     pid: string,
     o: Objective,
@@ -437,18 +438,32 @@ export class Coordination {
       try {
         const team = this.teams.get(pid);
         if (!team || project.archivedAt != null) continue;
-        if (
-          restart &&
-          Object.values(team.assistance ?? {}).some(
-            (a) => a.state === "working" && !this.helping.has(a.helper),
-          )
-        ) {
+        const interrupted = restart
+          ? Object.entries(team.assistance ?? {}).filter(
+              ([, a]) => a.state === "working" && !this.helping.has(a.helper),
+            )
+          : [];
+        if (interrupted.length) {
+          // Startup has already scheduled queued messages. Remove the orphaned prompt
+          // before returning its slot, even if coordination was disabled in the meantime.
+          for (const [, a] of interrupted) {
+            const w = this.host.workspace(a.helper);
+            const link = w?.projectLink;
+            if (
+              !w ||
+              w.isArchived ||
+              link?.projectId !== pid ||
+              link.role !== "worker" ||
+              !link.isolated ||
+              !link.unreported
+            )
+              continue;
+            this.hooks.stopConsultant(w);
+            if (w.isIdle) this.host.archiveWorkspace(w);
+          }
           this.teams.update(pid, (t) => {
-            for (const a of Object.values(t.assistance ?? {}))
-              if (a.state === "working" && !this.helping.has(a.helper)) {
-                a.state = "failed";
-                a.answer = "重启中断协助，请重新申请。";
-              }
+            for (const [id, a] of interrupted)
+              t.assistance![id] = { ...a, state: "failed", answer: "重启中断协助，请重新申请。" };
           });
           this.registry.changed(pid);
         }

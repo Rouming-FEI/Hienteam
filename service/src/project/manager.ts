@@ -192,6 +192,7 @@ export class ProjectManager {
             tasks: o.tasks.map((t) => (t.id === "t1" ? { ...t, state: "todo" as const } : t)),
           });
         },
+        stopConsultant: (helper) => this.stopConsultant(helper),
         consult: (pid, o, w, r, prompt) =>
           this.startConsultant(pid, w.cwd, "角色协助", o.title, r, prompt),
       },
@@ -1076,6 +1077,11 @@ export class ProjectManager {
   private startReviewer(t: ReviewTarget, r: WorkerRole, prompt: string) {
     return this.startConsultant(t.projectId, t.cwd!, REVIEW_PROMPT, t.text, r, prompt);
   }
+  private stopConsultant(w: Workspace) {
+    this.reports.dropQueuedFromLead(w);
+    w.abortAll();
+    this.host.persistWorkspace(w);
+  }
   private startConsultant(
     projectId: string,
     cwd: string,
@@ -1110,11 +1116,7 @@ export class ProjectManager {
       );
       return {
         reviewer: w,
-        abort: () => {
-          this.reports.dropQueuedFromLead(w);
-          w.abortAll();
-          this.host.persistWorkspace(w);
-        },
+        abort: () => this.stopConsultant(w),
       };
     } catch (err) {
       this.host.removeWorkspace(w.id);
