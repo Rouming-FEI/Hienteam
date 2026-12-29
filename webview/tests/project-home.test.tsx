@@ -48,6 +48,166 @@ const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const home = () => screen.getByRole("main", { name: "项目工作台" });
 const click = (name: string | RegExp) => fireEvent.click(button(name));
 
+function collaborationApi() {
+  const calls: Record<string, unknown>[] = [];
+  const tree = {
+    branch: "main",
+    key: "tree:a",
+    cwd: "/app",
+    files: ["common.ts"],
+    sessions: ["API"],
+    tasks: ["接口"],
+    dirty: 1,
+    head: "aa112233",
+    ahead: 0,
+    behind: 0,
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string, opts: RequestInit) => {
+      if (url !== "./api/tasks" || typeof opts.body !== "string")
+        return Promise.resolve(new Response("{}"));
+      const req = (JSON.parse(opts.body) as { request: Record<string, unknown> }).request;
+      calls.push(req);
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            action: "collaboration",
+            items:
+              req.op === "saveMemory"
+                ? [{ ...req, id: "m", version: "v1", source: "手动", updatedAt: 1 }]
+                : [],
+            trees: [tree, { ...tree, key: "tree:b", branch: "feature" }],
+            overlaps: ["common.ts"],
+            accepted: [
+              {
+                key: "a/t1",
+                title: "实现登录",
+                branch: "feature",
+                head: "bb112233",
+                at: 1000,
+                dirty: 0,
+              },
+            ],
+            preview: {
+              source: "feature",
+              target: "main",
+              sourceHead: "bb112233",
+              targetHead: "aa112233",
+              canMerge: true,
+              files: ["common.ts"],
+              conflicts: [],
+              version: "approved",
+              message: "未发现合并冲突。",
+            },
+            patch: {
+              title: "实现登录",
+              branch: "feature",
+              head: "bb112233",
+              diff: "+function login(){}",
+              truncated: false,
+            },
+            metrics: {
+              tasks: [
+                {
+                  key: "a/t1",
+                  title: "实现登录",
+                  agent: "Ada",
+                  sessionId: "s1",
+                  model: "Sample model",
+                  role: "前端开发",
+                  durationMs: 90000,
+                  accepted: true,
+                  state: "done",
+                  submissions: 1,
+                  reworks: 0,
+                },
+                {
+                  key: "a/t2",
+                  title: "实现接口",
+                  agent: "Ada",
+                  model: "Sample model",
+                  sessionId: "s1",
+                  role: "后端开发",
+                  durationMs: 8000,
+                  accepted: true,
+                  state: "done",
+                  submissions: 2,
+                  reworks: 1,
+                },
+              ],
+              usage: [
+                {
+                  id: "s1",
+                  name: "Ada",
+                  input: 100,
+                  output: 50,
+                  cacheRead: 40,
+                  cacheWrite: 10,
+                  turns: 1,
+                },
+              ],
+              historical: 1,
+            },
+          }),
+        ),
+      );
+    }),
+  );
+  return calls;
+}
+
+it("saves, finds and explicitly removes a pinned memory in the selected project", async () => {
+  const calls = collaborationApi();
+  boot();
+  click("项目协作");
+  await screen.findByText("暂无共享记忆");
+  click("新增记忆");
+  fireEvent.change(screen.getByLabelText("记忆标题"), { target: { value: "接口版本" } });
+  fireEvent.change(screen.getByLabelText("记忆内容"), { target: { value: "统一走 v2" } });
+  fireEvent.click(screen.getByLabelText("置顶"));
+  click("保存记忆");
+  await screen.findByText("统一走 v2");
+  expect(calls.at(-1)).toMatchObject({ op: "saveMemory", pinned: true });
+  click("删除记忆");
+  expect(calls.at(-1)?.op).toBe("saveMemory");
+  click("确认删除");
+  await waitFor(() =>
+    expect(calls.at(-1)).toMatchObject({ op: "deleteMemory", id: "m", version: "v1" }),
+  );
+});
+it("shows shared paths and requires a preview and confirmation before a local merge", async () => {
+  const calls = collaborationApi();
+  boot();
+  click("项目协作");
+  click("Git 协作");
+  await screen.findByText(/重叠文件/);
+  click("对比差异");
+  await screen.findAllByText("+function login(){}");
+  click("预览合并");
+  await screen.findByText("未发现合并冲突。");
+  expect(calls.some((c) => c.op === "merge")).toBe(false);
+  click("确认合并到本地");
+  await waitFor(() =>
+    expect(
+      calls.some((c) => c.op === "merge" && c.key === "a/t1" && c.version === "approved"),
+    ).toBe(true),
+  );
+});
+it("filters model and agent metrics by role and excludes cache reads from input totals", async () => {
+  collaborationApi();
+  boot();
+  click("项目协作");
+  click("效率统计");
+  await screen.findAllByText("50%");
+  expect(screen.getByText("150")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("统计角色"), { target: { value: "前端开发" } });
+  expect(screen.queryByText("实现接口")).toBeNull();
+  expect(screen.getAllByText("100%").length).toBeGreaterThan(0);
+  click("按模型");
+  expect(screen.getAllByText("Sample model").length).toBeGreaterThan(0);
+});
+
 const planned = {
   title: "账号登录",
   steps: [

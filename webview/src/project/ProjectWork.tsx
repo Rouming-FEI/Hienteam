@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
+import { Collaboration } from "./Collaboration";
 import { Icon } from "../panels/Icon";
 import type { Objective, Workspace } from "../state/useServer";
 import { isBroken, relations, compareObjectives } from "./board";
@@ -14,6 +15,7 @@ const views = [
   { key: "tasks", label: "任务看板", icon: "board" },
   { key: "plan", label: "执行计划", icon: "network" },
   { key: "agents", label: "Agent 状态", icon: "activity" },
+  { key: "collab", label: "项目协作", icon: "branch" },
   { key: "team", label: "团队配置", icon: "team" },
 ] as const;
 
@@ -63,6 +65,8 @@ export function ProjectWork({
       </nav>
       {view === "overview" ? (
         children
+      ) : view === "collab" ? (
+        <Collaboration key={props.project.id} {...props} />
       ) : view === "team" ? (
         <TeamSettings {...props} />
       ) : view === "plan" ? (
