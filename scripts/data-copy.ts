@@ -58,6 +58,10 @@ export async function copyData(action: "backup" | "restore", source: string, tar
       if (!info.isFile()) throw new Error(`Cannot copy a link or special file: ${rel}`);
       let originalHash: string | undefined;
       if (rel.startsWith(".agent-team/cache/workspaces/")) {
+        if (/\.json\.\d+-\d+\.tmp$/.test(name)) {
+          if (restoring) files.push([rel, await checksum(from)]);
+          continue;
+        }
         const raw = await fs.readFile(from);
         const ws = JSON.parse(raw.toString("utf8")) as WorkspaceState;
         const removed = stripProviderEnv(ws);
@@ -91,12 +95,20 @@ export async function copyData(action: "backup" | "restore", source: string, tar
     if (files.some(([file]) => file === history)) {
       const db = new DatabaseSync(path.join(dest, history), { readOnly: !restoring });
       try {
-        if (
-          db.prepare("PRAGMA quick_check").get()?.quick_check !== "ok" ||
-          db.prepare("SELECT 1 FROM messages WHERE NOT json_valid(body) LIMIT 1").get()
-        )
+        if (db.prepare("PRAGMA quick_check").get()?.quick_check !== "ok")
           throw new Error("History integrity check failed");
-        if (restoring && uploads.size) relocateAttachments(db, dest, uploads, paused);
+        // Find pending inputs during the integrity scan, even if no uploads survived.
+        const messages = db.prepare(
+          `SELECT session, id, body, json_valid(body) AS valid FROM messages
+           WHERE NOT json_valid(body) OR (? AND kind = 'user' AND status = 'queued')`,
+        );
+        const queued = [];
+        for (const row of messages.iterate(Number(restoring))) {
+          if (!row.valid) throw new Error("History integrity check failed");
+          queued.push(row);
+        }
+        if (restoring && (queued.length || paused.size))
+          relocateAttachments(db, dest, uploads, paused, queued);
       } finally {
         db.close();
       }

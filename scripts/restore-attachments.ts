@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import * as path from "node:path";
-import type { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 import { messageHash } from "../service/src/workspace/history-db";
 import type { Message, WorkspaceState } from "../service/src/workspace/workspace";
 
@@ -11,6 +11,7 @@ export function relocateAttachments(
   dest: string,
   uploads: ReadonlySet<string>,
   paused: ReadonlyMap<string, WorkspaceState>,
+  queued: readonly Record<string, SQLOutputValue>[],
 ) {
   function relocate(prompt: string, images: Message["images"]): string {
     if (!images?.length || !prompt.startsWith(header)) return prompt;
@@ -18,22 +19,26 @@ export function relocateAttachments(
     if (end < 0) return prompt;
     const refs = prompt.slice(header.length, end).split("\n");
     if (refs.length !== images.length) return prompt;
+    let missing: string | undefined;
     for (const [i, image] of images.entries()) {
       const file = path.basename(image.url);
       const ref = refs[i].replaceAll("\\", "/");
-      if (!uploads.has(file) || !("/" + ref).endsWith(`/uploads/${file}`)) return prompt;
+      if (ref.includes("://")) {
+        if (ref !== image.url) return prompt;
+        continue;
+      }
+      if (!("/" + ref).endsWith(`/uploads/${file}`)) return prompt;
+      if (!uploads.has(file)) missing ??= file;
       refs[i] = path.join(dest, "uploads", file);
     }
+    if (missing !== undefined)
+      throw new Error(`Missing upload for pending prompt: uploads/${missing}`);
     return header + refs.join("\n") + prompt.slice(end);
   }
 
-  const queued = db.prepare(
-    `SELECT session, id, body FROM messages
-     WHERE kind = 'user' AND status = 'queued' AND json_type(body, '$.images') = 'array'`,
-  );
   const update = db.prepare("UPDATE messages SET body = ?, hash = ? WHERE session = ? AND id = ?");
   db.exec("BEGIN");
-  for (const row of queued.all()) {
+  for (const row of queued) {
     const message = JSON.parse(row.body as string) as Message;
     if (!message.queuedPrompt) continue;
     const prompt = relocate(message.queuedPrompt, message.images);

@@ -70,6 +70,38 @@ it("restores WAL history and attachments to a new location without copying crede
   expect(fs.readFileSync(path.join(base, "config.toml"), "utf8")).toBe("secret");
 });
 
+const temporary = ".agent-team/cache/workspaces/ws.json.4621-2.tmp";
+const interrupted = '{"id":"ws","agents":[';
+
+it("skips interrupted workspace writes on backup", async () => {
+  const { base, copy, restored } = setup();
+  fs.writeFileSync(path.join(base, temporary), interrupted);
+  await copyData("backup", base, copy);
+  expect(fs.readFileSync(path.join(base, temporary), "utf8")).toBe(interrupted);
+  expect(fs.existsSync(path.join(copy, temporary))).toBe(false);
+  await copyData("restore", copy, restored);
+  expect(loadAll(restored)[0].messages?.[0].content).toBe("start here");
+});
+
+it("checksums then discards legacy workspace temporaries", async () => {
+  const { base, copy, restored } = setup();
+  await copyData("backup", base, copy);
+  const manifest = path.join(copy, "hienteam-backup.json");
+  const data = JSON.parse(fs.readFileSync(manifest, "utf8")) as { files: [string, string][] };
+  const workspace = data.files.findIndex(([file]) => file.endsWith("/ws.json"));
+  const hash = createHash("sha256").update(interrupted).digest("hex");
+  data.files.splice(workspace + 1, 0, [temporary, hash]);
+  fs.writeFileSync(manifest, JSON.stringify(data));
+  fs.writeFileSync(path.join(copy, temporary), "changed");
+  await expect(copyData("restore", copy, restored)).rejects.toThrow(/integrity/);
+  expect(fs.existsSync(restored)).toBe(false);
+  fs.writeFileSync(path.join(copy, temporary), interrupted);
+  await copyData("restore", copy, restored);
+  expect(fs.existsSync(path.join(restored, temporary))).toBe(false);
+  expect(fs.readFileSync(path.join(copy, temporary), "utf8")).toBe(interrupted);
+  expect(loadAll(restored)[0].messages?.[0].content).toBe("start here");
+});
+
 it.each(["backup", "restore"] as const)("scrubs providerEnv on %s", async (action) => {
   const { base, copy, restored } = setup();
   const ws = loadAll(base)[0];
@@ -127,13 +159,19 @@ it.each(["backup", "restore"] as const)("scrubs providerEnv on %s", async (actio
   for (const id of ids) expect(loadWorkspaceMessages(restored, id)).toEqual(ws.messages);
 });
 
-it.each(["queued", "paused"])("relocates %s uploads on restore", async (state) => {
+function workspaceWithAgent() {
   const { base, copy, restored } = setup();
   const host = new FakeHost();
   const registry = new HostRegistry();
   registry.register(host);
   const ws = Workspace.fromState(loadAll(base)[0], registry);
   const agent = ws.addAgent("A", "m", "", "", {});
+  return { base, copy, restored, host, registry, ws, agent };
+}
+
+async function pendingUploads(state: string) {
+  const fixture = workspaceWithAgent();
+  const { base, ws, agent } = fixture;
   const images = ["image.png", "second.jpg"].map((file) => ({
     name: `original-${file}`,
     url: `uploads/${file}`,
@@ -152,6 +190,12 @@ it.each(["queued", "paused"])("relocates %s uploads on restore", async (state) =
   if (state === "paused") ws.pauseAgent(agent.id, Date.now() + 60_000, true);
   saveWorkspace(base, ws.getState());
   closeHistory(base);
+  return { ...fixture, images, content, literal };
+}
+
+it.each(["queued", "paused"])("relocates %s uploads on restore", async (state) => {
+  const { base, copy, restored, host, registry, agent, images, content, literal } =
+    await pendingUploads(state);
   await copyData("backup", base, copy);
   fs.rmSync(base, { recursive: true });
   await copyData("restore", copy, restored);
@@ -168,6 +212,54 @@ it.each(["queued", "paused"])("relocates %s uploads on restore", async (state) =
   expect(prompt).toContain(files.join("\n"));
   expect(prompt).toContain(literal);
   expect(prompt).toContain(content);
+});
+
+it.each([
+  ["queued", "one"],
+  ["queued", "all"],
+  ["paused", "one"],
+  ["paused", "all"],
+])("rejects %s prompts missing %s upload(s)", async (state, missing) => {
+  const { base, copy, restored, images } = await pendingUploads(state);
+  if (missing === "one") fs.rmSync(images[1].path);
+  else fs.rmSync(path.join(base, "uploads"), { recursive: true });
+  await copyData("backup", base, copy);
+  await expect(copyData("restore", copy, restored)).rejects.toThrow(
+    missing === "one" ? /second\.jpg/ : /image\.png|second\.jpg/,
+  );
+  expect(fs.existsSync(restored)).toBe(false);
+});
+
+it("keeps remote upload references independent of local filenames", async () => {
+  const { base, copy, restored, ws } = workspaceWithAgent();
+  await ws.sendMessage("busy");
+  for (const name of ["image.png", "remote.jpg"]) {
+    const url = `https://media.example.invalid/uploads/${name}`;
+    await ws.sendMessage(name, undefined, [{ name, url, path: url }]);
+  }
+  saveWorkspace(base, ws.getState());
+  await copyData("backup", base, copy);
+  await copyData("restore", copy, restored);
+  const saved = loadAll(restored)[0];
+  expect(saved.messages?.filter((m) => m.images)).toEqual(ws.messages.filter((m) => m.images));
+});
+
+it("does not reject paused prose for a partial match with another input", async () => {
+  const { base, copy, restored, ws, agent } = workspaceWithAgent();
+  const images = ["missing.png", "other.png"].map((name) => ({
+    name,
+    url: `uploads/${name}`,
+    path: path.join(base, "uploads", name),
+  }));
+  const text = `[User attached image(s). Use the Read tool to view:\n${images[0].path}\n/example]\n\nexample`;
+  await ws.sendMessage(text);
+  ws.pauseAgent(agent.id, Date.now() + 60_000, true);
+  const other = ws.addAgent("B", "m", "", "", {});
+  await ws.sendMessage("not pending", other.id, images);
+  saveWorkspace(base, ws.getState());
+  await copyData("backup", base, copy);
+  await copyData("restore", copy, restored);
+  expect(loadAll(restored)[0].agents[0].lastPrompt).toBe(text);
 });
 
 it("refuses a backup that would silently lose a workspace on startup", async () => {
