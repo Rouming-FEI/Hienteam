@@ -23,6 +23,19 @@ export function save(file: string, value: unknown) {
   fs.renameSync(tmp, file);
 }
 
+function closeInterval(entry: Entry, now: number) {
+  if (entry.runningSince === undefined) return;
+  const durationMs = Math.max(0, now - entry.runningSince);
+  delete entry.runningSince;
+  if (entry.durationMs === null) return;
+  const { sessionId, agent, model } = entry;
+  entry.durationMs += durationMs;
+  const parts = (entry.contributions ??= []);
+  const part = parts.find((p) => p.sessionId === sessionId && p.model === model);
+  if (part) part.durationMs += durationMs;
+  else parts.push({ sessionId, agent, model, durationMs });
+}
+
 export class Activity {
   constructor(
     private base: string,
@@ -82,31 +95,27 @@ export class Activity {
     for (const t of next.tasks) {
       const prev = before?.tasks.find((task) => task.id === t.id);
       if (prev?.state === t.state && prev.session === t.session && prev.text === t.text) continue;
-      if (!prev && t.state !== "doing") {
-        records ??= this.ledger(pid);
-        delete records[next.id + "/" + t.id];
-        continue;
-      }
       const key = next.id + "/" + t.id;
       records ??= this.ledger(pid);
+      if (!prev) delete records[key];
       const existing = records[key];
-      const entry: Entry =
-        prev && existing
-          ? existing
-          : {
-              key,
-              title: t.text,
-              ...this.owner(pid, t.session, next, t.id),
-              durationMs: t.state === "doing" ? 0 : null,
-              submissions: 0,
-              reworks: 0,
-              accepted: false,
-              state: t.state,
-            };
-      if (entry.runningSince !== undefined) {
-        if (entry.durationMs !== null) entry.durationMs += Math.max(0, now - entry.runningSince);
-        delete entry.runningSince;
-      }
+      // A renamed todo has no earlier execution to measure. Start it at
+      // dispatch, reserving unknown durations for pre-existing work.
+      if (!existing && t.state === "todo" && (!prev || prev.state === "todo")) continue;
+      if (!prev && t.state !== "doing") continue;
+      const entry: Entry = existing ?? {
+        key,
+        title: t.text,
+        ...this.owner(pid, t.session, next, t.id),
+        durationMs: t.state === "doing" ? 0 : null,
+        submissions: 0,
+        reworks: 0,
+        accepted: false,
+        state: t.state,
+      };
+      // Unlinking a former Worker does not undo an accepted handoff.
+      if (entry.accepted && t.state === "done" && t.text === entry.title && !t.session) continue;
+      closeInterval(entry, now);
       if (t.state === "doing") {
         entry.runningSince = now;
         if (prev?.state === "review") entry.reworks++;
@@ -152,7 +161,7 @@ export class Activity {
         return entry &&
           t.state === entry.state &&
           t.text === entry.title &&
-          t.session === entry.sessionId
+          (t.session === entry.sessionId || (entry.accepted && !t.session))
           ? [entry]
           : [];
       }),
@@ -188,22 +197,24 @@ export class Activity {
     const now = Date.now();
     const tasks = this.current(pid, objectives)
       .filter((e) => e.state !== "dropped")
-      .map((e) => ({
-        key: e.key,
-        title: e.title,
-        sessionId: e.sessionId,
-        agent: e.agent,
-        model: e.model,
-        role: e.role,
-        durationMs:
-          e.durationMs === null
-            ? null
-            : e.durationMs + (e.runningSince === undefined ? 0 : Math.max(0, now - e.runningSince)),
-        submissions: e.submissions,
-        reworks: e.reworks,
-        accepted: e.accepted,
-        state: e.state,
-      }));
+      .map((e) => {
+        // Read the active interval from this in-memory copy only.
+        closeInterval(e, now);
+        return {
+          key: e.key,
+          title: e.title,
+          sessionId: e.sessionId,
+          agent: e.agent,
+          model: e.model,
+          role: e.role,
+          durationMs: e.durationMs,
+          contributions: e.contributions,
+          submissions: e.submissions,
+          reworks: e.reworks,
+          accepted: e.accepted,
+          state: e.state,
+        };
+      });
     const usage = this.sessions.members(pid).map((w) => {
       const u = {
         id: w.id,

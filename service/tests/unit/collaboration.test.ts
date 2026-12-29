@@ -2,7 +2,7 @@ import { it, expect, vi, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { setupProjects, withTask } from "./projectHarness";
+import { setupProjects, withTask, tick } from "./projectHarness";
 import { WorkerScheduler } from "../../src/project/worker-scheduler";
 import { ProjectManager } from "../../src/project/manager";
 import type { CollaborationOp } from "../../src/project/collaboration";
@@ -73,7 +73,14 @@ it("sends a directed collaboration request to the selected peer only", async () 
     await h.call(h.lead, "start_session", { title, cwd: ".", task: title });
   const [a, b] = h.workers();
   h.endTurn(a);
+  h.session(b).emit("event", {
+    kind: "tool_use",
+    toolName: "mcp__panel__finish_task",
+    toolUseId: "t1",
+    content: "**finish_task**",
+  });
   h.endTurn(b);
+  expect(h.manager.awaitsUser(b)).toBe(false);
   await h.call(a, "request_collaboration", { session_id: b.id, text: "确认 DTO" });
   expect(h.session(b).sent.at(-1)).toContain("确认 DTO");
   expect(h.session(a).sent).toHaveLength(1);
@@ -83,6 +90,90 @@ it("sends a directed collaboration request to the selected peer only", async () 
   await expect(
     h.op({ op: "notify", sessionId: h.create("other").lead.id, text: "wrong" }),
   ).rejects.toThrow();
+});
+it("keeps a worker question outstanding until the user answers it", async () => {
+  const h = demo();
+  for (const title of ["frontend", "backend"])
+    await h.call(h.lead, "start_session", { title, cwd: ".", task: title });
+  const [a, b] = h.workers();
+  await tick();
+  h.session(b).emit("event", { kind: "text_delta", content: "A 还是 B？" });
+  h.endTurn(b);
+  expect(h.manager.awaitsUser(b)).toBe(true);
+  await expect(
+    h.call(a, "request_collaboration", { session_id: b.id, text: "确认接口" }),
+  ).rejects.toThrow(/回复/);
+  expect(h.manager.awaitsUser(b)).toBe(true);
+});
+
+it("keeps each contributor's execution time on reassignment", async () => {
+  const h = demo();
+  await withTask(h.call, h.lead);
+  const clock = vi.spyOn(Date, "now");
+  const start = Date.now() + 100;
+  clock.mockReturnValue(start);
+  await h.call(h.lead, "start_session", {
+    title: "a",
+    cwd: ".",
+    task: "first",
+    objective_id: "core/modules",
+    task_id: "t1",
+  });
+  await h.call(h.lead, "start_session", { title: "b", cwd: ".", task: "second" });
+  const [a, b] = h.workers();
+  h.endTurn(a);
+  h.endTurn(b);
+  const target = () => ({
+    projectId: h.id,
+    objectiveId: "core/modules",
+    taskId: "t1",
+    updatedAt: h.objectives()[0].updatedAt,
+  });
+  clock.mockReturnValue(start + 90000);
+  h.manager.changeTask({ ...target(), action: "pause" });
+  h.manager.changeTask({ ...target(), action: "assign", sessionId: b.id });
+  clock.mockReturnValue(start + 100000);
+  expect((await h.op({ op: "metrics" })).metrics!.tasks[0]).toMatchObject({
+    durationMs: 100000,
+    sessionId: b.id,
+    contributions: [
+      { sessionId: a.id, durationMs: 90000 },
+      { sessionId: b.id, durationMs: 10000 },
+    ],
+  });
+});
+
+it("starts timing on first dispatch after editing a todo and preserves elapsed time over pauses", async () => {
+  const h = demo();
+  await withTask(h.call, h.lead);
+  const objective_id = "core/modules";
+  await h.call(h.lead, "update_item", { objective_id, item_id: "t1", text: "updated spec" });
+  const clock = vi.spyOn(Date, "now");
+  const start = Date.now() + 100;
+  clock.mockReturnValue(start);
+  await h.call(h.lead, "start_session", {
+    title: "first",
+    task: "implement",
+    cwd: ".",
+    objective_id,
+    task_id: "t1",
+  });
+  const w = h.workers()[0];
+  h.endTurn(w);
+  const target = () => ({
+    projectId: h.id,
+    objectiveId: objective_id,
+    taskId: "t1",
+    updatedAt: h.objectives()[0].updatedAt,
+  });
+  clock.mockReturnValue(start + 2500);
+  h.manager.changeTask({ ...target(), action: "pause" });
+  clock.mockReturnValue(start + 7500);
+  h.manager.changeTask({ ...target(), action: "assign", sessionId: w.id });
+  clock.mockReturnValue(start + 10000);
+  expect((await h.op({ op: "metrics" })).metrics!.tasks).toMatchObject([
+    { title: "updated spec", state: "doing", durationMs: 5000 },
+  ]);
 });
 it("tracks active execution excluding review, counts manual rework once and reads cumulative usage once", async () => {
   const h = demo();
@@ -188,6 +279,18 @@ function repository() {
   };
   return { ...h, commit, cwd, accept };
 }
+it("retains the accepted commit and contributor when the Worker stops reporting", async () => {
+  const h = repository();
+  await h.accept();
+  const w = h.workers()[0];
+  h.manager.setReporting(w.id, false);
+  const result = (await h.op({ op: "metrics" })).metrics!;
+  expect(result.tasks).toMatchObject([{ sessionId: w.id, accepted: true }]);
+  expect(result.historical).toBe(0);
+  const key = (await h.op({ op: "git" })).accepted![0].key;
+  expect((await h.op({ op: "preview", key })).preview!.canMerge).toBe(true);
+}, 20000);
+
 it("detects overlapping edits and previews conflicts without changing either checkout", async () => {
   const h = repository();
   h.commit(h.root, "main");

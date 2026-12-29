@@ -9,7 +9,14 @@ export interface MemoryItem {
   source: "手动" | "目标" | "决策" | "笔记";
   updatedAt: number;
 }
+export interface Contribution {
+  sessionId?: string;
+  agent: string;
+  model: string;
+  durationMs: number;
+}
 export interface TaskMetric {
+  contributions?: Contribution[];
   key: string;
   title: string;
   sessionId?: string;

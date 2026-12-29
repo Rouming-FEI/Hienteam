@@ -13,6 +13,7 @@ import type { ProjectSessions } from "./project-sessions";
 import type { PanelToolset } from "./tools";
 import type { ProjectStore } from "./store";
 import { requireProject } from "./project-host";
+import { awaitsUser } from "./worker-scheduler";
 import { save, type Activity } from "./activity";
 import { overview, livePatch, previewMerge, mergeReviewed } from "../repo/collaboration";
 
@@ -121,6 +122,7 @@ export class Collaboration {
     if (from) this.sessions.checkReporting(from, pid);
     if (w === from || w.isArchived || w.projectLink?.isolated || !w.agents.size)
       throw Error("请选择项目中的其他协作 Worker。");
+    if (awaitsUser(w)) throw Error("此 Worker 正在等待用户回复，请先处理待办问题。");
     if (w.isIdle) this.space(w);
     const title = from?.name ?? "项目工作台";
     const body = "协作请求 · " + title + "\n" + message;
