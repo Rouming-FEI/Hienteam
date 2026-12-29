@@ -672,7 +672,8 @@ it("restores a pending replan across tabs using the same Lead request", async ()
     "fetch",
     vi.fn((url: string, opts: RequestInit) => {
       if (url !== "./api/tasks") return Promise.resolve(new Response("{}"));
-      const body = JSON.parse(String(opts.body)) as Record<string, unknown>;
+      if (typeof opts.body !== "string") throw Error("Expected JSON");
+      const body = JSON.parse(opts.body) as Record<string, unknown>;
       requests.push(body);
       return Promise.resolve(
         new Response(
