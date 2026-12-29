@@ -569,9 +569,14 @@ export class Workspace {
     return this.inputs.get(clientMessageId);
   }
 
-  historyPage(before: number, limit: number): { messages: Message[]; hasMore: boolean } {
+  historyPage(before: number, limit: number) {
     this.timeline ??= this.messages.slice().sort((a, b) => a.timestamp - b.timestamp);
-    return historyPage(this.timeline, before, limit);
+    const page = historyPage(this.timeline, before, limit);
+    // After a clock rollback the newest page can overlap a client's cache
+    // even though unseen messages were inserted before that page.
+    return before === Infinity && page.hasMore && this.timeline !== this.messages
+      ? { ...page, resetOlder: true }
+      : page;
   }
 
   private indexMessage(msg: Message, messages: Message[], index: number): void {

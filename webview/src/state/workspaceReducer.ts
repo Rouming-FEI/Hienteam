@@ -181,7 +181,7 @@ function updateWorkspace(w: Workspace, msg: WorkspaceUpdate): Workspace {
       }
       // Newest page again (reconnect resync): reconcile in place so
       // turns that finished while we were away stop showing as live.
-      const messages = mergeLatestPage(w.messages, incoming);
+      const messages = mergeLatestPage(w.messages, incoming, msg.resetOlder);
       const keptOlder = messages.length > incoming.length;
       return {
         ...w,

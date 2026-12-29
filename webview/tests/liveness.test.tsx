@@ -355,6 +355,27 @@ describe("connection liveness", () => {
     expect(FakeSocket.instances).toHaveLength(2);
   });
 
+  it("repages a cached range on reconnect after the server clock rolled back", () => {
+    const { result, ws } = connected();
+    const page = { type: "workspace_messages", workspaceId: "w" };
+    const message = (timestamp: number) =>
+      liveMessage({ timestamp, id: `m${timestamp}`, status: "done" });
+    const cached = Array.from({ length: 26 }, (_, i) => message(100 + i));
+    ws.receive({ ...page, messages: cached, hasMore: false });
+    ws.receive({ ...page, messages: cached.slice(1), hasMore: true, resetOlder: true });
+    const current = () => result.current.workspaces[0];
+    expect(current().hasMore).toBe(true);
+    expect(current().messages[0].timestamp).toBe(101);
+    ws.receive({
+      ...page,
+      before: 101,
+      messages: [message(10), message(11), cached[0], cached[1]],
+      hasMore: false,
+    });
+    expect(current().messages.map((m) => m.id)).toEqual(["m10", "m11", ...cached.map((m) => m.id)]);
+    expect(current().hasMore).toBe(false);
+  });
+
   it("resyncs the newest page in place after a reconnect", () => {
     const { result } = renderHook(() => useServer());
     const ws = FakeSocket.instances[0];

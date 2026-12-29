@@ -53,7 +53,13 @@ export type WorkspaceUpdate = { workspaceId: string } & (
   | { type: "workspace_archived"; archivedAt: number }
   | { type: "workspace_unarchived" }
   | { type: "workspace_git_update"; git: GitInfo | null; pr: PrInfo | null }
-  | { type: "workspace_messages"; messages: Message[]; hasMore: boolean; before?: number | null }
+  | {
+      type: "workspace_messages";
+      messages: Message[];
+      hasMore: boolean;
+      before?: number | null;
+      resetOlder?: boolean;
+    }
   | { type: "agent_added"; agent: AgentInfo }
   | { type: "agent_updated"; agent: AgentInfo }
   | { type: "agent_removed"; agentId: string }

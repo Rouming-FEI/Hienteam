@@ -128,8 +128,8 @@ export class SocketRouter {
         return h.reply(ws, {
           type: "workspace_messages",
           workspaceId: w.id,
+          ...page,
           messages: summarizeMessages(page.messages),
-          hasMore: page.hasMore,
           before: msg.before ?? null,
         });
       }

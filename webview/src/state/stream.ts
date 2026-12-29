@@ -310,7 +310,11 @@ function transcriptLength(sa: SubAgentInfo): number {
 // removed while the socket was down is only visible in the server's copy.
 // Older pages the client scrolled back to are kept; the window covered by the
 // incoming page is replaced by it, message by message.
-export function mergeLatestPage(existing: Message[], incoming: Message[]): Message[] {
+export function mergeLatestPage(
+  existing: Message[],
+  incoming: Message[],
+  resetOlder = false,
+): Message[] {
   if (incoming.length === 0) return incoming;
   const incomingIds = new Set(incoming.map((m) => m.id));
   const oldest = incoming[0].timestamp;
@@ -322,7 +326,7 @@ export function mergeLatestPage(existing: Message[], incoming: Message[]): Messa
   // away than fits on it: the two are not adjacent, and paging (which
   // continues from the oldest loaded message) would never fill the gap. A
   // message that came live before the reply must not count as reaching.
-  const reaches = byId.has(incoming[0].id);
+  const reaches = !resetOlder && byId.has(incoming[0].id);
   const retained = reaches
     ? existing.filter((m) => !incomingIds.has(m.id) && m.timestamp <= oldest)
     : [];

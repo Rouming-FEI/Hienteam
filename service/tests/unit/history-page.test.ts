@@ -55,6 +55,19 @@ describe("workspace history pages", () => {
     ]);
   });
 
+  it("invalidates the older cache if appended turns fall outside the newest page", () => {
+    const future = Date.now() + 86_400_000;
+    const ws = workspace(...Array.from({ length: 26 }, (_, i) => future + i));
+    const cache = ws.historyPage(Infinity, 26).messages;
+    ws.postSystemMessage("after clock reset");
+    const page = ws.historyPage(Infinity, 25);
+    expect(page.messages).toEqual(cache.slice(1));
+    expect(page).toMatchObject({ hasMore: true, resetOlder: true });
+    const older = ws.historyPage(page.messages[0].timestamp, 25);
+    expect(older.messages.map((m) => m.content)).toEqual(["after clock reset", "", ""]);
+    expect(older.hasMore).toBe(false);
+  });
+
   it.each([{ times: [20, 1, 3, 4] }, { times: [20, 1, 3, 4, 1, 4, 3, 4, 1, 20] }])(
     "recovers every ID when paging past a rollback in $times",
     ({ times }) => {
