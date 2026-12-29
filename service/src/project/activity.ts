@@ -90,33 +90,13 @@ export class Activity {
       role,
     };
   }
-  // Assignment and rework save the board before synchronous delivery. If delivery
-  // fails the caller restores the board. Neither transition belongs in the ledger.
-  private pending?: { pid: string; objective: string; flush?: () => void };
-  onDelivery(pid: string, objective: string, deliver: () => void) {
-    const previous = this.pending;
-    const transaction: NonNullable<typeof this.pending> = { pid, objective };
-    this.pending = transaction;
-    try {
-      deliver();
-    } finally {
-      this.pending = previous;
-    }
-    transaction.flush?.();
-  }
   track(pid: string, before: Objective | undefined, next: Objective, report?: string) {
-    const pending =
-      this.pending?.pid === pid && this.pending.objective === next.id ? this.pending : undefined;
-    const flush = () => {
-      this.timeline.objective(pid, before, next, this.teams.get(pid), report, !!pending);
-      try {
-        this.record(pid, before, next);
-      } catch {
-        console.error("[activity] Could not record task transition", next.id);
-      }
-    };
-    if (pending) pending.flush = flush;
-    else flush();
+    this.timeline.objective(pid, before, next, this.teams.get(pid), report);
+    try {
+      this.record(pid, before, next);
+    } catch {
+      console.error("[activity] Could not record task transition", next.id);
+    }
   }
   private record(pid: string, before: Objective | undefined, next: Objective) {
     const now = Date.now();

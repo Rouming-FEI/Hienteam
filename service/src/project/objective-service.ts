@@ -54,6 +54,23 @@ export class ObjectiveService {
     return written;
   }
 
+  // The board must be assigned before delivery. Publish only the final state,
+  // so a rollback keeps the original review attempt and contributes no work.
+  private pending?: { pid: string; initial: Objective; last?: Objective };
+  onDelivery(pid: string, initial: Objective, deliver: () => void) {
+    const parent = this.pending;
+    const transaction: NonNullable<typeof this.pending> = { pid, initial };
+    this.pending = transaction;
+    try {
+      deliver();
+    } finally {
+      this.pending = parent;
+      if (transaction.last) {
+        this.record(pid, initial, transaction.last);
+        this.registry.changed(pid);
+      }
+    }
+  }
   private write(pid: string, before: Objective | undefined, o: Objective, report?: string) {
     const next = { ...o, updatedAt: Math.max(Date.now(), Math.floor(before?.updatedAt ?? 0) + 1) };
     if (next.status === "active" && complete(next)) next.status = "done";
@@ -66,18 +83,26 @@ export class ObjectiveService {
     )
       next.status = "active";
     this.registry.board(pid).write(next);
+    if (this.pending?.pid === pid && this.pending.initial.id === next.id) {
+      this.pending.last = next;
+      return false;
+    }
+    this.record(pid, before, next, report);
+    return true;
+  }
+  private record(pid: string, before: Objective | undefined, next: Objective, report?: string) {
     try {
       this.onWrite?.(pid, before, next, report);
     } catch {
-      console.error("[review] Cannot preserve review identities for", o.id);
+      console.error("[review] Cannot preserve review identities for", next.id);
     }
   }
 
   // The archive is read and deleted, never written.
   saveObjective(projectId: string, o: Objective, report?: string): void {
     if (o.archived) throw new Error(`${o.id} is in the archive: read-only`);
-    this.write(projectId, this.registry.board(projectId).get(o.id), o, report);
-    this.registry.changed(projectId);
+    if (this.write(projectId, this.registry.board(projectId).get(o.id), o, report))
+      this.registry.changed(projectId);
   }
 
   // A worker's new objective names its session, as start_session's would.

@@ -81,53 +81,47 @@ export class Timeline {
     next: Objective,
     team?: ProjectTeam,
     report?: string,
-    delivered = false,
   ) {
-    this.record(
-      pid,
-      () => {
-        const changes: Entry[] = [];
-        for (const t of next.tasks) {
-          const old = before?.tasks.find((item) => item.id === t.id);
-          if (old?.state === t.state && (t.state !== "doing" || t.session === old.session))
-            continue;
-          const phase = team?.trees?.[next.id + "/" + t.id]?.phase;
-          const kind =
-            t.state === "doing"
-              ? old?.state === "review"
-                ? "rework"
-                : "started"
-              : t.state === "todo" && old?.state === "doing"
-                ? "suspended"
-                : t.state === "review"
-                  ? "submitted"
-                  : t.state === "done" && old
-                    ? phase === "pending"
-                      ? "merged"
-                      : "done"
-                    : undefined;
-          if (kind)
-            changes.push({
-              ...this.task(next, t.id),
-              kind,
-              detail: kind === "submitted" ? report : undefined,
-            });
-        }
-        for (const d of next.decisions) {
-          const old = before?.decisions.find((item) => item.id === d.id);
-          if (!old || old.outcome !== d.outcome)
-            changes.push({
-              kind: d.outcome ? "resolved" : "decision",
-              title: d.question,
-              detail: d.outcome,
-              objectiveId: next.id,
-              area: next.area,
-            });
-        }
-        return changes;
-      },
-      delivered,
-    );
+    this.record(pid, () => {
+      const changes: Entry[] = [];
+      for (const t of next.tasks) {
+        const old = before?.tasks.find((item) => item.id === t.id);
+        if (old?.state === t.state && (t.state !== "doing" || t.session === old.session)) continue;
+        const phase = team?.trees?.[next.id + "/" + t.id]?.phase;
+        const kind =
+          t.state === "doing"
+            ? old?.state === "review"
+              ? "rework"
+              : "started"
+            : t.state === "todo" && old?.state === "doing"
+              ? "suspended"
+              : t.state === "review"
+                ? "submitted"
+                : t.state === "done" && old
+                  ? phase === "pending"
+                    ? "merged"
+                    : "done"
+                  : undefined;
+        if (kind)
+          changes.push({
+            ...this.task(next, t.id),
+            kind,
+            detail: kind === "submitted" ? report : undefined,
+          });
+      }
+      for (const d of next.decisions) {
+        const old = before?.decisions.find((item) => item.id === d.id);
+        if (!old || old.outcome !== d.outcome)
+          changes.push({
+            kind: d.outcome ? "resolved" : "decision",
+            title: d.question,
+            detail: d.outcome,
+            objectiveId: next.id,
+            area: next.area,
+          });
+      }
+      return changes;
+    });
   }
   team(pid: string, prev: ProjectTeam | undefined, next: ProjectTeam) {
     this.record(pid, () => {

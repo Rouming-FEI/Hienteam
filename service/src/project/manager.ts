@@ -187,7 +187,7 @@ export class ProjectManager {
           }
         }
         if (request.action === "return")
-          activity.onDelivery(projectId, objectiveId, () => {
+          this.objectives.onDelivery(projectId, objective, () => {
             saveDecision();
             if (!worker) return;
             const message = `任务退回修改 · ${objectiveId} / ${taskId}\n${target.text}\n\n${request.feedback}\n\n修改后请用 finish_task 重新提交审查。`;
@@ -434,7 +434,7 @@ export class ProjectManager {
     ]
       .filter(Boolean)
       .join("\n\n");
-    this.activity.onDelivery(projectId, o.id, () => {
+    this.objectives.onDelivery(projectId, o, () => {
       update("doing", w.id);
       try {
         this.scheduler.spaceStart(w);
@@ -1175,6 +1175,11 @@ export class ProjectManager {
       role: "worker",
       ...(a.isolated && { isolated: true }),
     });
+    let delay = 0;
+    const deliver = () => {
+      delay = this.scheduler.spaceStart(w);
+      this.sessions.deliver(w, a.task, ...this.sessions.fromLead(projectId, a.task));
+    };
     try {
       if (profile)
         this.teams.update(projectId, (s) => {
@@ -1182,30 +1187,26 @@ export class ProjectManager {
         });
       this.host.addAgent(w, preset.name, model, preset.avatar, preset.color, effort);
       if (objective) {
-        this.objectives.saveObjective(projectId, {
-          ...objective,
-          sessions: [...objective.sessions, w.id],
-          tasks: objective.tasks.map((t) =>
-            t.id === a.taskId
-              ? { ...t, session: w.id, state: t.state === "todo" ? ("doing" as const) : t.state }
-              : t,
-          ),
+        this.objectives.onDelivery(projectId, objective, () => {
+          this.objectives.saveObjective(projectId, {
+            ...objective,
+            sessions: [...objective.sessions, w.id],
+            tasks: objective.tasks.map((t) =>
+              t.id === a.taskId
+                ? { ...t, session: w.id, state: t.state === "todo" ? ("doing" as const) : t.state }
+                : t,
+            ),
+          });
+
+          try {
+            deliver();
+          } catch (error) {
+            this.objectives.saveObjective(projectId, objective);
+            throw error;
+          }
         });
-      }
-    } catch (e) {
-      this.host.removeWorkspace(w.id);
-      if (profile)
-        this.teams.update(projectId, (s) => {
-          delete s.workers[w.id];
-        });
-      throw e;
-    }
-    let delay: number;
-    try {
-      delay = this.scheduler.spaceStart(w);
-      this.sessions.deliver(w, a.task, ...this.sessions.fromLead(projectId, a.task));
+      } else deliver();
     } catch (error) {
-      if (objective) this.objectives.saveObjective(projectId, objective);
       this.host.removeWorkspace(w.id);
       if (profile)
         this.teams.update(projectId, (s) => {

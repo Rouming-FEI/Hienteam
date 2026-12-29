@@ -98,8 +98,8 @@ it("starts only the first ready step, keeps the edited roles and dependency grap
   ).toThrow(/依赖/);
 });
 
-it("keeps a retryable unassigned board task when a new worker cannot receive its first message", () => {
-  const { run, start, workers, objectives } = prepare();
+it("keeps a retryable unassigned board task when a new worker cannot receive its first message", async () => {
+  const { run, start, workers, objectives, manager } = prepare();
   const fault = vi.spyOn(Workspace.prototype, "deliver").mockImplementationOnce(() => {
     throw Error("unavailable");
   });
@@ -113,6 +113,8 @@ it("keeps a retryable unassigned board task when a new worker cannot receive its
   }
   expect(workers()).toHaveLength(0);
   expect(objectives().every((o) => o.tasks[0].state === "todo" && !o.tasks[0].session)).toBe(true);
+  const feed = (await manager.collaborate(start.projectId, { op: "timeline" })).timeline!;
+  expect(feed.map((e) => e.kind)).toEqual(["planned"]);
 });
 it("rejects duplicate, dangling and cyclic plan steps before any board write", () => {
   const { run, start, objectives, workers } = prepare();

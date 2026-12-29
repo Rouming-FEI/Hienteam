@@ -219,6 +219,14 @@ it("tracks active execution excluding review, counts manual rework once and read
     throw Error("delivery unavailable");
   });
   await expect(decide("return")).rejects.toThrow("delivery unavailable");
+  const restored = await h.manager.reviews.handle({
+    action: "inspect",
+    projectId: h.id,
+    objectiveId: "core/modules",
+    taskId: "t1",
+    updatedAt: h.objectives()[0].updatedAt,
+  });
+  expect(restored.report).toBe("ready");
   expect((await h.op({ op: "metrics" })).metrics!.tasks[0]).toMatchObject({
     reworks: 0,
     submissions: 1,
