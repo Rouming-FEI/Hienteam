@@ -1005,6 +1005,37 @@ describe("codex steering through the workspace", () => {
   const summary = (ws: Workspace) =>
     ws.messages.filter((m) => m.kind !== "system").map((m) => `${m.kind} ${m.status} ${m.content}`);
 
+  it("keeps transport receipts independent of steer IDs and runs unread input only once", async () => {
+    const ws = makeWorkspace();
+    await ws.sendMessage("first");
+    server.startTurn();
+    const ids: string[] = [];
+    const send = () =>
+      ws.sendMessage("second", undefined, undefined, undefined, {
+        clientMessageId: "browser-id",
+        accepted: (id) => ids.push(id),
+      });
+    const steering = send();
+    const input = ws.messages.at(-1)!;
+    expect(ids).toEqual([input.id]);
+    await Promise.all([steering, send()]);
+    expect(ids).toEqual([input.id, input.id]);
+    expect(server.sent("turn/steer")).toEqual([
+      expect.objectContaining({ clientUserMessageId: input.id }),
+    ]);
+    server.completeTurn("interrupted");
+    await flush();
+    await send();
+    expect(ids).toEqual([input.id, input.id, input.id]);
+    expect(server.sent("turn/steer")).toHaveLength(1);
+    expect(
+      server.sent("turn/start").map((p) => (p.input as Array<{ text: string }>)[0].text),
+    ).toEqual(["first", "second"]);
+    server.completeTurn();
+    await flush();
+    expect(server.turns()).toBe(2);
+  });
+
   it("steers a message into the running turn and answers it in a reply of its own", async () => {
     const ws = makeWorkspace();
     await ws.sendMessage("first");

@@ -1,4 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+import { closeHistory, loadWorkspaceMessages, saveWorkspace } from "../../src/workspace/state";
 import { Workspace, Message, WorkspaceCallbacks } from "../../src/workspace/workspace";
 import { HostRegistry } from "../../src/session/host";
 import { StreamEvent } from "../../src/session/claude";
@@ -221,6 +225,105 @@ describe("Workspace event aggregation", () => {
   });
 });
 
+describe("input receipts", () => {
+  it("accepts immediately after insertion, before dispatch, and never accepts invalid targets", async () => {
+    const { ws, session, log } = makeWorkspace();
+    const receipts: string[] = [];
+    const receipt = {
+      clientMessageId: "request",
+      accepted: (id: string) => {
+        expect(log.at(-1)).toBe(`new ${id} done`);
+        expect(ws.findInput("request")).toBe(id);
+        expect(session.sent).toEqual([]);
+        receipts.push(id);
+      },
+    };
+    await expect(
+      ws.sendMessage("@missing hi", undefined, undefined, undefined, receipt),
+    ).rejects.toThrow("Agent not found");
+    expect(receipts).toEqual([]);
+    expect(ws.findInput("request")).toBeUndefined();
+    const sent = ws.sendMessage("hello", undefined, undefined, undefined, receipt);
+    const input = ws.messages.find((m) => m.kind === "user")!;
+    expect(receipts).toEqual([input.id]);
+    await sent;
+    expect(session.sent).toEqual(["hello"]);
+  });
+
+  it("accepts a local query before it resolves and coalesces a duplicate command", async () => {
+    const { ws, session, agentMsgs } = makeWorkspace();
+    Object.assign(session, {
+      getUsageInfo: () => Promise.resolve({ session: { total_cost_usd: 1.25 } }),
+    });
+    const ids: string[] = [];
+    const receipt = { clientMessageId: "usage", accepted: (id: string) => ids.push(id) };
+    const query = ws.sendMessage("/cost", undefined, undefined, undefined, receipt);
+    const id = ws.messages.at(-1)!.id;
+    expect(ids).toEqual([id]);
+    const duplicate = ws.sendMessage("/cost", undefined, undefined, undefined, receipt);
+    expect(ids).toEqual([id, id]);
+    await Promise.all([query, duplicate]);
+    expect(agentMsgs().map((m) => m.content)).toEqual([expect.stringContaining("$1.2500")]);
+    expect(session.sent).toEqual([]);
+  });
+
+  it("deduplicates commands, sent and queued inputs through SQLite and a delayed history reload", async () => {
+    const { ws, host, session, agentInfo } = makeWorkspace("gpt-6-astra");
+    const ids: string[] = [];
+    const send = (w: Workspace, content: string) =>
+      w.sendMessage(content, undefined, undefined, undefined, {
+        clientMessageId: `client-${content}`,
+        accepted: (id) => ids.push(id),
+      });
+    await send(ws, "/fast");
+    await send(ws, "one");
+    await send(ws, "two");
+    expect(ids).toEqual(ws.messages.filter((m) => m.kind === "user").map((m) => m.id));
+    expect(session.sent).toEqual(["one"]);
+    expect(ws.messages.at(-1)?.status).toBe("queued");
+    const original = ids.splice(0);
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), "agent-team-receipts-"));
+    try {
+      saveWorkspace(base, ws.getState(), ws.takeChanged());
+      closeHistory(base);
+      ws.unloadMessages();
+      expect(ws.findInput("client-one")).toBeUndefined();
+      const registry = new HostRegistry();
+      registry.register(host);
+      const back = Workspace.fromState(ws.getState(), registry);
+      back.setMessages(loadWorkspaceMessages(base, ws.id));
+      await send(back, "/fast");
+      await send(back, "one");
+      await send(back, "two");
+      expect(ids).toEqual(original);
+      expect(back.getInfo(false).agents[0].fast).toBe(true);
+      expect(host.lastSession!.sent).toEqual([]);
+      back.dequeueNext(agentInfo.id);
+      expect(host.lastSession!.sent).toEqual(["two"]);
+      expect(back.findInput("client-two")).toBe(original[2]);
+    } finally {
+      closeHistory(base);
+      fs.rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it("drops lookup entries with cancelled and removed queued inputs", async () => {
+    const { ws, session, agentInfo } = makeWorkspace();
+    session.isRunning = true;
+    const accepted = vi.fn();
+    for (const clientMessageId of ["cancel", "remove"]) {
+      await ws.sendMessage("later", undefined, undefined, undefined, { clientMessageId, accepted });
+    }
+    const [cancel, remove] = ws.messages.filter((m) => m.kind === "user");
+    expect(accepted).toHaveBeenNthCalledWith(1, cancel.id);
+    expect(accepted).toHaveBeenNthCalledWith(2, remove.id);
+    expect(ws.cancelQueued(cancel.id)).toBe(true);
+    expect(ws.findInput("cancel")).toBeUndefined();
+    expect(ws.removeAgent(agentInfo.id)).toEqual([remove.id]);
+    expect(ws.findInput("remove")).toBeUndefined();
+  });
+});
+
 describe("message queue", () => {
   const tick = () => new Promise((r) => setTimeout(r, 5));
 
@@ -368,6 +471,70 @@ describe("message queue", () => {
 
 describe("rate-limit retry mechanics", () => {
   const tick = () => new Promise((r) => setTimeout(r, 5));
+
+  it("acknowledges a new queued input before the immediate retry it prompts", async () => {
+    const { ws, session, agentInfo, emit } = makeWorkspace();
+    await ws.sendMessage("try again");
+    session.isRunning = false;
+    emit({ kind: "error", content: "limit" });
+    ws.pauseAgent(agentInfo.id, Date.now() + 60_000, true);
+    const accepted = vi.fn((id: string) => {
+      expect(ws.messages.at(-1)).toMatchObject({ id, status: "queued" });
+      expect(session.sent).toEqual(["try again"]);
+    });
+    await ws.sendMessage("later", undefined, undefined, undefined, {
+      clientMessageId: "later",
+      accepted,
+    });
+    expect(accepted).toHaveBeenCalledOnce();
+    expect(session.sent).toEqual(["try again", "try again"]);
+  });
+
+  it("does not let a pending terminal callback run a retry on the instance shutting down", async () => {
+    const { ws, session, agentInfo, emit } = makeWorkspace();
+    await ws.sendMessage("restore me");
+    session.isRunning = false;
+    emit({ kind: "error", content: "limit" });
+    ws.pauseAgent(agentInfo.id, Date.now() - 1, true);
+    ws.abortAll("restart");
+    await tick();
+    expect(session.sent).toEqual(["restore me"]);
+    expect(ws.getState().agents[0].lastPrompt).toBe("restore me");
+  });
+
+  it("resumes a paused queue when Stop drops a retry with no live turn to interrupt", async () => {
+    const { ws, session, agentInfo } = makeWorkspace();
+    Object.assign(session, { interrupt: () => Promise.resolve(true) });
+    ws.pauseAgent(agentInfo.id, Date.now() + 60_000, true);
+    ws.deliver("older", { role: "lead", workspaceId: "lead", name: "Lead" }, "older prompt");
+    await ws.interruptAgent(agentInfo.id);
+    await tick();
+    expect(session.sent).toEqual(["older prompt"]);
+  });
+
+  it("rechecks active work when an already armed watchdog fires", async () => {
+    vi.useFakeTimers();
+    try {
+      const { ws, session, emit } = makeWorkspace();
+      Object.assign(session, {
+        backgroundTaskList: [
+          { id: "bg", type: "local_bash", description: "job", since: Date.now() },
+        ],
+      });
+      session.emit("backgroundTasks");
+      session.isRunning = true;
+      await vi.advanceTimersToNextTimerAsync();
+      expect(session.sent).toEqual([]);
+      session.isRunning = false;
+      emit({ kind: "result", content: "" });
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersToNextTimerAsync();
+      expect(session.sent).toEqual([expect.stringContaining("Task `bg`")]);
+      ws.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("records the last prompt and retryLast re-dispatches it", async () => {
     const { ws, session } = makeWorkspace();
@@ -1096,6 +1263,29 @@ describe("messages delivered from a project", () => {
 });
 
 describe("interrupting a workspace", () => {
+  it("does not apply a late startup failure to the reply that replaced a stopped turn", async () => {
+    const { ws, session, agentInfo, agentMsgs } = makeWorkspace();
+    vi.spyOn(session, "send").mockRejectedValueOnce(new Error("startup cancelled"));
+    const first = ws.sendMessage("first");
+    ws.abortAgent(agentInfo.id);
+    const next = ws.sendMessage("next");
+    await Promise.all([first, next]);
+    expect(agentMsgs().map((m) => m.status)).toEqual(["done", "streaming"]);
+    expect(session.sent).toEqual(["next"]);
+  });
+
+  it("does not abort a new turn when the previous interrupt is refused late", async () => {
+    const { ws, session, agentInfo, emit, agentMsgs } = makeWorkspace();
+    Object.assign(session, { interrupt: () => Promise.resolve(false) });
+    await ws.sendMessage("first");
+    const stop = ws.interruptAgent(agentInfo.id);
+    session.isRunning = false;
+    emit({ kind: "result", content: "", interrupted: true });
+    await ws.sendMessage("second");
+    await stop;
+    expect(agentMsgs().map((m) => m.status)).toEqual(["done", "streaming"]);
+  });
+
   it("falls back to a full stop for a backend without interrupts", async () => {
     const { ws } = makeWorkspace();
     await ws.sendMessage("long job");

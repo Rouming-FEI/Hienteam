@@ -107,6 +107,21 @@ function makeWorkspace(cb: Partial<WorkspaceCallbacks> = {}) {
 }
 
 describe("Workspace teardown", () => {
+  it("can advance a preserved queue again if the restart save fails", async () => {
+    const { ws, session, agent } = makeWorkspace();
+    await ws.sendMessage("in progress");
+    await ws.sendMessage("still needed");
+    ws.abortAll("restart");
+    ws.dequeueNext(agent.id);
+    expect(session.sent).toEqual(["in progress"]);
+    ws.cancelRestart();
+    ws.dequeueNext(agent.id);
+    expect(session.sent).toEqual(["in progress", "still needed"]);
+    ws.dispose();
+    ws.cancelRestart();
+    expect(ws.isDisposed).toBe(true);
+  });
+
   it("dispose does not start a queued prompt and releases the sessions", async () => {
     const { ws, host, session } = makeWorkspace();
     await ws.sendMessage("running");

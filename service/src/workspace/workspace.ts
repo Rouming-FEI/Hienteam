@@ -6,21 +6,15 @@ import {
   ContextUsage,
   RunState,
   BackgroundTask,
-  BackgroundTaskCheck,
   ThinkingStats,
-  fenced,
 } from "../session/claude";
 import type { GitInfo, PrInfo } from "../repo/git";
 import { HostSessionHandle, HostRegistry } from "../session/host";
 import type { RateLimitSnapshot } from "../session/codex-rpc";
-import { DEFAULT_TASK_CHECK_MINUTES, taskCheckIntervals } from "../config/config";
-import {
-  MODEL_OPTIONS,
-  backendForModel,
-  defaultEffortForModel,
-  effortLevelsForModel,
-  supportsFastMode,
-} from "../config/presets";
+import { effortLevelsForModel } from "../config/presets";
+import { SlashCommands } from "./commands";
+import { historyPage, insertByTime } from "./history-page";
+import { agentState, hasWork, held, restoreTurn, SessionLifecycle } from "./lifecycle";
 import { recipientMention, withoutMention } from "../../../shared/mention";
 
 export type MessageStatus = "streaming" | "done" | "error" | "queued";
@@ -40,6 +34,7 @@ export interface ForwardRef {
 
 export interface Message {
   id: string;
+  clientMessageId?: string;
   kind: MessageKind;
   agentId: string | null;
   content: string;
@@ -189,7 +184,10 @@ export interface WorkspaceState {
   unread?: number;
 }
 
-type CommandOutcome = string | { forward: string } | null;
+interface InputReceipt {
+  clientMessageId: string;
+  accepted: (messageId: string) => void;
+}
 
 export interface AgentEntry {
   info: AgentInfo;
@@ -214,8 +212,9 @@ export interface AgentEntry {
   // (the same record while nothing came after it).
   input?: TurnInput;
   delivered?: TurnInput;
+  advanceTimer?: NodeJS.Timeout;
   taskChecks?: Map<string, TaskWatchState>;
-  taskCheckTimer?: ReturnType<typeof setTimeout>;
+  taskCheckTimer?: NodeJS.Timeout;
   checkingTaskIds?: Set<string>;
   // Exact task IDs of the last health-check prompt, so rate-limit retry only
   // rechecks those tasks and restart teardown drops the retry cleanly.
@@ -241,6 +240,7 @@ export interface TurnInput {
 }
 
 export interface WorkspaceCallbacks {
+  restoreForInput?: (workspace: Workspace) => boolean;
   onNewMessage: (wsId: string, msg: Message) => void;
   onStreamEvent: (wsId: string, msg: Message, event: StreamEvent) => void;
   onMessageDone: (
@@ -379,7 +379,12 @@ export class Workspace {
 
   private cb?: WorkspaceCallbacks;
   private hostRegistry: HostRegistry;
-  private disposed = false;
+  private shutdown?: "restart" | "disposed";
+  private readonly commands: SlashCommands;
+  private readonly lifecycle: SessionLifecycle;
+  private readonly inputs = new Map<string, string>();
+  // Share the transcript until the clock jumps back, then index it lazily.
+  private timeline: Message[] | undefined = this.messages;
   // Messages changed since the history was last saved; new and dropped
   // ones are found without it (HistoryDb.save).
   private changed = new Set<string>();
@@ -402,6 +407,15 @@ export class Workspace {
     this.createdAt = Date.now();
     this.lastActivityAt = this.createdAt;
     this.cb = cb;
+    this.commands = new SlashCommands(
+      (agent) => cb?.onAgentUpdated?.(this.id, this.agentInfo(agent)),
+      cb,
+    );
+    this.lifecycle = new SessionLifecycle(
+      this,
+      (agent, input) => this.openReply(agent, input),
+      cb?.taskCheckIntervalsMs,
+    );
   }
 
   get isArchived(): boolean {
@@ -409,13 +423,13 @@ export class Workspace {
   }
 
   get isDisposed(): boolean {
-    return this.disposed;
+    return this.shutdown !== undefined;
   }
 
   get isIdle(): boolean {
     for (const a of this.agents.values()) {
       if (a.session.isRunning) return false;
-      if (this.agentState(a) === "waiting") return false;
+      if (agentState(a) === "waiting") return false;
     }
     return !this.messages.some((m) => m.status === "queued" || m.status === "streaming");
   }
@@ -426,8 +440,7 @@ export class Workspace {
     if (!this.isIdle) return false;
     const now = Date.now();
     for (const a of this.agents.values()) {
-      if (this.agentState(a) !== "idle") return false;
-      if (a.retryPending || (a.pausedUntil && now < a.pausedUntil)) return false;
+      if (agentState(a) !== "idle" || held(a, now)) return false;
     }
     return true;
   }
@@ -498,7 +511,7 @@ export class Workspace {
   // Archived: no retry is left to run, and nobody waits on a word from it.
   settleForArchive(): void {
     for (const a of this.agents.values()) {
-      this.dropRetry(a);
+      this.lifecycle.dropRetry(a);
       if (a.delivered) a.delivered.answered = true;
     }
   }
@@ -509,8 +522,8 @@ export class Workspace {
     for (const a of this.agents.values()) {
       const from = this.messages.find((m) => m.id === a.input?.id)?.from?.role;
       if (from !== "lead" && from !== "panel") continue;
-      this.dropRetry(a);
-      a.lastPrompt = undefined;
+      this.lifecycle.dropRetry(a);
+      this.lifecycle.forgetPrompt(a);
     }
   }
 
@@ -552,22 +565,57 @@ export class Workspace {
     this.cb?.onMessageDone(this.id, id, status, content, events, patch);
   }
 
-  private pushMessage(msg: Message): void {
+  findInput(clientMessageId: string): string | undefined {
+    return this.inputs.get(clientMessageId);
+  }
+
+  historyPage(before: number, limit: number): { messages: Message[]; hasMore: boolean } {
+    this.timeline ??= this.messages.slice().sort((a, b) => a.timestamp - b.timestamp);
+    return historyPage(this.timeline, before, limit);
+  }
+
+  private indexMessage(msg: Message, messages: Message[], index: number): void {
+    if (this.timeline && this.timeline !== messages) {
+      insertByTime(this.timeline, msg);
+    } else if (this.timeline && index && messages[index - 1].timestamp > msg.timestamp) {
+      this.timeline = undefined;
+    }
+    if (msg.kind === "user" && !msg.from && msg.clientMessageId !== undefined) {
+      this.inputs.set(msg.clientMessageId, msg.id);
+    }
+  }
+
+  private removeMessage(index: number): void {
+    const [msg] = this.messages.splice(index, 1);
+    if (msg.clientMessageId !== undefined) this.inputs.delete(msg.clientMessageId);
+    if (this.timeline && this.timeline !== this.messages) {
+      this.timeline.splice(this.timeline.indexOf(msg), 1);
+    }
+  }
+
+  private pushMessage(msg: Message, receipt?: InputReceipt): void {
+    if (receipt) msg.clientMessageId = receipt.clientMessageId;
+    this.indexMessage(msg, this.messages, this.messages.length);
     this.messages.push(msg);
     if (msg.timestamp > this.lastActivityAt) this.lastActivityAt = msg.timestamp;
     this.unseen++;
     this.cb?.onNewMessage(this.id, msg);
+    receipt?.accepted(msg.id);
   }
 
   // Drop the history from memory (it stays on disk). Only meaningful for an
   // idle workspace; the server persists before calling this.
   unloadMessages(): void {
     this.messages = [];
+    this.inputs.clear();
+    this.timeline = this.messages;
     this.messagesLoaded = false;
     for (const entry of this.agents.values()) entry.currentMsg = null;
   }
 
   setMessages(messages: Message[]): void {
+    this.inputs.clear();
+    this.timeline = messages;
     let kept = 0;
     for (const m of messages) {
       if (!this.messagesLoaded) {
@@ -590,6 +638,7 @@ export class Workspace {
         }
       }
       if (m.events) normalizeEvents(m.events);
+      this.indexMessage(m, messages, kept);
       messages[kept++] = m;
     }
     messages.length = kept;
@@ -650,12 +699,7 @@ export class Workspace {
 
   private ensureAgentMsg(entry: AgentEntry): Message {
     if (!entry.currentMsg) {
-      // A turn the CLI started itself: no prompt of ours to retry, unless
-      // one is still waiting for its retry.
-      if (!entry.retryPending) {
-        entry.lastPrompt = undefined;
-        entry.retryTaskIds = undefined;
-      }
+      this.lifecycle.forgetPrompt(entry);
       entry.currentMsg = this.makeAgentMsg(entry.info.id);
       if (entry.turnContext) {
         entry.currentMsg.context = entry.turnContext;
@@ -739,6 +783,13 @@ export class Workspace {
       }
     }
     return null;
+  }
+
+  private endReply(entry: AgentEntry, outcome: "result" | "error"): void {
+    this.lifecycle.ended(entry, outcome);
+    entry.currentMsg = null;
+    entry.turnContext = undefined;
+    this.cb?.onAgentIdle?.(this.id, entry.info.id);
   }
 
   private createEventHandler(agentId: string): (event: StreamEvent) => void {
@@ -866,24 +917,12 @@ export class Workspace {
             entry.currentMsg.events,
             Object.keys(patch).length ? patch : undefined,
           );
-          // A turn the model answered while a retry waits (a wake-up, a
-          // task's report): the limit is over. That turn saw the cut prompt,
-          // so the retry carries on rather than sending it again, and now.
-          if (entry.retryPending && answered(entry.currentMsg)) {
-            entry.lastPrompt = undefined;
-            entry.pausedUntil = Date.now();
-          }
         }
-        entry.currentMsg = null;
-        entry.turnContext = undefined;
-        this.cb?.onAgentIdle?.(this.id, agentId);
-        setTimeout(() => this.afterTurn(agentId), 0);
+        this.endReply(entry, "result");
       } else if (event.kind === "error") {
         // The error is an event (rendered as a red banner where it
         // happened); appending it to the text as well showed it twice.
         const msg = this.ensureAgentMsg(entry);
-        // The model saw the prompt a waiting retry would send: it carries on.
-        if (entry.retryPending && answered(msg)) entry.lastPrompt = undefined;
         msg.status = "error";
         event.contentOffset = msg.content.length;
         msg.events!.push(event);
@@ -895,10 +934,7 @@ export class Workspace {
           msg.events,
           msg.context ? { context: msg.context } : undefined,
         );
-        entry.currentMsg = null;
-        entry.turnContext = undefined;
-        this.cb?.onAgentIdle?.(this.id, agentId);
-        setTimeout(() => this.afterTurn(agentId), 0);
+        this.endReply(entry, "error");
       } else if (event.kind === "subagent_progress" || event.kind === "subagent_done") {
         const msg = this.ensureAgentMsg(entry);
         this.handleSubagentOnMsg(msg, event);
@@ -989,35 +1025,22 @@ export class Workspace {
     session.on("steered", (inputId: string) => this.steered(agentId, inputId));
     session.on("unread", (ids: string[]) => this.unread(ids));
     session.on("quota", (limits: RateLimitSnapshot) => this.cb?.onCodexQuota?.(limits));
-    session.on("backgroundTasks", () => {
+    const backgroundChanged = () => {
       const entry = this.agents.get(agentId);
-      if (entry) this.cb?.onAgentUpdated?.(this.id, this.agentInfo(entry), true);
-      this.syncTaskWatchdog(agentId);
-    });
-    session.on("wake", () => {
-      const entry = this.agents.get(agentId);
-      if (entry) this.cb?.onAgentUpdated?.(this.id, this.agentInfo(entry), true);
-      this.syncTaskWatchdog(agentId);
-    });
+      if (!entry) return;
+      this.cb?.onAgentUpdated?.(this.id, this.agentInfo(entry), true);
+      this.lifecycle.watch(entry);
+    };
+    session.on("backgroundTasks", backgroundChanged);
+    session.on("wake", backgroundChanged);
     session.on("wakeDue", () => this.dequeueNext(agentId));
     session.on("runState", (state: RunState) => {
       const entry = this.agents.get(agentId);
-      if (entry) entry.runState = state;
-      if (entry?.input) {
-        if (state === "working") delete entry.input.stopped;
-        if (state === "waiting" || state === "sleeping") entry.input.waiting = true;
-        else delete entry.input.waiting;
-      }
+      if (!entry) return;
+      this.lifecycle.stateChanged(entry, state);
       this.cb?.onAgentState?.(this.id, agentId, state);
       // The pending wake-up (and its time) comes and goes with the state.
-      if (entry) this.cb?.onAgentUpdated?.(this.id, this.agentInfo(entry), true);
-      if (entry && state !== "working" && !entry.session.isRunning) {
-        this.finishTaskCheck(entry);
-      }
-      this.syncTaskWatchdog(agentId);
-      // A turn a session's abort ended has no terminal event; this is the
-      // one signal that the queue may move.
-      if (state === "idle") setTimeout(() => this.dequeueNext(agentId), 0);
+      this.cb?.onAgentUpdated?.(this.id, this.agentInfo(entry), true);
     });
     session.on("activity", (activity: string | null) => {
       const entry = this.agents.get(agentId);
@@ -1058,7 +1081,7 @@ export class Workspace {
     if (!entry) return null;
 
     this.releaseSession(agentId, entry);
-    this.finalizeAbort(entry, false);
+    this.finalizeAbort(entry);
     this.agents.delete(agentId);
 
     if (entry.info.isDefault && this.agents.size > 0) {
@@ -1068,37 +1091,41 @@ export class Workspace {
     // What another session sent waits for the agent that takes over; the
     // sender was told it was queued and expects an answer.
     const heir = this.resolveAgent();
-    const queued = this.messages.filter((m) => m.status === "queued" && m.queuedFor === agentId);
-    for (const m of queued) {
-      if (!heir || !m.from) continue;
-      m.queuedFor = heir.info.id;
-      delete m.steering;
-      this.changed.add(m.id);
+    const dropped: string[] = [];
+    let transferred = false;
+    for (let i = this.messages.length - 1; i >= 0; i--) {
+      const m = this.messages[i];
+      if (m.status !== "queued" || m.queuedFor !== agentId) continue;
+      if (!heir || !m.from) {
+        dropped.push(m.id);
+        this.removeMessage(i);
+      } else {
+        m.queuedFor = heir.info.id;
+        delete m.steering;
+        this.changed.add(m.id);
+        transferred = true;
+      }
     }
-    const dropped = queued.filter((m) => m.queuedFor === agentId).map((m) => m.id);
-    this.messages = this.messages.filter((m) => !dropped.includes(m.id));
-    if (heir && dropped.length < queued.length) {
-      setTimeout(() => this.dequeueNext(heir.info.id), 0);
-    }
+    if (heir && transferred) this.lifecycle.schedule(heir, "queue");
 
     this.pushSystemMessage(`${entry.info.avatar} **${entry.info.name}** left the team`);
-    return dropped;
+    return dropped.reverse();
   }
 
   // Stopped first, detached after: stopping closes the agent's open cards
   // through its own events.
   private releaseSession(agentId: string, entry: AgentEntry): void {
-    this.clearTaskWatchdog(entry, true);
     const host = this.hostRegistry.get(this.hostId);
     if (host) host.destroySession(agentId);
     else entry.session.abort();
     entry.session.removeAllListeners();
+    this.lifecycle.stop(entry, "release");
   }
 
   // The workspace is being deleted: stop every session and let the host
   // forget it, without starting anything still queued.
   dispose(): void {
-    this.disposed = true;
+    this.shutdown = "disposed";
     for (const [agentId, entry] of this.agents) this.releaseSession(agentId, entry);
     this.agents.clear();
   }
@@ -1119,189 +1146,10 @@ export class Workspace {
     return first.done ? null : first.value;
   }
 
-  // A slash command handled here answers locally (string), rewrites the
-  // prompt that goes to the agent ({ forward }), or is not ours (null).
-  private tryHandleCommand(text: string, agent: AgentEntry): CommandOutcome | Promise<string> {
-    if (!text.startsWith("/")) return null;
-    if (text === "/usage" || text === "/cost" || text === "/context") {
-      return this.sessionInfo(text, agent);
+  private restoreForInput(): void {
+    if (this.isArchived && !this.cb?.restoreForInput?.(this)) {
+      throw new Error("Workspace history unavailable");
     }
-    if (text === "/effort" || text.startsWith("/effort ")) {
-      return this.handleEffortCommand(text.slice("/effort".length).trim(), agent);
-    }
-    if (text === "/model" || text.startsWith("/model ")) {
-      return this.handleModelCommand(text.slice("/model".length).trim(), agent);
-    }
-    if (text === "/fast" || text.startsWith("/fast ")) {
-      return this.handleFastCommand(text.slice("/fast".length).trim(), agent);
-    }
-    // agy keeps goals itself: its /goal goes through as typed.
-    const agy = backendForModel(agent.info.model) === "agy";
-    if (!agy && (text === "/goal" || text.startsWith("/goal "))) {
-      return this.handleGoalCommand(text.slice("/goal".length).trim(), agent);
-    }
-    return null;
-  }
-
-  private async sessionInfo(command: string, agent: AgentEntry): Promise<string> {
-    const context = command === "/context";
-    const data = context
-      ? await agent.session.getContextUsage?.()
-      : await agent.session.getUsageInfo?.();
-    if (!data) return "No active session — send a message first to start a session.";
-    return context ? formatContextUsage(data) : formatUsageInfo(data);
-  }
-
-  private handleFastCommand(arg: string, agent: AgentEntry): string {
-    const model = agent.info.model;
-    const name = agent.info.name;
-    if (!supportsFastMode(model) || !agent.session.setFastMode) {
-      return `**${name}** (${model}) does not support fast mode.`;
-    }
-    const current = Boolean(agent.session.getState().config.fast);
-    const want = arg === "" ? !current : arg.toLowerCase();
-    if (want !== true && want !== false && want !== "on" && want !== "off") {
-      return `Usage: \`/fast [on|off]\` — fast mode for **${name}** is currently **${current ? "on" : "off"}**.`;
-    }
-    const on = want === true || want === "on";
-    if (on === current) {
-      return `Fast mode for **${name}** is already **${on ? "on" : "off"}**.`;
-    }
-    agent.session.setFastMode(on);
-    this.cb?.onAgentUpdated?.(this.id, this.agentInfo(agent));
-    const cost = on ? " Faster responses at higher usage." : "";
-    return `Fast mode for **${name}** turned **${on ? "on" : "off"}**.${cost} ${this.appliesWhen(agent)}`;
-  }
-
-  // Codex goals: the objective lives in the codex thread (create_goal /
-  // update_goal tools), so setting or clearing one is a prompt to the agent;
-  // the server only remembers the text for display.
-  private handleGoalCommand(arg: string, agent: AgentEntry): CommandOutcome {
-    const name = agent.info.name;
-    if (backendForModel(agent.info.model) !== "codex" || !agent.session.setGoal) {
-      return `**${name}** (${agent.info.model}) does not support goals; they are a Codex feature.`;
-    }
-    const current = agent.session.getState().config.goal ?? null;
-    if (arg === "" || arg.toLowerCase() === "show") {
-      return current
-        ? `**${name}** is pursuing the goal:\n\n> ${current.replace(/\n/g, "\n> ")}\n\nUse \`/goal <objective>\` to replace it or \`/goal clear\` to end it.`
-        : `**${name}** has no active goal. Use \`/goal <objective>\` to set one.`;
-    }
-    if (arg.toLowerCase() === "clear") {
-      if (!current) return `**${name}** has no active goal.`;
-      agent.session.setGoal(null);
-      this.cb?.onAgentUpdated?.(this.id, this.agentInfo(agent));
-      return {
-        forward:
-          "The user ended the current goal. Mark it complete with the update_goal tool " +
-          "(if this thread has no goal, just say so), summarise where things stand, and stop.",
-      };
-    }
-    agent.session.setGoal(arg);
-    this.cb?.onAgentUpdated?.(this.id, this.agentInfo(agent));
-    return {
-      forward:
-        "Start a goal for this thread with the create_goal tool using the objective below, " +
-        "then begin working toward it. If the create_goal tool is not available, say so and " +
-        "treat the objective as your standing task for this session instead.\n\n" +
-        `Objective:\n${arg}`,
-    };
-  }
-
-  // A session is a transcript, not tied to a model: the next turn resumes it
-  // on the new one. Only within a backend (a Codex thread is not a Claude
-  // session, nor a Cursor agent), and only where the session can change it.
-  private handleModelCommand(arg: string, agent: AgentEntry): string {
-    const { name, model: current } = agent.info;
-    const backend = backendForModel(current);
-    const choices = MODEL_OPTIONS.filter((m) => m.backend === backend);
-    const label = (id: string) => MODEL_OPTIONS.find((m) => m.id === id)?.label ?? id;
-    if (!arg) {
-      return [
-        `**${name}** runs on **${label(current)}** (\`${current}\`).`,
-        `Available: ${choices.map((m) => (m.id === current ? `**${m.id}**` : `\`${m.id}\``)).join(" · ")}`,
-        "",
-        "Use `/model <id>` to switch; the conversation carries over.",
-      ].join("\n");
-    }
-    const next = arg;
-    if (next === current) return `**${name}** already runs on **${label(current)}**.`;
-    if (backendForModel(next) !== backend) {
-      const [kind, of] = {
-        claude: ["Claude session", "Claude"],
-        codex: ["Codex thread", "Codex"],
-        cursor: ["Cursor agent", "Cursor"],
-        agy: ["agy conversation", "agy"],
-      }[backend];
-      return `**${name}** cannot move to \`${next}\`: a ${kind} continues only on a ${of} model.`;
-    }
-    if (!agent.session.setModel) {
-      return `**${name}** cannot switch models; add an agent on \`${next}\` instead.`;
-    }
-    // The effort carries over where the new model declares it, else it starts
-    // as a fresh agent on that model would; fast mode where it has one.
-    const declared = effortLevelsForModel(next);
-    const effort = agent.session.getState().config.effort;
-    const keep =
-      effort && declared.includes(effort) ? effort : (defaultEffortForModel(next) ?? undefined);
-    const fast = Boolean(agent.session.getState().config.fast) && supportsFastMode(next);
-    agent.session.setModel(next, keep, fast);
-    agent.session.setProviderEnv?.(this.cb?.sessionEnv?.(next, agent.info.account));
-    agent.info.model = next;
-    this.cb?.onAgentUpdated?.(this.id, this.agentInfo(agent));
-    const known = MODEL_OPTIONS.some((m) => m.id === next);
-    return [
-      `**${name}** moves from ${label(current)} to **${label(next)}**; the conversation carries over. ${this.appliesWhen(agent)}`,
-      ...(known
-        ? []
-        : [
-            "",
-            `\`${next}\` is not in the model list: if the CLI does not know it, the next turn fails.`,
-          ]),
-    ].join("\n");
-  }
-
-  private handleEffortCommand(arg: string, agent: AgentEntry): string {
-    const model = agent.info.model;
-    const levels = effortLevelsForModel(model);
-    if (levels.length === 0) {
-      return `**${agent.info.name}** (${model}) does not support effort levels.`;
-    }
-
-    const current = agent.session.getState().config.effort;
-    const levelList = levels.map((l) => (l === current ? `**${l}**` : `\`${l}\``)).join(" · ");
-
-    if (!arg) {
-      return [
-        `**${agent.info.name}** (${model})`,
-        `Effort: ${current ?? "*(default)*"}`,
-        `Available: ${levelList}`,
-        "",
-        "Use `/effort <level>` to change it.",
-      ].join("\n");
-    }
-
-    const level = arg.toLowerCase();
-    if (!levels.includes(level)) {
-      return `Invalid effort level \`${arg}\` for ${model}. Available: ${levelList}`;
-    }
-    if (level === current) {
-      return `Effort for **${agent.info.name}** is already **${level}**.`;
-    }
-    if (!agent.session.setEffort) {
-      return `**${agent.info.name}** does not support changing the effort level.`;
-    }
-
-    agent.session.setEffort(level);
-    this.cb?.onAgentUpdated?.(this.id, this.agentInfo(agent));
-    return `Effort for **${agent.info.name}** set to **${level}**${current ? ` (was ${current})` : ""}. ${this.appliesWhen(agent)}`;
-  }
-
-  private appliesWhen(agent: AgentEntry): string {
-    const state = this.agentState(agent);
-    return agent.session.optionsPending && (state === "waiting" || state === "sleeping")
-      ? `Applies once **${agent.info.name}** has no background work or pending wake-up.`
-      : "Applies from the next message.";
   }
 
   async sendMessage(
@@ -1309,19 +1157,27 @@ export class Workspace {
     target?: string,
     images?: Array<{ name: string; url: string; path: string }>,
     quote?: { messageId: string; agentId: string | null; content: string },
+    receipt?: InputReceipt,
   ): Promise<void> {
+    if (receipt) {
+      const previous = this.findInput(receipt.clientMessageId);
+      if (previous !== undefined) {
+        receipt.accepted(previous);
+        return;
+      }
+    }
     const mention = recipientMention(content, (token) => this.resolveAgent(token));
     const agent = target || !mention ? this.resolveAgent(target) : mention.agent;
     if (!agent) {
       const name = target || mention?.token;
       throw new Error(name ? `Agent not found: ${name}` : "No default agent");
     }
+    this.restoreForInput();
     let cleanContent = mention?.agent === agent ? withoutMention(content, mention) : content;
 
     // Admit prompts synchronously so a following forward cannot overtake this input.
-    const outcome = this.tryHandleCommand(cleanContent.trim(), agent);
-    const cmdResult = outcome instanceof Promise ? await outcome : outcome;
-    if (typeof cmdResult === "string") {
+    const outcome = this.commands.handle(cleanContent.trim(), agent);
+    if (typeof outcome === "string" || typeof outcome === "function") {
       const userMsg: Message = {
         id: genId("msg"),
         kind: "user",
@@ -1330,8 +1186,9 @@ export class Workspace {
         timestamp: Date.now(),
         status: "done",
       };
-      this.pushMessage(userMsg);
+      this.pushMessage(userMsg, receipt);
 
+      const cmdResult = typeof outcome === "string" ? outcome : await outcome();
       const agentMsg = this.makeAgentMsg(agent.info.id);
       agentMsg.content = cmdResult;
       agentMsg.status = "done";
@@ -1339,7 +1196,7 @@ export class Workspace {
       this.finished(agentMsg.id, "done", cmdResult);
       return;
     }
-    if (cmdResult) cleanContent = cmdResult.forward;
+    if (outcome) cleanContent = outcome.forward;
 
     const msgImages = images?.map(({ name, url }) => ({ name, url }));
 
@@ -1367,34 +1224,23 @@ export class Workspace {
       prompt = `[User attached image(s). Use the Read tool to view:\n${refs}]\n\n${prompt || "Please look at the attached image(s)."}`;
     }
 
-    const msg = this.postInput(agent, prompt, {
-      content,
-      images: msgImages?.length ? msgImages : undefined,
-      forwardRef,
-    });
-    if (msg.steering) await this.steer(agent, msg);
-    else if (msg.status !== "queued") await this.dispatchPrompt(agent, prompt, msg);
+    return this.postInput(
+      agent,
+      prompt,
+      { content, images: msgImages?.length ? msgImages : undefined, forwardRef },
+      receipt,
+    ).pending;
   }
 
   private postInput(
     agent: AgentEntry,
     prompt: string,
     input: Pick<Message, "content" | "images" | "forwardRef" | "from">,
+    receipt?: InputReceipt,
     allowSteer = true,
-  ): Message {
-    // A user writing prompts an immediate retry of a refused prompt, but
-    // supersedes a carry-on or a background health check.
-    let retried = false;
-    const resume = !input.from && agent.retryPending;
-    if (resume) {
-      if (!agent.lastPrompt || agent.retryTaskIds) this.dropRetry(agent);
-      else retried = this.retryLast(agent.info.id);
-    }
-    const { session } = agent;
-    const waiting = retried || this.held(agent) || this.hasQueuedMessage(agent.info.id);
-    const queued = session.isRunning || waiting;
-    const steering =
-      allowSteer && !waiting && session.isRunning && session.steer && session.canSteer !== false;
+  ): { status: "sent" | "queued" | "steered"; pending?: Promise<void> } {
+    const route = this.lifecycle.admit(agent, !input.from, allowSteer);
+    const queued = route !== "send";
     const msg: Message = {
       id: genId("msg"),
       kind: "user",
@@ -1403,14 +1249,20 @@ export class Workspace {
       timestamp: Date.now(),
       status: queued ? "queued" : "done",
       ...(queued && { queuedFor: agent.info.id, queuedPrompt: prompt }),
-      ...(steering && { steering: true }),
+      ...(route === "steer" && { steering: true }),
     };
-    this.pushMessage(msg);
-    if (queued) {
-      if (resume && !retried && !session.isRunning) this.dequeueNext(agent.info.id);
-      else this.syncTaskWatchdog(agent.info.id);
+    this.pushMessage(msg, receipt);
+    if (route === "send") {
+      return {
+        status: "sent",
+        pending: this.lifecycle.start(agent, { kind: "input", prompt, message: msg }),
+      };
     }
-    return msg;
+    if (route === "steer") return { status: "steered", pending: this.steer(agent, msg) };
+    if (route === "retry") this.retryLast(agent.info.id);
+    else if (route === "resume") this.dequeueNext(agent.info.id);
+    else this.lifecycle.watch(agent);
+    return { status: "queued" };
   }
 
   // A message handed to the running turn stays queued until the model reads
@@ -1425,37 +1277,33 @@ export class Workspace {
     this.dequeueNext(agent.info.id);
   }
 
-  // The model read a steered message: what follows answers it, as a reply
-  // of its own under it.
-  private steered(agentId: string, inputId: string): void {
-    const entry = this.agents.get(agentId);
-    const msg = this.messages.find((m) => m.id === inputId);
-    if (!entry || !msg) return;
+  private promote(msg: Message): void {
     delete msg.steering;
     delete msg.queuedFor;
     delete msg.queuedPrompt;
     msg.status = "done";
     this.finished(msg.id, "done", msg.content);
+  }
+
+  // The model read a steered message: what follows answers it, as a reply
+  // of its own under it.
+  private steered(agentId: string, inputId: string): void {
+    const entry = this.agents.get(agentId);
+    const msg = this.messages.find((m) => m.id === inputId);
+    if (!entry || !msg?.steering || msg.queuedFor !== agentId) return;
+    this.promote(msg);
     const current = entry.currentMsg;
     if (current && !current.content.trim() && !current.events?.length) {
       // Read with the prompt, before any output: the empty reply goes.
-      this.messages = this.messages.filter((m) => m !== current);
+      this.removeMessage(this.messages.indexOf(current));
       if (entry.input) entry.input.replies = entry.input.replies.filter((id) => id !== current.id);
       this.cb?.onMessageRemoved?.(this.id, current.id);
-    } else if (current) {
-      this.settle(current);
+      entry.currentMsg = null;
     }
     // The model has seen every prompt so far: a usage limit from here on
     // is retried by carrying on, not by sending one of them again.
-    if (!entry.retryPending) {
-      entry.lastPrompt = undefined;
-      entry.retryTaskIds = undefined;
-    }
-    entry.input = { id: msg.id, replies: [] };
-    if (msg.from) entry.delivered = entry.input;
-    entry.currentMsg = this.makeAgentMsg(agentId);
-    entry.input.replies.push(entry.currentMsg.id);
-    this.pushMessage(entry.currentMsg);
+    this.lifecycle.forgetPrompt(entry);
+    this.openReply(entry, msg, true);
   }
 
   // Steered messages a turn ended without reading: the queue's again, and
@@ -1466,7 +1314,7 @@ export class Workspace {
     for (const m of back) {
       delete m.steering;
       if (this.projectLink?.unreported && (m.from?.role === "lead" || m.from?.role === "panel")) {
-        this.messages.splice(this.messages.indexOf(m), 1);
+        this.removeMessage(this.messages.indexOf(m));
         this.cb?.onMessageRemoved?.(this.id, m.id);
       } else {
         this.finished(m.id, "queued", m.content);
@@ -1489,340 +1337,47 @@ export class Workspace {
   deliver(text: string, from: MessageOrigin, prompt: string): "sent" | "queued" | "steered" {
     const agent = this.resolveAgent();
     if (!agent) throw new Error(`"${this.name}" has no agent to take the message`);
-    const msg = this.postInput(agent, prompt, { content: text, from });
-    if (msg.status !== "queued") {
-      void this.dispatchPrompt(agent, prompt, msg);
-      return "sent";
-    }
-    if (!msg.steering) return "queued";
-    void this.steer(agent, msg);
-    return "steered";
+    return this.postInput(agent, prompt, { content: text, from }).status;
   }
 
-  // `banner` opens the reply of a turn no message of the user's started.
-  private async dispatchPrompt(
-    agent: AgentEntry,
-    prompt: string,
-    input?: Message,
-    banner?: StreamEvent,
-    retryTaskIds?: Set<string>,
-  ): Promise<void> {
-    this.clearTaskWatchdog(agent);
-    agent.lastPrompt = prompt;
-    agent.retryTaskIds = retryTaskIds;
+  private openReply(agent: AgentEntry, input?: Message, steered = false): void {
+    if (input?.status === "queued") this.promote(input);
     if (input) {
       agent.input = { id: input.id, replies: [] };
       if (input.from) agent.delivered = agent.input;
     }
-    this.cb?.onAgentBusy?.(this.id, agent.info.id);
+    if (!steered) this.cb?.onAgentBusy?.(this.id, agent.info.id);
 
     if (agent.currentMsg) this.settle(agent.currentMsg);
     agent.currentMsg = this.makeAgentMsg(agent.info.id);
     agent.input?.replies.push(agent.currentMsg.id);
     this.pushMessage(agent.currentMsg);
-    if (banner) agent.handler(banner);
-
-    try {
-      await agent.session.send(prompt);
-    } catch (err) {
-      console.error("[dispatchPrompt]", err);
-      agent.handler({
-        kind: "error",
-        content: `[send failed] ${err instanceof Error ? err.message : String(err)}`,
-      });
-    }
-  }
-
-  // A turn ended. A retry that fell due while it ran goes now, through the
-  // process already up: the start slots space new ones (the server's timer).
-  private afterTurn(agentId: string): void {
-    const entry = this.agents.get(agentId);
-    if (entry) this.finishTaskCheck(entry);
-    if (entry?.retryPending && Date.now() >= (entry.pausedUntil ?? 0) && this.retryLast(agentId)) {
-      return;
-    }
-    this.dequeueNext(agentId);
   }
 
   // Runs whenever an agent becomes idle: promote the oldest queued message
   // for that agent and dispatch its stored prompt.
   dequeueNext(agentId: string): void {
-    const entry = this.agents.get(agentId);
-    if (this.disposed || this.isArchived || !this.messagesLoaded) return;
-    if (!entry || entry.session.isRunning) return;
-    if (this.held(entry)) {
-      this.syncTaskWatchdog(agentId);
-      return;
-    }
-    const msg = this.messages.find(
-      (m) => m.status === "queued" && m.queuedFor === agentId && !m.steering,
-    );
-    if (!msg) {
-      // After the queue, as the CLI orders its own wake-ups.
-      const wake = entry.session.wakeDue ? entry.session.takeWake?.() : null;
-      if (wake) {
-        void this.dispatchPrompt(entry, wake.prompt, undefined, {
-          kind: "notice",
-          level: "wakeup",
-          content:
-            wake.banner ??
-            "Scheduled wake-up fired — sent by the panel: the CLI process that held it is gone.",
-        });
-        return;
-      }
-      this.syncTaskWatchdog(agentId);
-      return;
-    }
-    const prompt = msg.queuedPrompt ?? msg.content;
-    msg.status = "done";
-    delete msg.queuedPrompt;
-    delete msg.queuedFor;
-    this.finished(msg.id, "done", msg.content);
-    void this.dispatchPrompt(entry, prompt, msg);
-  }
-
-  private taskCheckIntervalsMs(): number[] {
-    const cfg = this.cb?.taskCheckIntervalsMs;
-    if (typeof cfg === "function") return cfg();
-    return cfg ?? DEFAULT_TASK_CHECK_INTERVALS_MS;
-  }
-
-  refreshTaskWatchdogs(): void {
-    for (const agentId of this.agents.keys()) this.syncTaskWatchdog(agentId);
-  }
-
-  private clearTaskWatchdog(entry: AgentEntry, reset = false): void {
-    if (entry.taskCheckTimer) {
-      clearTimeout(entry.taskCheckTimer);
-      entry.taskCheckTimer = undefined;
-    }
-    if (reset) {
-      entry.taskChecks?.clear();
-      entry.checkingTaskIds = undefined;
-      if (entry.retryTaskIds) {
-        this.dropRetry(entry);
-        entry.retryTaskIds = undefined;
-      }
-    }
-  }
-
-  private finishTaskCheck(entry: AgentEntry): void {
-    if (!entry.checkingTaskIds) return;
-    const now = Date.now();
-    for (const id of entry.checkingTaskIds) {
-      const state = entry.taskChecks?.get(id);
-      if (state) state.lastCheckAt = now;
-    }
-    entry.checkingTaskIds = undefined;
-  }
-
-  private checkableBackgroundTasks(
-    session: HostSessionHandle,
-    includeOutput = false,
-  ): Array<{ task: BackgroundTask; info: BackgroundTaskCheck | null }> {
-    const out: Array<{ task: BackgroundTask; info: BackgroundTaskCheck | null }> = [];
-    for (const task of session.backgroundTaskList ?? []) {
-      const info = session.backgroundTaskCheck?.(task.id, includeOutput) ?? null;
-      const checkable = info
-        ? info.checkable
-        : task.type === "local_bash" || task.type === "local_monitor" || task.type === "monitor";
-      if (checkable) out.push({ task, info });
-    }
-    return out;
+    this.lifecycle.advance(agentId, "queue");
   }
 
   hasQueuedMessage(agentId: string): boolean {
-    return this.messages.some(
-      (m) => m.status === "queued" && m.queuedFor === agentId && !m.steering,
-    );
+    return !!this.lifecycle.queued(agentId);
   }
 
-  private syncTaskWatchdog(agentId: string): void {
-    const entry = this.agents.get(agentId);
-    if (!entry) return;
-    this.clearTaskWatchdog(entry);
-    const intervals = this.taskCheckIntervalsMs();
-    if (this.disposed || intervals.length === 0) return;
-
-    const checkable = this.checkableBackgroundTasks(entry.session, false);
-    const liveIds = new Set(checkable.map((c) => c.task.id));
-    if (entry.taskChecks) {
-      for (const id of [...entry.taskChecks.keys()]) {
-        if (!liveIds.has(id)) entry.taskChecks.delete(id);
-      }
-    }
-    if (checkable.length === 0) return;
-
-    const now = Date.now();
-    entry.taskChecks ??= new Map();
-    for (const { task } of checkable) {
-      if (!entry.taskChecks.has(task.id)) {
-        entry.taskChecks.set(task.id, {
-          checks: 0,
-          firstSeenAt: now,
-          lastCheckAt: now,
-        });
-      }
-    }
-
-    if (
-      entry.session.isRunning ||
-      entry.currentMsg?.status === "streaming" ||
-      this.held(entry) ||
-      entry.session.wakeDue ||
-      this.hasQueuedMessage(agentId)
-    ) {
-      return;
-    }
-
-    let dueAt = Infinity;
-    for (const { task } of checkable) {
-      const state = entry.taskChecks.get(task.id)!;
-      if (state.checks < intervals.length) {
-        const nextAt = state.lastCheckAt + intervals[state.checks];
-        if (nextAt < dueAt) dueAt = nextAt;
-      }
-    }
-    if (!Number.isFinite(dueAt)) return;
-
-    const graceMs = Math.min(30_000, intervals[0]);
-    let delay = dueAt <= now ? graceMs : dueAt - now;
-    const wakeWindow = Math.min(60_000, intervals[0]);
-    const wake = entry.session.wake;
-    if (wake && wake.at >= now && wake.at <= now + delay + wakeWindow) {
-      delay = Math.max(delay, wake.at - now + wakeWindow);
-    }
-
-    entry.taskCheckTimer = setTimeout(
-      () => {
-        entry.taskCheckTimer = undefined;
-        this.runTaskWatchdog(agentId);
-      },
-      Math.min(delay, MAX_TIMEOUT_MS),
-    );
-    entry.taskCheckTimer.unref?.();
-  }
-
-  private dispatchTaskHealthCheck(
-    entry: AgentEntry,
-    tasks: Array<{ task: BackgroundTask; info: BackgroundTaskCheck | null }>,
-    incrementChecks: boolean,
-  ): boolean {
-    const intervals = this.taskCheckIntervalsMs();
-    if (intervals.length === 0 || tasks.length === 0) return false;
-    const now = Date.now();
-    entry.taskChecks ??= new Map();
-    const checkingIds = new Set<string>();
-    const items: TaskHealthItem[] = [];
-    for (const { task } of tasks) {
-      let state = entry.taskChecks.get(task.id);
-      if (!state) {
-        state = { checks: 0, firstSeenAt: now, lastCheckAt: now };
-        entry.taskChecks.set(task.id, state);
-      }
-      if (incrementChecks) state.checks += 1;
-      state.lastCheckAt = now;
-      checkingIds.add(task.id);
-      const info = entry.session.backgroundTaskCheck?.(task.id, true) ?? null;
-      const startedAt = task.since > 0 ? task.since : state.firstSeenAt;
-      items.push({
-        task,
-        info,
-        checkNum: Math.max(1, state.checks),
-        maxChecks: intervals.length,
-        elapsedMs: Math.max(0, now - startedAt),
-      });
-    }
-    entry.checkingTaskIds = checkingIds;
-
-    const { banner, prompt } = formatTaskHealthCheck(items, now);
-    void this.dispatchPrompt(
-      entry,
-      prompt,
-      undefined,
-      {
-        kind: "notice",
-        level: "wakeup",
-        content: banner,
-      },
-      new Set(checkingIds),
-    );
-    return true;
-  }
-
-  private runTaskWatchdog(agentId: string): void {
-    const entry = this.agents.get(agentId);
-    const intervals = this.taskCheckIntervalsMs();
-    if (this.disposed || !entry || intervals.length === 0) return;
-    if (
-      entry.session.isRunning ||
-      entry.currentMsg?.status === "streaming" ||
-      this.held(entry) ||
-      entry.session.wakeDue ||
-      this.hasQueuedMessage(agentId)
-    ) {
-      this.syncTaskWatchdog(agentId);
-      return;
-    }
-
-    const now = Date.now();
-    const checkable = this.checkableBackgroundTasks(entry.session, false);
-    const liveIds = new Set(checkable.map((c) => c.task.id));
-    if (entry.taskChecks) {
-      for (const id of [...entry.taskChecks.keys()]) {
-        if (!liveIds.has(id)) entry.taskChecks.delete(id);
-      }
-    }
-    if (checkable.length === 0 || !entry.taskChecks) return;
-
-    const batchWindow = Math.min(5_000, Math.max(50, Math.floor(intervals[0] / 4)));
-    const due = checkable.filter(({ task }) => {
-      const state = entry.taskChecks!.get(task.id);
-      return (
-        state != null &&
-        state.checks < intervals.length &&
-        state.lastCheckAt + intervals[state.checks] <= now + batchWindow
-      );
-    });
-    if (due.length === 0) {
-      this.syncTaskWatchdog(agentId);
-      return;
-    }
-
-    this.dispatchTaskHealthCheck(entry, due, true);
+  refreshTaskWatchdogs(): void {
+    for (const entry of this.agents.values()) this.lifecycle.watch(entry);
   }
 
   // Hold an agent's queue until `until`; with `retry`, a rate-limit backoff
   // that only retryLast ends.
   pauseAgent(agentId: string, until: number, retry = false): void {
-    const entry = this.agents.get(agentId);
-    if (!entry) return;
-    entry.pausedUntil = until;
-    entry.retryPending = retry;
-    this.syncTaskWatchdog(agentId);
+    this.lifecycle.pause(agentId, until, retry);
   }
 
   // A spacing pause is over: lift it and move the queue. Its timer can fire
   // a millisecond before Date.now() reaches the end of the pause.
   endPause(agentId: string): void {
-    const entry = this.agents.get(agentId);
-    if (!entry || entry.retryPending) return;
-    entry.pausedUntil = undefined;
-    this.dequeueNext(agentId);
-  }
-
-  private held(entry: AgentEntry): boolean {
-    return !!entry.retryPending || (!!entry.pausedUntil && Date.now() < entry.pausedUntil);
-  }
-
-  private dropRetry(entry: AgentEntry): void {
-    if (!entry.retryPending) return;
-    entry.retryPending = false;
-    entry.pausedUntil = undefined;
-    if (entry.retryTaskIds) {
-      entry.retryTaskIds = undefined;
-      entry.lastPrompt = undefined;
-    }
+    this.lifecycle.endPause(agentId);
   }
 
   // Rate-limit recovery, if a retry is still pending (a stop or an archive
@@ -1830,38 +1385,7 @@ export class Workspace {
   // when the turn cut was one the CLI started. A turn running now keeps it
   // pending; it goes when that turn ends.
   retryLast(agentId: string): boolean {
-    const entry = this.agents.get(agentId);
-    if (!entry?.retryPending || entry.session.isRunning) return false;
-    entry.pausedUntil = undefined;
-    entry.retryPending = false;
-    if (entry.retryTaskIds) {
-      const ids = entry.retryTaskIds;
-      entry.retryTaskIds = undefined;
-      entry.lastPrompt = undefined;
-      const live = this.checkableBackgroundTasks(entry.session, false).filter(({ task }) =>
-        ids.has(task.id),
-      );
-      if (live.length === 0 || this.hasQueuedMessage(agentId) || entry.session.wakeDue) {
-        return false;
-      }
-      return this.dispatchTaskHealthCheck(entry, live, false);
-    }
-    if (entry.lastPrompt) {
-      void this.dispatchPrompt(entry, entry.lastPrompt);
-      return true;
-    }
-    // A message waiting for the agent resumes it as well as a carry-on.
-    if (this.messages.some((m) => m.status === "queued" && m.queuedFor === agentId)) return false;
-    this.pushSystemMessage(
-      `↻ **${entry.info.name}** was told to carry on where the usage limit cut it off.`,
-    );
-    void this.dispatchPrompt(
-      entry,
-      "[From the panel] A usage limit cut your turn off. Carry on where you left off.",
-    );
-    // Cut off again, it is told to carry on again, not as a prompt of ours.
-    entry.lastPrompt = undefined;
-    return true;
+    return this.lifecycle.advance(agentId, "retry");
   }
 
   postSystemMessage(content: string): void {
@@ -1878,8 +1402,9 @@ export class Workspace {
     );
     if (idx < 0) return false;
     const targetAgent = this.messages[idx].queuedFor;
-    this.messages.splice(idx, 1);
-    if (targetAgent) this.syncTaskWatchdog(targetAgent);
+    this.removeMessage(idx);
+    const entry = targetAgent && this.agents.get(targetAgent);
+    if (entry) this.lifecycle.watch(entry);
     return true;
   }
 
@@ -1891,6 +1416,7 @@ export class Workspace {
 
     const agent = this.resolveAgent(targetAgentId);
     if (!agent) throw new Error("Target agent not found");
+    this.restoreForInput();
 
     const preview = original.content.slice(0, 120) + (original.content.length > 120 ? "..." : "");
     const forwardRef: ForwardRef = {
@@ -1901,8 +1427,14 @@ export class Workspace {
     };
 
     const prompt = `[Forwarded message from ${author.name}]:\n\n${original.content}`;
-    const msg = this.postInput(agent, prompt, { content: "", forwardRef }, false);
-    if (msg.status !== "queued") await this.dispatchPrompt(agent, prompt, msg);
+    const { pending } = this.postInput(
+      agent,
+      prompt,
+      { content: "", forwardRef },
+      undefined,
+      false,
+    );
+    if (pending) await pending;
   }
 
   cancelSubagent(agentId: string, taskId: string): void {
@@ -1916,25 +1448,25 @@ export class Workspace {
 
   abortAgent(agentId: string): void {
     const entry = this.agents.get(agentId);
-    if (!entry) return;
-    const busy = this.hasWork(entry);
-    entry.session.abort();
-    this.finalizeAbort(entry, busy);
+    if (entry) this.abort(entry, "user");
   }
 
   abortAll(by: "user" | "restart" = "user"): void {
     // A restart is shutting this instance down: nothing queued may start after.
-    if (by === "restart") this.disposed = true;
-    for (const entry of this.agents.values()) {
-      const busy = this.hasWork(entry);
-      entry.session.abort(by);
-      this.finalizeAbort(entry, busy, by);
-    }
+    if (by === "restart") this.shutdown ??= "restart";
+    for (const entry of this.agents.values()) this.abort(entry, by);
   }
 
-  // A turn, background task or wake-up that a stop would cut short.
-  private hasWork(entry: AgentEntry): boolean {
-    return entry.currentMsg?.status === "streaming" || this.agentState(entry) !== "idle";
+  cancelRestart(): void {
+    if (this.shutdown === "restart") this.shutdown = undefined;
+  }
+
+  private abort(entry: AgentEntry, by: "user" | "restart"): void {
+    const busy = hasWork(entry);
+    entry.session.abort(by);
+    this.lifecycle.stop(entry, by);
+    if (busy && entry.input) entry.input.stopped = by;
+    this.finalizeAbort(entry);
   }
 
   // Stop the running turns and nothing else: background tasks and pending
@@ -1944,14 +1476,20 @@ export class Workspace {
   async interruptAgent(agentId: string): Promise<void> {
     const entry = this.agents.get(agentId);
     if (!entry) return;
-    this.dropRetry(entry);
+    const resume = entry.retryPending;
+    this.lifecycle.dropRetry(entry);
     const session = entry.session;
     if (!session.interrupt || session.interruptPending) {
       this.abortAgent(agentId);
       return;
     }
     this.settleStale(entry);
-    if (session.isRunning && !(await session.interrupt())) this.abortAgent(agentId);
+    if (session.isRunning) {
+      const reply = entry.currentMsg;
+      if (!(await session.interrupt()) && entry.currentMsg === reply) this.abortAgent(agentId);
+    } else if (resume) {
+      this.lifecycle.schedule(entry, "queue");
+    }
   }
 
   async interruptAll(): Promise<void> {
@@ -1969,11 +1507,7 @@ export class Workspace {
     return null;
   }
 
-  private finalizeAbort(entry: AgentEntry, busy: boolean, by: "user" | "restart" = "user"): void {
-    if (by === "restart") this.clearTaskWatchdog(entry, true);
-    else this.finishTaskCheck(entry);
-    if (busy && entry.input) entry.input.stopped = by;
-    if (by === "user") this.dropRetry(entry);
+  private finalizeAbort(entry: AgentEntry): void {
     if (entry.currentMsg && entry.currentMsg.status === "streaming") {
       entry.currentMsg.content = withInterrupted(entry.currentMsg.content);
       entry.currentMsg.status = "done";
@@ -1989,17 +1523,15 @@ export class Workspace {
     entry.turnContext = undefined;
     this.settleStale(entry);
     this.cb?.onAgentIdle?.(this.id, entry.info.id);
-    if (by !== "restart") setTimeout(() => this.dequeueNext(entry.info.id), 0);
   }
 
   clearContext(agentId: string): boolean {
     const entry = this.agents.get(agentId);
     if (!entry) return false;
     if (entry.session.isRunning) return false;
-    this.clearTaskWatchdog(entry, true);
-    if (this.hasWork(entry) && entry.input) entry.input.stopped = "user";
+    if (hasWork(entry) && entry.input) entry.input.stopped = "user";
     const resumeQueue = entry.retryPending && this.hasQueuedMessage(agentId);
-    this.dropRetry(entry);
+    this.lifecycle.stop(entry, "reset");
     entry.session.abort();
     entry.session.sessionId = null;
     const hadContext = this.lastContext(entry) !== null;
@@ -2020,15 +1552,11 @@ export class Workspace {
     return true;
   }
 
-  private agentState(a: AgentEntry): RunState {
-    return a.runState ?? a.session.runState ?? (a.session.isRunning ? "working" : "idle");
-  }
-
   agentInfo(a: AgentEntry): AgentRuntimeInfo {
     return {
       ...a.info,
       busy: a.session.isRunning,
-      state: this.agentState(a),
+      state: agentState(a),
       activity: a.activity ?? null,
       effort: a.session.getState().config.effort ?? null,
       effortLevels: effortLevelsForModel(a.info.model),
@@ -2135,7 +1663,7 @@ export class Workspace {
     for (const agentState of state.agents) {
       const session = host.restoreSession(agentState.id, agentState.session);
       const handler = ws.attachSession(agentState.id, session);
-      ws.agents.set(agentState.id, {
+      const entry: AgentEntry = {
         info: {
           id: agentState.id,
           name: agentState.name,
@@ -2148,29 +1676,14 @@ export class Workspace {
         session,
         handler,
         currentMsg: null,
-        pausedUntil: agentState.pausedUntil,
-        lastPrompt: agentState.lastPrompt,
-        retryPending: agentState.pausedUntil !== undefined,
-      });
-      if (agentState.delivered) {
-        const { since, waiting, ...delivered } = agentState.delivered;
-        if (waiting) delivered.stopped = "restart";
-        const entry = ws.agents.get(agentState.id)!;
-        entry.delivered = delivered;
-        if (!since) entry.input = delivered;
-      }
+      };
+      restoreTurn(entry, agentState);
+      ws.agents.set(agentState.id, entry);
     }
     if (state.messages) ws.setMessages(state.messages.map((m) => ({ ...m })));
 
     return ws;
   }
-}
-
-// The model answered in the reply: text, thinking or a tool call, not just
-// the notices and retry banners of a turn the API refused.
-function answered(msg: Message): boolean {
-  const output = ["thinking", "tool_use", "subagent_start"];
-  return !!msg.content.trim() || !!msg.events?.some((e) => output.includes(e.kind));
 }
 
 function lastThinking(events: StreamEvent[]): StreamEvent | undefined {
@@ -2182,182 +1695,7 @@ function genId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function formatUsageInfo(data: Record<string, unknown>): string {
-  const lines: string[] = ["## Session Usage"];
-
-  const session = data.session as Record<string, unknown> | undefined;
-  if (session) {
-    const cost = session.total_cost_usd as number | undefined;
-    if (cost != null) lines.push(`**Session cost:** $${cost.toFixed(4)}`);
-    const dur = session.total_duration_ms as number | undefined;
-    if (dur != null) lines.push(`**Duration:** ${Math.round(dur / 1000)}s`);
-    const added = session.total_lines_added as number | undefined;
-    const removed = session.total_lines_removed as number | undefined;
-    if (added != null || removed != null)
-      lines.push(`**Lines:** +${added ?? 0} / -${removed ?? 0}`);
-  }
-
-  const sub = data.subscription_type as string | undefined;
-  if (sub) lines.push(`**Plan:** ${sub}`);
-
-  const rl = data.rate_limits as Record<string, unknown> | undefined;
-  if (rl) {
-    lines.push("", "### Rate Limits");
-    for (const key of ["five_hour", "seven_day"] as const) {
-      const w = rl[key] as Record<string, unknown> | undefined;
-      if (!w) continue;
-      const util = w.utilization as number;
-      const resets = w.resets_at as string | undefined;
-      const label = key === "five_hour" ? "5-hour" : "7-day";
-      const bar = renderBar(util);
-      const resetStr = resets ? ` (resets ${new Date(resets).toLocaleTimeString()})` : "";
-      lines.push(`**${label}:** ${bar} ${util.toFixed(1)}%${resetStr}`);
-    }
-  }
-
-  return lines.join("\n");
-}
-
-function formatContextUsage(data: Record<string, unknown>): string {
-  const total = data.totalTokens as number | undefined;
-  const max = data.maxTokens as number | undefined;
-  const pct = data.percentage as number | undefined;
-  const model = data.model as string | undefined;
-  const categories = data.categories as Array<Record<string, unknown>> | undefined;
-
-  const lines: string[] = ["## Context Usage"];
-  if (model) lines.push(`**Model:** ${model}`);
-  if (total != null && max != null) {
-    const bar = renderBar(pct ?? (total / max) * 100);
-    lines.push(
-      `**Tokens:** ${(total / 1000).toFixed(1)}k / ${(max / 1000).toFixed(1)}k ${bar} ${(pct ?? 0).toFixed(1)}%`,
-    );
-  }
-
-  if (categories?.length) {
-    lines.push("", "| Category | Tokens | % |", "|---|---:|---:|");
-    for (const c of categories) {
-      const name = c.name as string;
-      const tokens = c.tokens as number;
-      const share = max ? ((tokens / max) * 100).toFixed(1) : "—";
-      lines.push(`| ${name} | ${(tokens / 1000).toFixed(1)}k | ${share}% |`);
-    }
-  }
-
-  const api = data.apiUsage as Record<string, number> | undefined;
-  if (api) {
-    lines.push("", "### API Usage (this session)");
-    lines.push(`- **Input:** ${(api.input_tokens / 1000).toFixed(1)}k`);
-    lines.push(`- **Output:** ${(api.output_tokens / 1000).toFixed(1)}k`);
-    if (api.cache_read_input_tokens)
-      lines.push(`- **Cache read:** ${(api.cache_read_input_tokens / 1000).toFixed(1)}k`);
-    if (api.cache_creation_input_tokens)
-      lines.push(`- **Cache write:** ${(api.cache_creation_input_tokens / 1000).toFixed(1)}k`);
-  }
-
-  return lines.join("\n");
-}
-
-function renderBar(pct: number): string {
-  const filled = Math.max(0, Math.min(20, Math.round(pct / 5)));
-  return "█".repeat(filled) + "░".repeat(20 - filled);
-}
-
 // A turn the user stopped keeps what it said, marked.
 function withInterrupted(content: string): string {
   return content ? `${content}\n\n*\\[interrupted\\]*` : "*\\[interrupted\\]*";
-}
-
-const DEFAULT_TASK_CHECK_INTERVALS_MS = taskCheckIntervals(DEFAULT_TASK_CHECK_MINUTES);
-const MAX_TIMEOUT_MS = 2_147_483_647;
-
-interface TaskHealthItem {
-  task: BackgroundTask;
-  info: BackgroundTaskCheck | null;
-  checkNum: number;
-  maxChecks: number;
-  elapsedMs: number;
-}
-
-function formatElapsed(ms: number): string {
-  const totalS = Math.max(0, Math.round(ms / 1000));
-  if (totalS < 60) return `${totalS}s`;
-  const totalM = Math.floor(totalS / 60);
-  const s = totalS % 60;
-  if (totalM < 60) return s ? `${totalM}m ${s}s` : `${totalM}m`;
-  const h = Math.floor(totalM / 60);
-  const m = totalM % 60;
-  return m ? `${h}h ${m}m` : `${h}h`;
-}
-
-function oneLine(text: string, max = 64): string {
-  const clean = text.replace(/\s+/g, " ").trim();
-  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
-}
-
-function silenceLabel(info: BackgroundTaskCheck | null, now: number): string | null {
-  if (!info?.log) return null;
-  if (info.lastOutputAt == null) return "no output yet";
-  const quietMs = Math.max(0, now - info.lastOutputAt);
-  if (quietMs < 30_000) return `last output ${formatElapsed(quietMs)} ago`;
-  return `no new output for ${formatElapsed(quietMs)}`;
-}
-
-function formatTaskHealthCheck(
-  items: TaskHealthItem[],
-  now: number,
-): { banner: string; prompt: string } {
-  let banner: string;
-  if (items.length === 1) {
-    const item = items[0];
-    const label = oneLine(item.task.description || item.info?.command || item.task.id, 60);
-    const silence = silenceLabel(item.info, now);
-    const detail =
-      silence && !silence.startsWith("last output")
-        ? `${formatElapsed(item.elapsedMs)}, ${silence}`
-        : formatElapsed(item.elapsedMs);
-    banner = `Health check: \`${label}\` still running (${detail})`;
-  } else {
-    banner = `Health check: ${items.length} background tasks still running`;
-  }
-
-  const sections: string[] = [
-    "[agent-team panel] Periodic health check for long-running background task(s):",
-  ];
-  let anyFinal = false;
-  for (const item of items) {
-    if (item.checkNum >= item.maxChecks) anyFinal = true;
-    const desc = item.task.description || item.info?.command || item.task.id;
-    const kind = item.task.type || "background";
-    const lines = [
-      `- Task \`${item.task.id}\` (${kind}, running for ${formatElapsed(item.elapsedMs)}, check ${item.checkNum}/${item.maxChecks}): ${oneLine(desc, 200)}`,
-    ];
-    if (item.info?.command && item.info.command.trim() !== desc.trim()) {
-      lines.push(`  Command: ${oneLine(item.info.command, 500)}`);
-    }
-    if (item.info?.log) {
-      const silence = silenceLabel(item.info, now);
-      lines.push(`  Log: ${item.info.log}${silence ? ` (${silence})` : ""}`);
-      if (item.info.outputTail) {
-        lines.push("  Recent output:");
-        lines.push(fenced(item.info.outputTail, ""));
-      } else {
-        lines.push("  Recent output: (no output yet)");
-      }
-    }
-    sections.push(lines.join("\n"));
-  }
-
-  const instructions = [
-    "Verify whether each task is still making genuine progress or is stuck (for example, a wrong wait/match condition, a dead target process, a waiting prompt, or an infinite loop).",
-    "If recent output is not shown above, inspect it first (`TaskOutput`, `task_output`, or `manage_task`).",
-    "If a task is stuck or waiting on a broken condition, stop it (`TaskStop`, `task_stop`, or `manage_task`) and fix the issue. If it is genuinely healthy and still running, briefly note its status and end your turn to keep waiting.",
-  ];
-  if (anyFinal) {
-    instructions.push(
-      "Note: this is the final automatic health check for the task(s) at the check limit; stop them now if stuck, or leave them running if they are intentionally long-running.",
-    );
-  }
-  sections.push(instructions.join(" "));
-  return { banner, prompt: sections.join("\n\n") };
 }
