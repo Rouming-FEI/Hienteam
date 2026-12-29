@@ -118,6 +118,13 @@ function seed(): void {
     "# Mobile panels\n\n- [ ] sheet header\n",
   );
 
+  if (offline) {
+    fs.writeFileSync(
+      path.join(tree("readme"), "NOTES.md"),
+      "# Documentation\n\n- [ ] Document the new mobile panels\n",
+    );
+  }
+
   const now = Date.now();
   const ago = (min: number) => now - min * 60_000;
   let seq = 0;

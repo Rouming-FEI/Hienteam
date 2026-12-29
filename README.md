@@ -357,6 +357,45 @@ objective stays on the board under **已完成** and releases its dependents.
 Adding work or a new question reopens it. Unblocking a dependent does not
 start an agent automatically.
 
+### Project collaboration
+
+Open **项目协作** in the selected project. Refresh the view after changes in
+other sessions. The offline demo includes two worktrees editing `NOTES.md`.
+
+- **共享记忆** collects architecture, design, API, preference, troubleshooting
+  and decision notes. Pin important entries to put them first. Manual notes
+  are editable. Objective context, resolved decisions and project Markdown
+  notes are read from their sources. New lead and reporting Worker sessions
+  receive up to 3,200 characters of manual notes and decisions. Use
+  `read_project_memory` to search current entries and list teammates. The
+  note index includes the first 6,000 characters of top-level `.md` files
+  up to 128 KiB. Isolated and personal sessions keep their existing tools.
+- **Git 协作** lists registered worktrees, assigned Workers, tasks, shared
+  paths and local changes. Compare two live or accepted patches side by
+  side. Each snapshot covers the entire checkout. Use **发送请求** or the
+  Worker tool `request_collaboration` to coordinate with another reporting
+  Worker without transferring task ownership.
+- **预览合并** checks an accepted commit against the project checkout with
+  `git merge-tree --write-tree`. Resolve any conflicts in the source branch.
+  The source must be a separate worktree, clean at acceptance and still on
+  the accepted revision. Both worktrees must be clean at merge time. After
+  **确认合并到本地**, the service checks the preview again and merges the
+  approved commit locally, allowing fast-forward or a merge commit. Configure
+  Git author identity for merge commits. No push or branch cleanup runs.
+- **效率统计** groups accepted tasks by Agent or model and filters by role.
+  Execution time accumulates while a task is doing, including time between
+  service restarts. Pauses and review time are excluded. A single submission
+  without rework counts as a first pass. Both automatic and manual returns
+  count as rework. Historical tasks without recorded acceptance stay out
+  of the averages. Project input and output sum current session counters,
+  including archived sessions. Cache reads and writes are separate.
+  Deleted sessions and earlier counters lost to resets cannot be recovered.
+
+Back up `memory.json`, `activity.json` and `accepted-*.json` under
+`.agent-team/projects/<project-id>/` in the service data directory with
+the board. Older builds ignore these files. Changes made while running
+an older build lack activity history.
+
 ### Task review
 
 Open a **待审查** item from the project or inbox. The panel shows the

@@ -141,9 +141,15 @@ Acceptance criteria
 - **Automatic review.** A project can run configured tests and independent AI review on submission.
   The original Worker can receive up to three automatic returns. Developers can take over a review
   and retain the final decision. Recheck the checkout before acting on review feedback.
-- **Project memory.** Start with existing notes, context timestamps, commit references and searchable
-  history. Measure retrieval on real past decisions and check stale references before adding another
-  index. Defer direct worker messaging, a team graph and desktop packaging until a trial shows need.
+- **Project collaboration.** The workbench combines searchable manual entries, settled decisions,
+  objective context and Markdown notes. Test pinning an API convention before starting a Worker,
+  editing it from another client, then retrieving the update and sending a request to a peer.
+  Compare accepted task snapshots with live worktrees. Verify that an overlapping file is flagged
+  before preview, conflicts block confirmation, and changing either revision invalidates a preview.
+  Successful local merges require an explicit action after acceptance.
+- **Efficiency.** Compare accepted tasks by Agent or model within a role. Check timed execution,
+  manual and automatic rework, first-pass rate and session token totals across restarts. Keep
+  partial historical records separate from measured durations and project-wide usage.
 
 ## Delivery and rollback
 
