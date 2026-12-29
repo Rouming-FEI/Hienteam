@@ -81,12 +81,13 @@ export function TaskBoard({
   const count = settings ? dispatchedCount(settings, dependencies) : 0;
   const full = !!settings && count >= settings.config.concurrency;
   const parents = new Map(dependencies.map((o) => [o.id, o]));
-  async function control(action: string, values: Record<string, unknown>) {
+  async function control(action: string, values: Record<string, unknown>, success?: () => void) {
     if (disabled || pending) return;
     setPending(true);
     setError("");
     try {
       await request(action, { projectId: project.id, ...values });
+      success?.();
     } catch (e) {
       setError(e instanceof Error ? e.message : "操作失败，请稍后重试。");
     } finally {
@@ -96,6 +97,7 @@ export function TaskBoard({
   if (managing && live && current && !cancelled)
     return (
       <PlanManager
+        key={live.area}
         projectId={project.id}
         source={live}
         run={current}
@@ -115,6 +117,19 @@ export function TaskBoard({
         <div className="plan-current" role="status">
           <Icon name="network" />
           <strong>{current?.title ?? filter?.title ?? "项目调度"}</strong>
+          {filter && !current && (
+            <button
+              className="home-button"
+              disabled={disabled || pending}
+              onClick={() =>
+                void control("planDispatch", { area: filter.area, automatic: false }, () =>
+                  manage(true),
+                )
+              }
+            >
+              管理计划
+            </button>
+          )}
           {cancelled ? (
             <span>计划已取消</span>
           ) : (
@@ -483,7 +498,8 @@ export function TaskBoard({
                           >
                             {paused ? "继续或改派" : "分配任务"}
                           </button>
-                        ) : t.state === "doing" &&
+                        ) : run?.state !== "cancelled" &&
+                          t.state === "doing" &&
                           w?.projectLink?.role === "worker" &&
                           !w.projectLink.unreported ? (
                           <button

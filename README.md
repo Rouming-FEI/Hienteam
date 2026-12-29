@@ -371,18 +371,22 @@ Choose a plan in **执行计划 → 已启动的计划** to see its board.
   objective with **新建任务** becomes a new step after that objective, with
   the same role. Plans support up to 16 steps.
 - **重新规划** sends the revised requirement, failure context and current
-  step list to the Lead. Suggested steps start after retained work. Inspect
+  step list to the Lead using the plan's original roles. Held steps can be
+  replaced after a failure. Drafts and pending replies survive tab changes
+  in this browser session. Suggestions start after retained work. Inspect
   their dependencies and roles, or undo the suggestion. **预览调整** shows
   edits before **确认保存**. If the plan changed on another client or a
   Worker started in the meantime, reload the latest plan. Pause first to
   keep the dispatcher from picking up tasks while you edit.
 - **可能受影响的交付** lists completed prerequisites of changed steps. A
   changed requirement also flags other completed steps for human review.
+  Matching terms added to or removed from the requirement appear first.
   **追加复查** adds a follow-up and makes unfinished consumers wait for it.
   Existing submissions, branches and completed work retain their identity.
 - **取消计划** asks for confirmation, cancels pending work and stops further
   dispatch. Cancellation is final. Running work can finish and tasks in
-  review can still be accepted and merged. Branches are retained.
+  review can still be accepted and merged. Branches are retained. Resolve
+  dependencies from other plans before cancelling unfinished prerequisites.
 
 ### Task branches and delivery
 

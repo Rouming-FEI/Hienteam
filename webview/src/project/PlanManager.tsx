@@ -49,6 +49,30 @@ function describeChanges(live: LivePlan, plan: ExecutionPlan, requirement: strin
   return changes;
 }
 
+interface PlanEdits {
+  live: LivePlan;
+  plan: ExecutionPlan;
+  requirement: string;
+  reason: string;
+  prior?: ExecutionPlan;
+  waiting: string;
+}
+function restoreEdits(key: string) {
+  try {
+    const data = JSON.parse(sessionStorage.getItem(key) ?? "null") as PlanEdits | null;
+    if (data?.live?.basis && Array.isArray(data.plan?.steps)) return data;
+  } catch {
+    /* Keep editing without session storage. */
+  }
+}
+function saveEdits(key: string, data?: PlanEdits) {
+  try {
+    if (data) sessionStorage.setItem(key, JSON.stringify(data));
+    else sessionStorage.removeItem(key);
+  } catch {
+    /* Keep editing without session storage. */
+  }
+}
 export function PlanManager({
   projectId,
   source,
@@ -65,15 +89,28 @@ export function PlanManager({
   close: () => void;
 }) {
   const panel = useRef<HTMLElement>(null);
-  const [live, load] = useState(source);
-  const [plan, setPlan] = useState(live.plan);
-  const [requirement, setRequirement] = useState(live.requirement);
-  const [reason, describe] = useState("");
-  const [mode, setMode] = useState<"edit" | "replan" | "preview" | "cancel">("edit");
-  const [prior, remember] = useState<ExecutionPlan>();
+  const key = "hienteam.plan-edits.v1." + projectId + "." + source.area;
+  const [saved] = useState(() => restoreEdits(key));
+  const [live, load] = useState(saved?.live ?? source);
+  const [plan, setPlan] = useState(saved?.plan ?? live.plan);
+  const [requirement, setRequirement] = useState(saved?.requirement ?? live.requirement);
+  const [reason, describe] = useState(saved?.reason ?? "");
+  const [mode, setMode] = useState<"edit" | "replan" | "preview" | "cancel">(
+    saved?.waiting ? "replan" : "edit",
+  );
+  const [prior, remember] = useState<ExecutionPlan | undefined>(saved?.prior);
   const [error, fail] = useState("");
   const [pending, setPending] = useState(false);
-  const [waiting, wait] = useState("");
+  const [waiting, wait] = useState(saved?.waiting ?? "");
+  useEffect(() => {
+    const dirty =
+      waiting ||
+      reason ||
+      prior ||
+      requirement !== live.requirement ||
+      JSON.stringify(plan) !== JSON.stringify(live.plan);
+    saveEdits(key, dirty ? { live, plan, requirement, reason, waiting, prior } : undefined);
+  }, [key, live, plan, requirement, reason, waiting, prior]);
   const stale = source.basis !== live.basis;
   const unavailable = disabled || pending || stale || !!waiting;
   const layers = planLayers(plan.steps);
@@ -101,13 +138,14 @@ export function PlanManager({
     load(source);
     setPlan(source.plan);
     setRequirement(source.requirement);
+    describe("");
     fail("");
     setMode("edit");
     wait("");
     remember(undefined);
   };
   useEffect(() => {
-    if (!waiting || disabled || stale) return;
+    if (!waiting || disabled || stale || pending) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
@@ -135,7 +173,7 @@ export function PlanManager({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [projectId, waiting, disabled, stale, live, plan]);
+  }, [projectId, waiting, disabled, stale, pending, live, plan]);
   async function submit() {
     if (unavailable) return;
     fail("");
@@ -143,19 +181,21 @@ export function PlanManager({
     try {
       if (mode === "replan") {
         const planId = nextId();
+        wait(planId);
         await request("generatePlan", {
           projectId,
           planId,
           requirement,
           replan: { ...reference, reason },
         });
-        wait(planId);
       } else {
         if (cancel) await request("controlPlan", { projectId, ...reference, operation: "cancel" });
         else await request("revisePlan", { projectId, ...reference, plan, requirement });
+        saveEdits(key);
         close();
       }
     } catch (e) {
+      wait("");
       fail(e instanceof Error ? e.message : "请检查计划后重试。");
     } finally {
       setPending(false);
@@ -190,6 +230,11 @@ export function PlanManager({
             取消计划
           </button>
         )}
+        {!confirming && !stale && (changes.length > 0 || prior) && (
+          <button className="work-link" disabled={unavailable} onClick={reset}>
+            放弃草稿
+          </button>
+        )}
         {!confirming && (
           <button
             className="home-button home-primary"
@@ -205,7 +250,7 @@ export function PlanManager({
       </div>
       {stale && (
         <div className="plan-replace" role="alert">
-          计划已变化，当前草稿尚未保存。
+          计划已变化。载入最新计划将放弃本地草稿。
           <button className="home-button" onClick={reset}>
             载入最新计划
           </button>

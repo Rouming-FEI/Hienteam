@@ -514,6 +514,46 @@ it("opts into automatic dispatch and pauses only the selected project from the b
   );
 });
 
+it("opens legacy plan management without starting automatic dispatch", async () => {
+  const calls = planApi(),
+    socket = boot(),
+    area = "plan-abcdefgh";
+  const first = project.objectives.find((o) => o.id === "cli/edits")!;
+  if (!("tasks" in first)) throw Error();
+  const old = {
+    ...first,
+    area,
+    id: area + "/t1",
+    title: "以前的计划 · 1 开发",
+    status: "active",
+    dependsOn: [],
+    sessions: [],
+    decisions: [],
+    goal: "迁移",
+    tasks: [{ id: "t1", state: "todo", text: "继续迁移" }],
+  };
+  socket.receive({ type: "project_updated", project: { ...project, objectives: [old] } });
+  click("执行计划");
+  click(/以前的计划.*已完成/);
+  click("管理计划");
+  await waitFor(() =>
+    expect(calls[0]).toMatchObject({ action: "planDispatch", area, automatic: false }),
+  );
+  socket.receive({
+    type: "project_updated",
+    project: {
+      ...project,
+      objectives: [old],
+      team: {
+        config: builtInTeams[0],
+        workers: {},
+        paused: false,
+        runs: { [area]: { roles: { [old.id]: "开发" }, automatic: false, profiles: [], held: {} } },
+      },
+    },
+  });
+  expect(screen.getByLabelText<HTMLInputElement>("任务 1").value).toBe("继续迁移");
+});
 function runningPlan() {
   const calls = planApi(),
     socket = boot(),
@@ -625,6 +665,36 @@ it("edits the task graph, reviews downstream impact and saves only after preview
   );
 });
 
+it("restores a pending replan across tabs using the same Lead request", async () => {
+  runningPlan();
+  const requests: Record<string, unknown>[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string, opts: RequestInit) => {
+      if (url !== "./api/tasks") return Promise.resolve(new Response("{}"));
+      const body = JSON.parse(String(opts.body)) as Record<string, unknown>;
+      requests.push(body);
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({ action: body.action, pending: requests.length < 3, plan: planned }),
+        ),
+      );
+    }),
+  );
+  click("管理计划");
+  fireEvent.change(screen.getByLabelText("当前需求"), { target: { value: "恢复草稿" } });
+  click("重新规划");
+  click("请 Lead 重新规划");
+  await waitFor(() => expect(requests).toHaveLength(2));
+  click("Agent 状态");
+  click("执行计划");
+  click(/账号登录.*已完成/);
+  click("管理计划");
+  expect(screen.getByLabelText<HTMLTextAreaElement>("当前需求").value).toBe("恢复草稿");
+  await screen.findByRole("button", { name: "撤销重新规划" });
+  expect(requests.map((r) => r.action)).toEqual(["generatePlan", "readPlan", "readPlan"]);
+  expect(requests[2].planId).toBe(requests[0].planId);
+});
 it("keeps Lead replanning as a draft and detects concurrent plan changes", async () => {
   const { calls, update } = runningPlan();
   click("管理计划");
