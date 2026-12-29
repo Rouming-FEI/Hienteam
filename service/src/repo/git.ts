@@ -92,7 +92,7 @@ export function repositoryRoot(cwd: string): string {
 export async function gitWorktrees(root: string): Promise<string[]> {
   const out = await run("git", ["worktree", "list", "--porcelain"], root, 5000);
   const paths = out === null ? [] : parseWorktrees(out);
-  return paths.length ? paths : [root];
+  return paths.length ? paths.map((p) => path.normalize(p)) : [root];
 }
 
 // The commit a folder is at, abbreviated; undefined outside git.

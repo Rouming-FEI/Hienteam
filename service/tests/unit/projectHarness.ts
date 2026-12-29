@@ -16,7 +16,7 @@ const dirs: string[] = [];
 const managers: ProjectManager[] = [];
 const closers: Array<() => Promise<void> | void> = [];
 export function tmpDir(): string {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), "agent-team-projects-"));
+  const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "agent-team-projects-")));
   dirs.push(d);
   return d;
 }
