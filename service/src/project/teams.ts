@@ -50,6 +50,15 @@ const config = z
     name,
     worktrees: z.boolean().optional(),
     review: policy.optional(),
+    coordination: z
+      .object({
+        enabled: z.boolean(),
+        retries: z.number().int().min(0).max(3),
+        reassign: z.boolean(),
+        fallbackModel: z.string().max(160),
+        stallMinutes: z.number().int().min(1).max(1440),
+      })
+      .optional(),
     concurrency: z.number().int().min(1).max(4),
     roles: z.array(profile).min(1).max(12),
   })
@@ -66,6 +75,9 @@ const run = z.object({
   roles: z.record(z.string(), name),
   profiles: z.array(profile),
   held: z.record(z.string(), z.string()),
+  starts: z
+    .record(z.string(), z.object({ at: z.number(), count: z.number(), updatedAt: z.number() }))
+    .optional(),
 });
 export const verdictSchema = z.object({
   verdict: z.enum(["pass", "changes"]),
@@ -83,6 +95,36 @@ const progress = z.object({
 });
 const teamSchema = z.object({
   quality: quality.optional(),
+  recovery: z
+    .record(
+      z.string(),
+      z.object({
+        session: z.string(),
+        previous: z.string().optional(),
+        retries: z.number(),
+        message: z.string(),
+        handoff: z.string().optional(),
+        requested: z.string().optional(),
+        requestTurn: z.string().optional(),
+        warnedAt: z.number().optional(),
+        at: z.number(),
+      }),
+    )
+    .optional(),
+  assistance: z
+    .record(
+      z.string(),
+      z.object({
+        session: z.string(),
+        helper: z.string(),
+        role: z.string(),
+        question: z.string(),
+        state: z.enum(["working", "answered", "failed"]),
+        answer: z.string().optional(),
+        at: z.number(),
+      }),
+    )
+    .optional(),
   trees: z
     .record(
       z.string(),
@@ -218,6 +260,12 @@ export function validateRoles(team: TeamConfig, models: string[]) {
     !team.roles.some((r) => r.name === team.review!.reviewer)
   )
     throw new Error("请选择有效的 AI 审查角色。");
+  if (
+    team.coordination?.enabled &&
+    team.coordination.fallbackModel &&
+    !models.includes(team.coordination.fallbackModel)
+  )
+    throw Error("请选择可用的备用模型。");
   for (const r of team.roles) {
     if (r.model && !models.includes(r.model))
       throw new Error(r.name + " 的模型不可用，请重新选择。");

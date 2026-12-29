@@ -30,6 +30,7 @@ export class WorkerScheduler {
     >,
     private store: Pick<ProjectStore, "get">,
     private sessions: Pick<ProjectSessions, "leadOf" | "deliver">,
+    private managedRestart?: (w: Workspace) => boolean,
   ) {}
 
   close(): void {
@@ -167,7 +168,7 @@ export class WorkerScheduler {
       }
       // Carried on once already: someone has to look at what keeps cutting it.
       if (stopped === "restart" && got.from?.role !== "panel") {
-        this.carryOn(w, got);
+        if (!this.managedRestart?.(w)) this.carryOn(w, got);
         continue;
       }
       const error = last?.events?.filter((e) => e.kind === "error").pop();
@@ -221,7 +222,7 @@ export class WorkerScheduler {
   private carryOnNow(w: Workspace, cut: { id: string }): void {
     if (this.host.workspace(w.id) !== w || w.isArchived || !w.isQuiet) return;
     const d = w.lastDelivered().find((x) => x.input.id === cut.id);
-    if (!d || d.since || d.answered) return;
+    if (!d || d.since || d.answered || this.managedRestart?.(w)) return;
     w.markAnswered(cut.id);
     const text = "A server restart cut your turn off. Carry on where you left off.";
     this.sessions.deliver(

@@ -150,6 +150,27 @@ export class Timeline {
             changes.push({ ...this.locate(pid, id + "/t1"), kind: "held", detail: reason });
         }
       }
+      for (const [id, r] of Object.entries(next.recovery ?? {})) {
+        const old = prev?.recovery?.[id];
+        if (old?.at === r.at && old.message === r.message) continue;
+        const kind =
+          r.previous && r.previous !== old?.previous
+            ? "reassigned"
+            : r.warnedAt && r.warnedAt !== old?.warnedAt
+              ? "stalled"
+              : "retry";
+        changes.push({ ...this.locate(pid, id + "/t1"), kind, detail: r.message });
+      }
+      for (const [id, a] of Object.entries(next.assistance ?? {})) {
+        const old = prev?.assistance?.[id];
+        if (old?.helper === a.helper && old.state === a.state) continue;
+        changes.push({
+          ...this.locate(pid, id + "/t1"),
+          kind: "assistance",
+          agent: a.role,
+          detail: a.answer || a.question,
+        });
+      }
       for (const [key, tree] of Object.entries(next.trees ?? {}))
         if (tree.phase === "pending" && prev?.trees?.[key]?.phase !== "pending")
           changes.push({ ...this.locate(pid, key), kind: "pending" });

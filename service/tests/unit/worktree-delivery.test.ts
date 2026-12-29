@@ -8,6 +8,7 @@ import { taskRequest } from "../../src/project/task-board";
 import type { CollaborationOp } from "../../src/project/collaboration";
 import { ProjectManager } from "../../src/project/manager";
 import { TeamStore } from "../../src/project/teams";
+import { builtInTeams } from "../../../shared/teams";
 import { livePlan, reviewAgain } from "../../../shared/live-plan";
 import type { Workspace } from "../../src/workspace/workspace";
 
@@ -98,6 +99,33 @@ function scenario() {
     accept,
   };
 }
+it("automatically reassigns in the original worktree without losing unfinished edits", async () => {
+  const h = scenario();
+  h.send({
+    action: "configureTeam",
+    config: {
+      ...builtInTeams[0],
+      coordination: {
+        enabled: true,
+        retries: 0,
+        reassign: true,
+        stallMinutes: 30,
+        fallbackModel: "",
+      },
+    },
+  });
+  h.start(true);
+  const first = await h.worker(1);
+  fs.writeFileSync(path.join(first.cwd, "pending.txt"), "uncommitted");
+  h.session(first).isRunning = false;
+  h.session(first).emit("event", { kind: "error", content: "disconnected" });
+  await tick();
+  const next = await h.worker(1);
+  expect(next.id).not.toBe(first.id);
+  expect(next.cwd).toBe(first.cwd);
+  expect(fs.readFileSync(path.join(next.cwd, "pending.txt"), "utf8")).toBe("uncommitted");
+  expect(h.objectives().find((o) => o.id === h.locate(2).objectiveId)?.tasks[0].state).toBe("todo");
+}, 30000);
 it("holds a supervised worktree for merge before releasing its dependents", async () => {
   const h = scenario();
   h.send({

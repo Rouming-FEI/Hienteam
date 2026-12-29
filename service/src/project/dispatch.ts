@@ -160,12 +160,13 @@ export class PlanDispatcher {
     void prepare()
       .catch((err: unknown) => {
         if (this.closed || !this.projects.get(pid)) return;
-        this.teams.update(pid, (state) => {
-          state.runs[o.area].held[o.id] =
-            err instanceof Error && /^[\u4e00-\u9fff]/.test(err.message)
-              ? err.message
-              : "派发失败，请检查工作树与模型。";
-        });
+        this.failed(
+          pid,
+          o,
+          err instanceof Error && /^[\u4e00-\u9fff]/.test(err.message)
+            ? err.message
+            : "派发失败，请检查工作树与模型。",
+        );
       })
       .finally(() => {
         jobs.delete(o.id);
@@ -173,6 +174,27 @@ export class PlanDispatcher {
         if (!this.closed) this.registry.changed(pid);
       })
       .catch(() => console.error("[dispatch] Could not update worktree assignment", o.id));
+  }
+
+  private failed(pid: string, o: Objective, reason: string) {
+    const latest = this.registry.objective(pid, o.id);
+    const task = latest.tasks.find((t) => t.id === "t1");
+    if (task?.state !== "todo" || task.session) return;
+    this.teams.update(pid, (t) => {
+      const run = t.runs[o.area],
+        policy = t.config.coordination;
+      if (!run || !run.roles[o.id] || run.state === "cancelled") return;
+      const count = (run.starts?.[o.id]?.count ?? 0) + 1;
+      if (run.automatic && policy?.enabled && count <= policy.retries) {
+        (run.starts ??= {})[o.id] = {
+          at: Date.now() + 30000 * count,
+          count,
+          updatedAt: latest.updatedAt,
+        };
+        reason += " 等待自动重试 " + count + "/" + policy.retries;
+      } else if (run.starts) delete run.starts[o.id];
+      run.held[o.id] = reason;
+    });
   }
 
   private dispatch(pid: string) {
@@ -206,9 +228,7 @@ export class PlanDispatcher {
           else this.launch(pid, o, resolveRole({ roles: run.profiles }, name), true);
           available--;
         } catch {
-          this.teams.update(pid, (state) => {
-            state.runs[o.area].held[id] = "派发失败，请检查模型和工作目录。";
-          });
+          this.failed(pid, o, "派发失败，请检查模型和工作目录。");
           this.registry.changed(pid);
         }
       }

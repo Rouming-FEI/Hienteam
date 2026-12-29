@@ -1,3 +1,4 @@
+import { Coordination } from "./coordination";
 import { ProjectQuality } from "./quality";
 import { PlanManagement } from "./plan-management";
 import { Timeline } from "./timeline";
@@ -74,6 +75,7 @@ function endCancelledStep(o: Objective): Objective {
 // projects' leads. Every message between sessions goes through the normal
 // send path, shown with its sender (Message.from).
 export class ProjectManager {
+  private coordination: Coordination;
   private collaboration: Collaboration;
   private activity: Activity;
   private store: ProjectStore;
@@ -116,7 +118,21 @@ export class ProjectManager {
     );
     this.plans = new PlanManagement(this.registry, this.teams, this.dispatch);
     this.history = new HistoryTools(host, this.store, this.sessions);
-    this.scheduler = new WorkerScheduler(host, this.store, this.sessions);
+    this.scheduler = new WorkerScheduler(host, this.store, this.sessions, (w) => {
+      const pid = w.projectLink?.projectId;
+      if (!pid) return false;
+      const team = this.teams.get(pid);
+      return (
+        !!team?.config.coordination?.enabled &&
+        this.registry
+          .objectivesOf(pid, w.id)
+          .some(
+            (o) =>
+              team.runs[o.area]?.automatic &&
+              o.tasks.some((t) => t.id === "t1" && t.session === w.id),
+          )
+      );
+    });
     const timeline = new Timeline(
       (pid) => this.activity.file(pid, "timeline"),
       this.registry,
@@ -148,6 +164,34 @@ export class ProjectManager {
       (pid, before, next, report) => {
         this.reviews.track(pid, before, next);
         activity.track(pid, before, next, report);
+      },
+    );
+    this.coordination = new Coordination(
+      host,
+      this.sessions,
+      this.store,
+      this.teams,
+      this.registry,
+      this.scheduler,
+      timeline,
+      {
+        checkTree: (pid, o, w) => this.checkTree(pid, o, "t1", w.cwd),
+        replace: (pid, o, r, handoff) => this.launchStep(pid, o, r, false, handoff),
+        hold: (pid, o, reason) => {
+          const worker = host.workspace(o.tasks.find((t) => t.id === "t1")?.session ?? "");
+          if (worker) this.reports.markAnswered(worker);
+          this.teams.update(pid, (s) => {
+            const run = s.runs[o.area];
+            if (run.starts) delete run.starts[o.id];
+            run.held[o.id] = reason;
+          });
+          this.objectives.saveObjective(pid, {
+            ...o,
+            tasks: o.tasks.map((t) => (t.id === "t1" ? { ...t, state: "todo" as const } : t)),
+          });
+        },
+        consult: (pid, o, w, r, prompt) =>
+          this.startConsultant(pid, w.cwd, "角色协助", o.title, r, prompt),
       },
     );
     this.quality = new ProjectQuality(this.teams, this.registry, activity);
@@ -304,6 +348,11 @@ export class ProjectManager {
             if (!request.config.review?.enabled) s.quality.mode = "manual";
           }
         });
+        for (const w of this.sessions.workers(projectId)) {
+          if (w.isArchived || w.projectLink?.unreported || w.projectLink?.isolated) continue;
+          const tools = this.toolsFor(w);
+          for (const a of w.agents.values()) a.session.setPanelTools?.(tools);
+        }
         this.registry.changed(projectId);
         return { action: request.action };
       case "pauseDispatch":
@@ -329,6 +378,7 @@ export class ProjectManager {
           const run = s.runs[o.area];
           if (!run?.automatic || run.state || !run.held[o.id]) throw Error("当前任务无需重试。");
           delete run.held[o.id];
+          if (run.starts) delete run.starts[o.id];
         });
         this.registry.changed(projectId);
         return { action: request.action };
@@ -597,6 +647,7 @@ export class ProjectManager {
   }
 
   close(): void {
+    this.coordination.close();
     this.dispatch.close();
     this.automation.close();
     this.quality.close();
@@ -616,6 +667,7 @@ export class ProjectManager {
   workerIdle(w: Workspace): void {
     this.scheduler.workerIdle(w);
     if (w.projectLink?.role !== "worker") return;
+    if (this.coordination.idle(w)) return;
     const pid = w.projectLink.projectId;
     const team = this.teams.get(pid);
     if (!team) return;
@@ -654,6 +706,7 @@ export class ProjectManager {
   }
 
   recheckWorkers(): void {
+    this.coordination.scan(true);
     this.scheduler.recheckWorkers();
     for (const p of this.store.list()) {
       this.automation.recover(p.id);
@@ -967,18 +1020,21 @@ export class ProjectManager {
         workspace,
         leadToolset(this.api, project, this.store.notesDir(project.id), this.workerModels()),
       );
-    return this.collaboration.tools(
+    return this.coordination.tools(
       workspace,
-      applyRole(
-        workerToolset(
-          this.api,
-          workspace.id,
-          project,
-          this.store.notesDir(project.id),
-          link.isolated === true,
-          link.unreported === true,
+      this.collaboration.tools(
+        workspace,
+        applyRole(
+          workerToolset(
+            this.api,
+            workspace.id,
+            project,
+            this.store.notesDir(project.id),
+            link.isolated === true,
+            link.unreported === true,
+          ),
+          link.unreported ? undefined : this.teams.get(project.id)?.workers[workspace.id],
         ),
-        link.unreported ? undefined : this.teams.get(project.id)?.workers[workspace.id],
       ),
     );
   }
@@ -1015,24 +1071,38 @@ export class ProjectManager {
   }
 
   private startReviewer(t: ReviewTarget, r: WorkerRole, prompt: string) {
+    return this.startConsultant(t.projectId, t.cwd!, REVIEW_PROMPT, t.text, r, prompt);
+  }
+  private startConsultant(
+    projectId: string,
+    cwd: string,
+    kind: string,
+    title: string,
+    r: WorkerRole,
+    prompt: string,
+  ) {
     const defaults = this.defaultModel();
     const model = r.model || defaults.model;
     if (!this.workerModels().includes(model)) throw Error("审查模型不可用。");
     const effort = r.effort || (model === defaults.model ? defaults.effort : undefined);
     const preset = AGENT_PRESETS[0];
-    const w = this.host.createWorkspace("AI 审查 · " + t.text.slice(0, 42), t.cwd!, {
-      projectId: t.projectId,
-      role: "worker",
-      unreported: true,
-      isolated: true,
-    });
+    const w = this.host.createWorkspace(
+      (kind === REVIEW_PROMPT ? "AI 审查" : kind) + " · " + title.slice(0, 42),
+      cwd,
+      {
+        projectId,
+        role: "worker",
+        unreported: true,
+        isolated: true,
+      },
+    );
     try {
       this.host.addAgent(w, r.name, model, preset.avatar, preset.color, effort);
       this.scheduler.spaceStart(w);
       this.sessions.deliver(
         w,
-        REVIEW_PROMPT + " · " + t.text,
-        { role: "panel", workspaceId: w.id, name: REVIEW_PROMPT },
+        kind + " · " + title,
+        { role: "panel", workspaceId: w.id, name: kind },
         prompt,
       );
       return {
@@ -1079,7 +1149,7 @@ export class ProjectManager {
           "。完成验证后将本任务的改动提交到该分支，工作树保持干净。不要自行合并、推送或删除工作树。"
       : "直接交付任务，请在汇报中给出成果，不修改仓库文件。";
   }
-  private launchStep(pid: string, o: Objective, r: WorkerRole, reuse: boolean) {
+  private launchStep(pid: string, o: Objective, r: WorkerRole, reuse: boolean, handoff?: string) {
     const task = o.tasks.find((t) => t.id === "t1")!;
     const checkout = this.teams.get(pid)?.trees?.[o.id + "/t1"];
     const defaults = this.defaultModel();
@@ -1146,6 +1216,7 @@ export class ProjectManager {
       "你的角色：" + r.name,
       r.prompt,
       "仅执行当前任务：" + task.text,
+      handoff,
       this.deliveryInstructions(pid, o, task.id),
       "完成后调用 finish_task 提交审查。用 delivery 逐项填报验收标准与已知问题，界面变更请附截图和可用预览地址。" +
         (r.tools === "isolated" ? "" : `objective_id=${o.id}，task_id=${task.id}。`),

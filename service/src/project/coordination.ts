@@ -1,0 +1,511 @@
+import { z } from "zod";
+import {
+  dispatchedCount,
+  resolveRole,
+  type Recovery,
+  type WorkerRole,
+  type ProjectTeam,
+} from "../../../shared/teams";
+import { clean } from "../repo/review";
+import type { Workspace } from "../workspace/workspace";
+import type { ProjectHost } from "./project-host";
+import type { ProjectSessions } from "./project-sessions";
+import type { TeamStore } from "./teams";
+import type { ProjectStore } from "./store";
+import type { BoardRegistry } from "./board-registry";
+import type { Objective } from "./objectives";
+import type { PanelToolset } from "./tools";
+import type { Timeline } from "./timeline";
+import type { WorkerScheduler } from "./worker-scheduler";
+
+type Hooks = {
+  replace: (pid: string, o: Objective, profile: WorkerRole, handoff: string) => void;
+  hold: (pid: string, o: Objective, reason: string) => void;
+  consult: (
+    pid: string,
+    o: Objective,
+    w: Workspace,
+    r: WorkerRole,
+    prompt: string,
+  ) => { reviewer: Workspace; abort: () => void };
+  checkTree: (pid: string, o: Objective, w: Workspace) => void;
+};
+const note = z.string().trim().min(1).max(1600);
+const refusal = "Only the assigned Worker can request coordination.";
+const brief = (value: string) => clean(value).trim().slice(0, 1600);
+function owner(o: Objective) {
+  return o.tasks.find((t) => t.id === "t1" && t.state === "doing")?.session;
+}
+function eligible(team: ProjectTeam, o: Objective) {
+  const run = team.runs[o.area];
+  return (
+    team.config.coordination?.enabled &&
+    !team.paused &&
+    run?.automatic &&
+    !run.state &&
+    run.roles[o.id] &&
+    !o.archived &&
+    o.status === "active"
+  );
+}
+
+export class Coordination {
+  private closed = false;
+  private timer: ReturnType<typeof setInterval>;
+  private helping = new Map<string, () => void>();
+  constructor(
+    private host: ProjectHost,
+    private sessions: ProjectSessions,
+    private store: ProjectStore,
+    private teams: TeamStore,
+    private registry: BoardRegistry,
+    private scheduler: WorkerScheduler,
+    private timeline: Timeline,
+    private hooks: Hooks,
+  ) {
+    this.timer = setInterval(() => this.scan(), 30000);
+    this.timer.unref();
+  }
+  close() {
+    this.closed = true;
+    clearInterval(this.timer);
+    for (const cancel of this.helping.values()) cancel();
+  }
+
+  private assigned(w: Workspace) {
+    this.sessions.checkReporting(w);
+    const pid = w.projectLink!.projectId;
+    const team = this.teams.get(pid);
+    const matches = this.registry.objectives(pid).filter((o) => owner(o) === w.id);
+    const o = matches[0];
+    const project = this.store.get(pid);
+    if (
+      this.closed ||
+      !project ||
+      project.archivedAt != null ||
+      !team ||
+      matches.length !== 1 ||
+      !eligible(team, o) ||
+      w.isArchived
+    )
+      throw Error("仅运行中的自动计划可发起协调，请检查团队设置和任务归属。");
+    return { pid, team, o };
+  }
+  tools(w: Workspace, base: PanelToolset): PanelToolset {
+    const link = w.projectLink!;
+    if (
+      link.role !== "worker" ||
+      link.isolated ||
+      link.unreported ||
+      !this.teams.get(link.projectId)?.config.coordination?.enabled
+    )
+      return base;
+    return {
+      ...base,
+      tools: [
+        ...base.tools,
+        {
+          name: "request_role_help",
+          description:
+            "Ask an available project role for a focused second opinion. Wait for its reply here. The helper does not take ownership. Use the exact role name.",
+          shape: { role: z.string().min(1), question: note },
+          subagentRefusal: refusal,
+          handler: async (a) => this.help(w, z.string().parse(a.role), note.parse(a.question)),
+        },
+        {
+          name: "request_handoff",
+          description:
+            "When you cannot proceed, summarize work, files, checks and remaining steps. Stop working and end the turn after a successful request. Do not call finish_task.",
+          shape: { summary: note },
+          subagentRefusal: refusal,
+          handler: (a) =>
+            Promise.resolve().then(() => {
+              const { pid, team, o } = this.assigned(w);
+              const record = this.record(team, o, w);
+              if (
+                !team.config.coordination?.reassign ||
+                record.previous ||
+                record.requested ||
+                this.activeHelp(team, o.id)
+              )
+                throw Error("当前无法自动改派，请向 Lead 汇报。");
+              const summary = brief(note.parse(a.summary));
+              this.save(pid, o, {
+                ...record,
+                requested: summary,
+                requestTurn: w.lastTurns()[0]?.input.id,
+                message: "已申请交接，等待本轮结束。",
+                at: Date.now(),
+              });
+              return "已记录交接。请结束本轮，不要提交验收。";
+            }),
+        },
+      ],
+      instructions:
+        base.instructions +
+        "\n自动计划遇到专业问题时可用 request_role_help 咨询其他角色。无法继续时用 request_handoff 交接。可用角色：" +
+        this.teams
+          .get(link.projectId)!
+          .config.roles.filter((r) => r.tools !== "isolated")
+          .map((r) => r.name)
+          .join("、"),
+    };
+  }
+
+  private activeHelp(team: ProjectTeam, id: string) {
+    return team.assistance?.[id]?.state === "working";
+  }
+  private async help(w: Workspace, name: string, question: string) {
+    const { pid, team, o } = this.assigned(w);
+    const role = team.config.roles.find((r) => r.name === name && r.tools !== "isolated");
+    if (!role || role.name === team.workers[w.id]?.name)
+      throw Error("请选择团队中的其他可协作角色。");
+    if (this.activeHelp(team, o.id) || team.recovery?.[o.id]?.requested)
+      throw Error("当前任务正在协调中。");
+    if (dispatchedCount(team, this.registry.objectives(pid)) >= team.config.concurrency)
+      throw Error("项目并发已满，请稍后重试或向 Lead 汇报。");
+    const prompt = [
+      role.prompt,
+      "当前任务：" + o.title,
+      "仅提供分析建议，不修改文件、不接管任务。直接回复结论和验证方法。",
+      brief(question),
+    ].join("\n");
+    const { reviewer: helper, abort } = this.hooks.consult(pid, o, w, role, prompt);
+    const job = {
+      role: name,
+      session: w.id,
+      helper: helper.id,
+      at: Date.now(),
+      question: brief(question),
+    };
+    let success = false;
+    let answer = "协助中断，请重试。";
+    try {
+      this.teams.update(pid, (t) => {
+        (t.assistance ??= {})[o.id] = { ...job, state: "working" };
+      });
+      this.registry.changed(pid);
+      await new Promise<void>((resolve) => {
+        const stop = () => {
+          clearInterval(timer);
+          resolve();
+        };
+        const timer = setInterval(() => {
+          const state = this.teams.get(pid);
+          if (
+            this.closed ||
+            helper.isQuiet ||
+            helper.isArchived ||
+            !state ||
+            !this.activeHelp(state, o.id) ||
+            Date.now() - job.at >= 180000 ||
+            !this.host.workspace(helper.id) ||
+            !this.host.workspace(w.id) ||
+            w.isIdle ||
+            state.paused ||
+            state.runs[o.area]?.state ||
+            !state.config.coordination?.enabled
+          )
+            stop();
+        }, 250);
+        this.helping.set(helper.id, stop);
+      });
+      if (this.closed || !helper.isQuiet || helper.isArchived || w.isIdle) throw Error(answer);
+      const current = this.assigned(w);
+      if (current.o.id !== o.id) throw Error(answer);
+      const turn = helper.lastTurns()[0];
+      const reply = turn?.replies.at(-1);
+      if (turn?.stopped || reply?.status !== "done" || !reply.content.trim()) throw Error(answer);
+      answer = brief(reply.content);
+      success = true;
+      return answer;
+    } finally {
+      this.helping.delete(helper.id);
+      if (!helper.isQuiet) abort();
+      if (!this.closed && this.store.get(pid)) {
+        if (helper.isIdle && !helper.isArchived) this.host.archiveWorkspace(helper);
+        this.teams.update(pid, (t) => {
+          const request = t.assistance?.[o.id];
+          if (request?.helper === helper.id)
+            Object.assign(request, { state: success ? "answered" : "failed", answer });
+        });
+        this.registry.changed(pid);
+      }
+    }
+  }
+
+  private record(team: ProjectTeam, o: Objective, w: Workspace): Recovery {
+    const prev = team.recovery?.[o.id];
+    return prev?.session === w.id
+      ? prev
+      : { session: w.id, retries: 0, at: Date.now(), message: "" };
+  }
+  private save(pid: string, o: Objective, record: Recovery) {
+    this.teams.update(pid, (t) => {
+      (t.recovery ??= {})[o.id] = record;
+    });
+    this.registry.changed(pid);
+  }
+
+  idle(w: Workspace) {
+    if (this.closed) return false;
+    const link = w.projectLink;
+    if (
+      link?.role !== "worker" ||
+      link.unreported ||
+      w.isArchived ||
+      !w.messagesLoaded ||
+      w.agents.size !== 1
+    )
+      return false;
+    const pid = link.projectId;
+    const project = this.store.get(pid);
+    const team = this.teams.get(pid);
+    const policy = team?.config.coordination;
+    if (!project || project.archivedAt != null || !team || !policy?.enabled) return false;
+    const matches = this.registry.objectivesOf(pid, w.id).filter((o) => owner(o) === w.id);
+    if (matches.length !== 1) return false;
+    const o = matches[0];
+    if (!eligible(team, o)) return false;
+    const last = w.lastDelivered()[0];
+    const agent = w.resolveAgent()!;
+    const pending = agent.retryPending;
+    const canSwitch =
+      pending &&
+      policy.reassign &&
+      policy.fallbackModel &&
+      policy.fallbackModel !== agent.info.model;
+    if (
+      !w.isQuiet &&
+      !(canSwitch && w.isIdle && w.agentInfo(agent).state === "idle" && !agent.retryTaskIds)
+    )
+      return true;
+    const record = this.record(team, o, w);
+    const turn = w.lastTurns()[0];
+    const explicit = record.requestTurn === turn?.input.id ? record.requested : undefined;
+    if (
+      !turn ||
+      turn.stopped === "user" ||
+      (!explicit &&
+        (!last ||
+          last.stopped === "user" ||
+          last.answered ||
+          last.since ||
+          !["lead", "panel"].includes(last.input.from?.role ?? "")))
+    )
+      return true;
+    const reply = turn.replies.at(-1);
+    if (!explicit && !pending && last.stopped !== "restart" && reply?.status !== "error")
+      return true;
+    if (pending && (!canSwitch || record.previous)) return true;
+    const problem =
+      explicit ||
+      (pending
+        ? "模型额度不足"
+        : last.stopped === "restart"
+          ? "服务重启中断任务"
+          : brief(reply?.events?.filter((e) => e.kind === "error").at(-1)?.content || "执行失败"));
+    const run = team.runs[o.area];
+    const profile = team.workers[w.id] ?? resolveRole({ roles: run.profiles }, run.roles[o.id]);
+    const action = turn.stopped === "restart" ? "恢复" : "重试";
+    const canRetry = !explicit && !pending && !record.previous && record.retries < policy.retries;
+    try {
+      this.hooks.checkTree(pid, o, w);
+      if (canRetry) {
+        const message =
+          action + " " + (record.retries + 1) + "/" + policy.retries + " · " + problem;
+        const body =
+          message +
+          "\n请核对当前文件和已完成工作，继续原任务，避免重复操作。完成后用 finish_task 提交验收。";
+        this.scheduler.spaceStart(w);
+        this.sessions.deliver(
+          w,
+          body,
+          { role: "panel", workspaceId: w.id, name: "任务恢复" },
+          body,
+        );
+        this.save(pid, o, {
+          ...record,
+          retries: record.retries + 1,
+          message,
+          at: Date.now(),
+          warnedAt: undefined,
+        });
+        return true;
+      }
+      if (policy.reassign && !record.previous) {
+        const progress = this.timeline
+          .read(pid)
+          .find((e) => e.kind === "report" && e.objectiveId === o.id && e.sessionId === w.id);
+        const help = team.assistance?.[o.id];
+        const handoff = [
+          "交接摘要 · " + w.name,
+          "交接原因：" + problem,
+          progress?.detail && "最近进展：" + progress.detail,
+          help?.session === w.id && help.state === "answered" && help.role + "建议：" + help.answer,
+          !explicit && reply?.content && "上次回复：" + brief(reply.content),
+          "请先检查现有改动与验证结果，保留原有工作，继续完成剩余步骤。",
+        ]
+          .filter(Boolean)
+          .join("\n");
+        const replacement = pending
+          ? { ...profile, model: policy.fallbackModel, effort: "" }
+          : profile;
+        this.hooks.replace(pid, o, replacement, handoff);
+        const next = owner(this.registry.objective(pid, o.id))!;
+        if (pending) w.dropLeadRetries();
+        if (last) w.markAnswered(last.input.id);
+        this.host.persistWorkspace(w);
+        this.save(pid, o, {
+          session: next,
+          previous: w.id,
+          retries: record.retries,
+          at: Date.now(),
+          handoff,
+          message: pending
+            ? "已切换备用模型 · " + policy.fallbackModel
+            : "已改派给新的 " + profile.name,
+        });
+        return true;
+      }
+    } catch (error) {
+      if (owner(this.registry.objective(pid, o.id)) !== w.id) return true;
+      if (pending) return true;
+      this.hooks.hold(
+        pid,
+        o,
+        "恢复失败 · " + brief(error instanceof Error ? error.message : "请手动处理。"),
+      );
+      return true;
+    }
+    this.hooks.hold(pid, o, "自动恢复次数已用尽，请继续或手动改派。");
+    return true;
+  }
+
+  private missing(pid: string, o: Objective, id: string, team: ProjectTeam) {
+    const run = team.runs[o.area];
+    const prev = team.recovery?.[o.id];
+    if (team.config.coordination?.reassign && !prev?.previous) {
+      const profile = team.workers[id] ?? resolveRole({ roles: run.profiles }, run.roles[o.id]);
+      const recent = this.timeline
+        .read(pid)
+        .find((e) => e.kind === "report" && e.objectiveId === o.id && e.sessionId === id);
+      const handoff = [
+        "交接摘要 · 服务重启后原会话缺失。",
+        recent?.detail,
+        "先核对已有改动，继续剩余任务。",
+      ]
+        .filter(Boolean)
+        .join("\n");
+      try {
+        this.hooks.replace(pid, o, profile, handoff);
+        const session = owner(this.registry.objective(pid, o.id))!;
+        this.save(pid, o, {
+          session,
+          previous: id,
+          retries: prev?.retries ?? 0,
+          handoff,
+          message: "重启后已改派给新的 " + profile.name,
+          at: Date.now(),
+        });
+        return;
+      } catch {
+        if (owner(this.registry.objective(pid, o.id)) !== id) return;
+      }
+    }
+    this.hooks.hold(pid, o, "原 Worker 不可用，请检查后重新分配。");
+  }
+
+  scan(restart = false) {
+    if (this.closed) return;
+    for (const project of this.store.list()) {
+      const pid = project.id;
+      try {
+        const team = this.teams.get(pid);
+        if (!team || project.archivedAt != null) continue;
+        if (
+          restart &&
+          Object.values(team.assistance ?? {}).some(
+            (a) => a.state === "working" && !this.helping.has(a.helper),
+          )
+        ) {
+          this.teams.update(pid, (t) => {
+            for (const a of Object.values(t.assistance ?? {}))
+              if (a.state === "working" && !this.helping.has(a.helper)) {
+                a.state = "failed";
+                a.answer = "重启中断协助，请重新申请。";
+              }
+          });
+          this.registry.changed(pid);
+        }
+        if (!team.config.coordination?.enabled || team.paused) continue;
+        for (const o of this.registry.objectives(pid)) {
+          if (!eligible(team, o)) continue;
+          const run = team.runs[o.area];
+          const retry = run.starts?.[o.id];
+          if (
+            retry &&
+            run.held[o.id] &&
+            retry.count <= team.config.coordination.retries &&
+            retry.updatedAt === o.updatedAt &&
+            retry.at <= Date.now() &&
+            o.tasks.some((t) => t.id === "t1" && t.state === "todo" && !t.session)
+          ) {
+            this.teams.update(pid, (state) => {
+              delete state.runs[o.area].held[o.id];
+            });
+            this.registry.changed(pid);
+          }
+          const id = owner(o);
+          if (!id) continue;
+          const w = this.host.workspace(id);
+          if (!w && restart) {
+            this.missing(pid, o, id, team);
+            continue;
+          }
+          if (!w || w.isArchived || !w.agents.size) {
+            this.hooks.hold(pid, o, "原 Worker 不可用，请检查后重新分配。");
+            continue;
+          }
+          if (!w.messagesLoaded || w.projectLink?.unreported) continue;
+          if (w.isQuiet || w.resolveAgent()?.retryPending) {
+            this.idle(w);
+            continue;
+          }
+          const lead = this.sessions.leadOf(pid);
+          const latest = Math.max(o.updatedAt, w.lastActivityAt);
+          if (
+            !lead ||
+            lead.isArchived ||
+            Date.now() - latest < team.config.coordination.stallMinutes * 60000
+          )
+            continue;
+          const record = this.record(team, o, w);
+          if (
+            w.agents.size !== 1 ||
+            w.agentInfo(w.resolveAgent()!).state !== "working" ||
+            w.lastDelivered()[0]?.since
+          )
+            continue;
+          const progress = this.timeline
+            .read(pid)
+            .find((e) => e.kind === "report" && e.objectiveId === o.id && e.sessionId === id);
+          if (record.warnedAt && record.warnedAt >= Math.max(latest, progress?.at ?? 0)) continue;
+          if (progress && Date.now() - progress.at < team.config.coordination.stallMinutes * 60000)
+            continue;
+          const message =
+            "长时间未汇报 · " + w.name + " · " + o.title + "。请核对进展，不要重复派发。";
+          this.sessions.deliver(
+            lead,
+            message,
+            { role: "panel", workspaceId: id, name: "任务巡检" },
+            message,
+          );
+          this.save(pid, o, { ...record, message, at: Date.now(), warnedAt: Date.now() });
+        }
+      } catch {
+        console.error("[coordination] Cannot reconcile project", pid);
+      }
+    }
+  }
+}

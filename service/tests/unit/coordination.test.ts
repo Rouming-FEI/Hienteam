@@ -1,0 +1,241 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { setupProjects, tick } from "./projectHarness";
+import { taskRequest } from "../../src/project/task-board";
+import { WorkerScheduler } from "../../src/project/worker-scheduler";
+import { ProjectManager } from "../../src/project/manager";
+import { MODEL_OPTIONS } from "../../src/config/presets";
+import { builtInTeams } from "../../../shared/teams";
+
+afterEach(() => vi.restoreAllMocks());
+async function scenario(patch: object = {}, parallel = false) {
+  vi.spyOn(WorkerScheduler.prototype, "spaceStart").mockReturnValue(0);
+  const h = setupProjects();
+  const { project, lead } = h.create("sample");
+  const send = (body: object) =>
+    h.manager.changeTask(taskRequest.parse({ projectId: project.id, ...body }));
+  const config = {
+    ...builtInTeams[0],
+    concurrency: 2,
+    coordination: {
+      enabled: true,
+      retries: 1,
+      reassign: true,
+      stallMinutes: 5,
+      fallbackModel: "",
+      ...patch,
+    },
+  };
+  send({ action: "configureTeam", config });
+  send({
+    action: "startPlan",
+    planId: "abcdefgh",
+    automatic: true,
+    requirement: "注册验证",
+    plan: {
+      title: "账号",
+      steps: [
+        { id: "t1", role: "前端开发", text: "注册表单", dependsOn: [] },
+        { id: "t2", role: "后端开发", text: "联调", dependsOn: parallel ? [] : ["t1"] },
+      ],
+    },
+  });
+  await tick();
+  const worker = h.workers()[0];
+  const oid = "plan-abcdefgh/t1";
+  const objective = () => h.objectives().find((o) => o.id === oid)!;
+  const team = () => h.manager.list()[0].team!;
+  const fail = async (w = worker, error = "connection reset") => {
+    h.session(w).isRunning = false;
+    h.session(w).emit("event", { kind: "error", content: error });
+    await tick();
+  };
+  return { ...h, project, lead, send, config, worker, oid, objective, team, fail };
+}
+
+it("retries once, hands over progress to a fresh matching worker, then releases its slot without looping", async () => {
+  const h = await scenario();
+  await h.call(h.worker, "report_progress", { text: "注册页已完成，待接入校验" });
+  await h.fail();
+  h.manager.workerIdle(h.worker);
+  expect(h.session(h.worker).sent).toHaveLength(2);
+  expect(h.team().recovery?.[h.oid]?.retries).toBe(1);
+  await h.fail();
+  const second = h.workers()[1];
+  expect(h.objective().tasks[0]).toMatchObject({ session: second.id, state: "doing" });
+  expect(h.session(second).sent[0]).toContain("注册页已完成");
+  expect(h.session(second).sent[0]).toContain("connection reset");
+  expect(h.team().workers[second.id].name).toBe("前端开发");
+  expect(h.team().recovery?.[h.oid]?.previous).toBe(h.worker.id);
+  await h.fail(second);
+  expect(h.objective().tasks[0].state).toBe("todo");
+  expect(h.team().runs["plan-abcdefgh"].held[h.oid]).toBeTruthy();
+  expect(h.workers()).toHaveLength(2);
+  expect(h.objectives().find((o) => o.id !== h.oid)?.tasks[0].state).toBe("todo");
+  const events = await h.manager.collaborate(h.project.id, { op: "timeline" });
+  expect(events.timeline?.some((e) => e.kind === "reassigned")).toBe(true);
+});
+
+it("replaces a quota-paused worker on the fallback model and cancels its original retry", async () => {
+  const fallback = MODEL_OPTIONS.find((m) => m.id.startsWith("claude"))!.id;
+  const h = await scenario({ fallbackModel: fallback });
+  const agent = h.worker.resolveAgent()!;
+  expect(agent.info.model).not.toBe(fallback);
+  h.worker.pauseAgent(agent.info.id, Date.now() + 600000, true);
+  await h.fail(h.worker, "usage limit");
+  expect(h.workers()).toHaveLength(2);
+  expect(h.workers()[1].resolveAgent()!.info.model).toBe(fallback);
+  expect(agent.retryPending).toBeFalsy();
+  expect(h.worker.retryLast(agent.info.id)).toBe(false);
+});
+
+it("waits for an explicit handoff turn to end, keeps its notes and checks assignment before recovery", async () => {
+  const h = await scenario();
+  await h.call(h.worker, "request_handoff", { summary: "已完成表单，剩余验证码接入" });
+  expect(h.workers()).toHaveLength(1);
+  h.endTurn(h.worker);
+  await tick();
+  expect(h.workers()).toHaveLength(2);
+  expect(h.session(h.workers()[1]).sent[0]).toContain("剩余验证码接入");
+  expect(h.objective().tasks[0].session).toBe(h.workers()[1].id);
+  h.manager.workerIdle(h.worker);
+  expect(h.workers()).toHaveLength(2);
+});
+
+it("uses a free role for a consultation and returns its answer without transferring the task", async () => {
+  const h = await scenario();
+  const response = h.call(h.worker, "request_role_help", {
+    role: "测试工程师",
+    question: "如何验证重复提交？",
+  });
+  await tick();
+  const helper = h.workers()[1];
+  expect(helper.projectLink?.unreported).toBe(true);
+  expect(h.session(helper).sent[0]).toContain("如何验证重复提交");
+  expect(h.team().assistance?.[h.oid]?.state).toBe("working");
+  h.session(helper).emit("event", { kind: "text_delta", content: "模拟两次点击" });
+  h.endTurn(helper);
+  expect(await response).toContain("模拟两次点击");
+  expect(h.objective().tasks[0].session).toBe(h.worker.id);
+  expect(helper.isArchived).toBe(true);
+  expect(h.team().assistance?.[h.oid]?.state).toBe("answered");
+  await h.call(h.worker, "request_handoff", { summary: "继续验证" });
+  h.endTurn(h.worker);
+  await tick();
+  expect(h.session(h.workers().at(-1)!).sent[0]).toContain("模拟两次点击");
+});
+
+it("keeps the concurrency limit and skips automatic handoff during pause or user input", async () => {
+  const h = await scenario({}, true);
+  await expect(
+    h.call(h.worker, "request_role_help", { role: "测试工程师", question: "看看" }),
+  ).rejects.toThrow(/并发/);
+  h.send({ action: "pauseDispatch", paused: true });
+  await h.fail();
+  expect(h.session(h.worker).sent).toHaveLength(1);
+  expect(h.workers()).toHaveLength(2);
+  expect(h.objective().tasks[0].state).toBe("todo");
+});
+
+it("warns the lead once per stale assignment and reconciles a restart without duplicate delivery", async () => {
+  const h = await scenario();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 360000);
+  h.manager.recheckWorkers();
+  h.manager.recheckWorkers();
+  expect(h.session(h.lead).sent.filter((x) => x.includes("长时间未汇报"))).toHaveLength(1);
+  clock.mockRestore();
+  const w = h.restart(h.worker);
+  h.manager.recheckWorkers();
+  h.manager.recheckWorkers();
+  await tick();
+  expect(h.session(w).sent).toHaveLength(1);
+  expect(h.team().recovery?.[h.oid]?.retries).toBe(1);
+  const back = new ProjectManager(h.base, h.host);
+  try {
+    back.recheckWorkers();
+    expect(back.list()[0].team?.recovery?.[h.oid]?.retries).toBe(1);
+  } finally {
+    back.close();
+  }
+});
+
+it("allows a worker to request a handoff in a later user turn", async () => {
+  const h = await scenario();
+  h.endTurn(h.worker);
+  await h.worker.sendMessage("交接给同事");
+  await h.call(h.worker, "request_handoff", { summary: "剩余工作是联调" });
+  h.endTurn(h.worker);
+  await tick();
+  expect(h.workers()).toHaveLength(2);
+  expect(h.session(h.workers()[1]).sent[0]).toContain("剩余工作是联调");
+});
+it("reconciles a missing workspace once on restart and keeps its task in the same plan", async () => {
+  const h = await scenario();
+  h.host.removeWorkspace(h.worker.id);
+  h.manager.recheckWorkers();
+  h.manager.recheckWorkers();
+  await tick();
+  expect(h.workers()).toHaveLength(1);
+  expect(h.objective().tasks[0]).toMatchObject({ state: "doing", session: h.workers()[0].id });
+  expect(h.team().recovery?.[h.oid]?.previous).toBe(h.worker.id);
+});
+it("does not let the generic restart timer bypass an exhausted recovery policy", async () => {
+  const h = await scenario({ retries: 0, reassign: false });
+  const w = h.restart(h.worker);
+  vi.useFakeTimers();
+  try {
+    h.manager.recheckWorkers();
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(h.session(w).sent).toHaveLength(0);
+    expect(h.objective().tasks[0].state).toBe("todo");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+it("retries a failed start on a later scan only while dispatch is enabled", async () => {
+  const h = await scenario();
+  const original = h.host.addAgent;
+  const launch = vi
+    .spyOn(h.host, "addAgent")
+    .mockImplementationOnce(() => {
+      throw Error("offline");
+    })
+    .mockImplementation(original);
+  h.send({
+    action: "startPlan",
+    planId: "otherjob",
+    automatic: true,
+    requirement: "工具",
+    plan: { title: "工具", steps: [{ id: "t1", role: "后端开发", text: "导入", dependsOn: [] }] },
+  });
+  await tick();
+  const oid = "plan-otherjob/t1";
+  expect(h.team().runs["plan-otherjob"].held[oid]).toContain("自动重试");
+  h.manager.recheckWorkers();
+  expect(launch).toHaveBeenCalledTimes(1);
+  h.send({ action: "pauseDispatch", paused: true });
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 65000);
+  h.manager.recheckWorkers();
+  await tick();
+  expect(launch).toHaveBeenCalledTimes(1);
+  h.send({ action: "pauseDispatch", paused: false });
+  h.manager.recheckWorkers();
+  await tick();
+  clock.mockRestore();
+  expect(launch).toHaveBeenCalledTimes(2);
+  expect(h.team().runs["plan-otherjob"].held[oid]).toBeUndefined();
+  expect(h.objectives().find((o) => o.id === oid)?.tasks[0].state).toBe("doing");
+});
+
+it("preserves a user question and never retries a failed user follow-up", async () => {
+  const h = await scenario();
+  h.session(h.worker).emit("event", { kind: "text_delta", content: "请选择登录渠道？" });
+  h.endTurn(h.worker);
+  await tick();
+  h.manager.recheckWorkers();
+  expect(h.manager.awaitsUser(h.worker)).toBe(true);
+  expect(h.session(h.worker).sent).toHaveLength(1);
+  await h.worker.sendMessage("先等我回复");
+  await h.fail();
+  expect(h.session(h.worker).sent).toHaveLength(2);
+  expect(h.workers()).toHaveLength(1);
+});

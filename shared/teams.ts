@@ -6,7 +6,42 @@ export interface WorkerRole {
   prompt: string;
   tools: ToolScope;
 }
+export interface CoordinationPolicy {
+  enabled: boolean;
+  retries: number;
+  reassign: boolean;
+  fallbackModel: string;
+  stallMinutes: number;
+}
+export const defaultCoordination: CoordinationPolicy = {
+  enabled: false,
+  retries: 1,
+  reassign: true,
+  fallbackModel: "",
+  stallMinutes: 30,
+};
+export interface Recovery {
+  session: string;
+  previous?: string;
+  retries: number;
+  message: string;
+  handoff?: string;
+  requested?: string;
+  requestTurn?: string;
+  warnedAt?: number;
+  at: number;
+}
+export interface Assistance {
+  session: string;
+  helper: string;
+  role: string;
+  question: string;
+  state: "working" | "answered" | "failed";
+  answer?: string;
+  at: number;
+}
 export interface TeamConfig {
+  coordination?: CoordinationPolicy;
   worktrees?: boolean;
   review?: import("./review").ReviewPolicy;
   name: string;
@@ -25,6 +60,7 @@ export interface PlanRun {
   roles: Record<string, string>;
   profiles: WorkerRole[];
   held: Record<string, string>;
+  starts?: Record<string, { at: number; count: number; updatedAt: number }>;
 }
 export interface TaskTree {
   cwd: string;
@@ -35,6 +71,8 @@ export interface TaskTree {
   head?: string;
 }
 export interface ProjectTeam {
+  recovery?: Record<string, Recovery>;
+  assistance?: Record<string, Assistance>;
   quality?: import("./review").QualitySettings;
   trees?: Record<string, TaskTree>;
   reviews?: Record<string, import("./review").ReviewProgress>;
@@ -53,7 +91,7 @@ export function dispatchedCount(
     tasks: { id: string; state: string }[];
   }>,
 ) {
-  let count = 0;
+  let count = Object.values(team.assistance ?? {}).filter((a) => a.state === "working").length;
   for (const o of objectives) {
     const run = team.runs[o.area];
     if (
