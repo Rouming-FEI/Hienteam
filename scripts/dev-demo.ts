@@ -22,6 +22,7 @@ function stop() {
 process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
 process.on("SIGHUP", stop);
+process.once("disconnect", stop);
 
 async function run(args: string[], cwd: string, serve = false) {
   const child = spawn(process.execPath, args, {
@@ -34,6 +35,7 @@ async function run(args: string[], cwd: string, serve = false) {
   child.on("message", (port) => {
     if (typeof port !== "number") return;
     env.AGENT_TEAM_PORT = String(port);
+    process.send?.({ port, base });
     console.log("本地演示已就绪。输入 r 回车重启并保留进度，输入 q 回车退出并删除临时数据。");
   });
   try {

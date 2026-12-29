@@ -15,6 +15,10 @@
     "build:ui": "node scripts/build-web.mjs",
     "preview:ui": "node scripts/build-web.mjs --preview",
     "test": "node scripts/test.mjs",
+    "test:e2e": "node --import tsx scripts/e2e.ts",
+    "bench:runtime": "node --import tsx scripts/bench-runtime.ts",
+    "backup": "tsx scripts/data.ts backup",
+    "restore": "tsx scripts/data.ts restore",
     "typecheck": "tsc -p tsconfig.json && npm run typecheck --workspaces",
     "lint": "eslint .",
     "lint:fast": "eslint . --cache --cache-location node_modules/.cache/eslint/.eslintcache",
@@ -35,6 +39,7 @@
   "devDependencies": {
     "eslint": "^10.10.0",
     "eslint-plugin-react-hooks": "^7.1.1",
+    "playwright": "1.66.1",
     "prettier": "^3.3.0",
     "tsx": "^4.23.13",
     "typescript": "^5.8.0",
