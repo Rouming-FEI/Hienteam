@@ -18,6 +18,7 @@ export function Collaboration(props: WorkProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [data, setData] = useState<CollaborationResult>();
+  const [draft, edit] = useState<Draft>();
   const projectId = props.project.id;
   const enabled = props.ready && !props.fixture;
 
@@ -102,7 +103,13 @@ export function Collaboration(props: WorkProps) {
         ) : !data ? (
           !error && <p role="status">正在读取{tabs[tab]}…</p>
         ) : tab === "memory" ? (
-          <Memory items={data.items ?? []} execute={execute} busy={busy} />
+          <Memory
+            items={data.items ?? []}
+            execute={execute}
+            busy={busy}
+            draft={draft}
+            edit={edit}
+          />
         ) : tab === "git" ? (
           <GitCollaboration data={data} execute={execute} busy={busy} team={props.team} />
         ) : (
@@ -118,18 +125,23 @@ type Draft = Pick<MemoryItem, "category" | "title" | "body" | "pinned"> & {
   version?: string;
 };
 function Memory({
+  draft,
+  edit,
   items,
   execute,
   busy,
 }: {
+  draft: Draft | undefined;
+  edit: (draft: Draft | undefined) => void;
   items: MemoryItem[];
   execute: Execute;
   busy: boolean;
 }) {
   const [query, search] = useState("");
   const [filter, choose] = useState("");
-  const [draft, edit] = useState<Draft>();
   const [remove, ask] = useState("");
+  const latest = items.find((i) => i.id === draft?.id);
+  const conflict = !!draft?.id && draft.version !== latest?.version;
   const visible = items.filter(
     (i) =>
       (!filter || i.category === filter) &&
@@ -172,6 +184,45 @@ function Memory({
       </div>
       {draft && (
         <fieldset className="co-editor" disabled={busy}>
+          {conflict && (
+            <div className="co-warning" role="alert">
+              {latest ? (
+                <>
+                  <strong>记忆已更新，以下是当前版本</strong>
+                  <p>
+                    {latest.title} · {latest.category}
+                    {latest.pinned ? " · 置顶" : ""}
+                  </p>
+                  <p>{latest.body}</p>
+                  <button
+                    type="button"
+                    className="home-button"
+                    onClick={() => change({ version: latest.version })}
+                  >
+                    基于新版继续编辑
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p>这条记忆已被删除，草稿仍保留。</p>
+                  <button
+                    type="button"
+                    className="home-button"
+                    onClick={() =>
+                      edit({
+                        title: draft.title,
+                        body: draft.body,
+                        pinned: draft.pinned,
+                        category: draft.category,
+                      })
+                    }
+                  >
+                    转为新记忆
+                  </button>
+                </>
+              )}
+            </div>
+          )}
           <div className="co-row">
             <input
               aria-label="记忆标题"
@@ -213,7 +264,7 @@ function Memory({
             <button
               type="button"
               className="home-button home-primary"
-              disabled={!draft.title.trim() || !draft.body.trim()}
+              disabled={conflict || !draft.title.trim() || !draft.body.trim()}
               onClick={() => void submit(draft)}
             >
               保存记忆

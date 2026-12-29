@@ -374,7 +374,8 @@ other sessions. The offline demo includes two worktrees editing `NOTES.md`.
   paths and local changes. Compare two live or accepted patches side by
   side. Each snapshot covers the entire checkout. Use **发送请求** or the
   Worker tool `request_collaboration` to coordinate with another reporting
-  Worker without transferring task ownership.
+  Worker without transferring task ownership. Answer pending Worker
+  questions in the inbox before sending a coordination request.
 - **预览合并** checks an accepted commit against the project checkout with
   `git merge-tree --write-tree`. Resolve any conflicts in the source branch.
   The source must be a separate worktree, clean at acceptance and still on
@@ -386,7 +387,9 @@ other sessions. The offline demo includes two worktrees editing `NOTES.md`.
   Execution time accumulates while a task is doing, including time between
   service restarts. Pauses and review time are excluded. A single submission
   without rework counts as a first pass. Both automatic and manual returns
-  count as rework. Historical tasks without recorded acceptance stay out
+  count as rework. The final assignee receives completion credit. Each
+  contributor retains their own execution time across reassignments.
+  Historical tasks without recorded acceptance stay out
   of the averages. Project input and output sum current session counters,
   including archived sessions. Cache reads and writes are separate.
   Deleted sessions and earlier counters lost to resets cannot be recovered.

@@ -69,12 +69,26 @@ export function Efficiency({ metrics }: { metrics: ProjectMetrics }) {
   const [models, group] = useState(false);
   const tasks = metrics.tasks.filter((t) => !role || t.role === role);
   const { done, rate, rework, average } = summarize(tasks);
-  const groups = new Map<string, TaskMetric[]>();
+  const groups = new Map<
+    string,
+    { name: string; delivered: TaskMetric[]; elapsed: number | null }
+  >();
+  function participant(person: Pick<TaskMetric, "agent" | "model" | "sessionId">) {
+    const key = models ? person.model : (person.sessionId ?? person.agent);
+    let row = groups.get(key);
+    if (!row) {
+      row = { name: models ? person.model : person.agent, delivered: [], elapsed: null };
+      groups.set(key, row);
+    }
+    return row;
+  }
   for (const t of tasks) {
-    const key = models ? t.model : (t.sessionId ?? t.agent);
-    const list = groups.get(key) ?? [];
-    list.push(t);
-    groups.set(key, list);
+    participant(t).delivered.push(t);
+    for (const person of t.contributions ?? [t]) {
+      if (person.durationMs === null) continue;
+      const row = participant(person);
+      row.elapsed = (row.elapsed ?? 0) + person.durationMs;
+    }
   }
   const total = (key: "input" | "output" | "cacheRead" | "cacheWrite" | "turns") =>
     metrics.usage.reduce((sum, u) => sum + u[key], 0);
@@ -118,14 +132,17 @@ export function Efficiency({ metrics }: { metrics: ProjectMetrics }) {
             </button>
           </nav>
         </div>
+        {!!tasks.length && (
+          <p>验收和返工按最终交付者统计。参与耗时按每次分配分别累计，含执行中的任务。</p>
+        )}
         {tasks.length ? (
           <StatsTable
-            columns={[models ? "模型" : "Agent", "已验收", "一次通过率", "平均返工", "平均耗时"]}
-            rows={[...groups].map(([key, list]) => {
-              const s = summarize(list);
+            columns={[models ? "模型" : "Agent", "已验收", "一次通过率", "平均返工", "参与耗时"]}
+            rows={[...groups].map(([key, row]) => {
+              const s = summarize(row.delivered);
               return {
                 key,
-                values: [models ? key : list[0].agent, s.done, s.rate, s.rework, s.average],
+                values: [row.name, s.done, s.rate, s.rework, time(row.elapsed)],
               };
             })}
           />

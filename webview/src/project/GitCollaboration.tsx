@@ -123,15 +123,15 @@ export function GitCollaboration({ data, execute, busy, team }: Props) {
   async function inspect(key: string) {
     show(undefined);
     confirm("");
-    const result = await execute({ op: "preview", key: key });
-    if (result?.preview) show({ ...result.preview, key: key });
+    const result = await execute({ op: "preview", key });
+    if (result?.preview) show({ ...result.preview, key });
   }
 
   async function merge(key: string, version: string) {
     const result = await execute({
       op: "merge",
-      key: key,
-      version: version,
+      key,
+      version,
     });
     show(undefined);
     if (result?.message) {
@@ -204,8 +204,9 @@ export function GitCollaboration({ data, execute, busy, team }: Props) {
             >
               <option value="">选择 Worker</option>
               {workers.map((w) => (
-                <option value={w.id} key={w.id}>
+                <option value={w.id} key={w.id} disabled={w.awaitsUser}>
                   {w.name}
+                  {w.awaitsUser ? " · 等待回复" : ""}
                 </option>
               ))}
             </select>
@@ -222,7 +223,7 @@ export function GitCollaboration({ data, execute, busy, team }: Props) {
             />
             <button
               className="home-button"
-              disabled={busy || !text.trim() || !workers.some((w) => w.id === to)}
+              disabled={busy || !text.trim() || !workers.some((w) => w.id === to && !w.awaitsUser)}
               type="button"
               onClick={() => void notify()}
             >

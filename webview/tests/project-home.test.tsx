@@ -117,6 +117,10 @@ function collaborationApi() {
                   model: "Sample model",
                   role: "前端开发",
                   durationMs: 90000,
+                  contributions: [
+                    { sessionId: "s2", agent: "Lin", model: "Second model", durationMs: 80000 },
+                    { sessionId: "s1", agent: "Ada", model: "Sample model", durationMs: 10000 },
+                  ],
                   accepted: true,
                   state: "done",
                   submissions: 1,
@@ -176,6 +180,64 @@ it("saves, finds and explicitly removes a pinned memory in the selected project"
     expect(calls.at(-1)).toMatchObject({ op: "deleteMemory", id: "m", version: "v1" }),
   );
 });
+it("keeps an unsaved edit on refresh after another client updates the memory", async () => {
+  let version = "v1";
+  let saved = "";
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string, opts: RequestInit) => {
+      if (url !== "./api/tasks" || typeof opts.body !== "string")
+        return Promise.resolve(new Response("{}"));
+      const request = (
+        JSON.parse(opts.body) as { request: { op: string; version: string; body: string } }
+      ).request;
+      if (request.op === "saveMemory") {
+        if (request.version !== version)
+          return Promise.resolve(
+            new Response(JSON.stringify({ error: "记忆已更新，请刷新后再编辑。" }), {
+              status: 409,
+            }),
+          );
+        saved = request.body;
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            action: "collaboration",
+            items: [
+              {
+                id: "a",
+                category: "接口",
+                title: "登录",
+                body: saved || version,
+                version,
+                source: "手动",
+                pinned: false,
+                updatedAt: 1,
+              },
+            ],
+          }),
+        ),
+      );
+    }),
+  );
+  boot();
+  click("项目协作");
+  await screen.findByText("v1");
+  click("编辑记忆");
+  fireEvent.change(screen.getByLabelText("记忆内容"), { target: { value: "本地草稿" } });
+  version = "v2";
+  click("保存记忆");
+  await screen.findByRole("alert");
+  click("刷新协作数据");
+  await screen.findAllByText("v2");
+  expect((screen.getByLabelText("记忆内容") as HTMLTextAreaElement).value).toBe("本地草稿");
+  expect((button("保存记忆") as HTMLButtonElement).disabled).toBe(true);
+  click("基于新版继续编辑");
+  click("保存记忆");
+  await waitFor(() => expect(saved).toBe("本地草稿"));
+});
+
 it("shows shared paths and requires a preview and confirmation before a local merge", async () => {
   const calls = collaborationApi();
   boot();
@@ -204,7 +266,11 @@ it("filters model and agent metrics by role and excludes cache reads from input 
   fireEvent.change(screen.getByLabelText("统计角色"), { target: { value: "前端开发" } });
   expect(screen.queryByText("实现接口")).toBeNull();
   expect(screen.getAllByText("100%").length).toBeGreaterThan(0);
+  expect(within(screen.getByRole("row", { name: /^Lin / })).getByText("1 分 20 秒")).toBeTruthy();
   click("按模型");
+  expect(
+    within(screen.getByRole("row", { name: /^Sample model / })).getByText("10 秒"),
+  ).toBeTruthy();
   expect(screen.getAllByText("Sample model").length).toBeGreaterThan(0);
 });
 
