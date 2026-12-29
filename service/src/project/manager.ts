@@ -1,3 +1,4 @@
+import { planTarget } from "../repo/task-trees";
 import * as os from "os";
 import * as path from "path";
 import {
@@ -97,7 +98,7 @@ export class ProjectManager {
     );
     this.history = new HistoryTools(host, this.store, this.sessions);
     this.scheduler = new WorkerScheduler(host, this.store, this.sessions);
-    const activity = (this.activity = new Activity(baseDir, this.sessions, this.teams));
+    const activity = (this.activity = new Activity(baseDir, this.sessions, this.teams, this.store));
     const delivery = new Delivery(this.teams, activity, this.registry, this.host, (pid, o) =>
       this.objectives.saveObjective(pid, o),
     );
@@ -241,8 +242,8 @@ export class ProjectManager {
       case "planDispatch":
         this.dispatch.enable(projectId, request.area, request.automatic);
         return { action: request.action };
-      case "launchCode": {
-        this.dispatch.startCode(
+      case "launchStep": {
+        this.dispatch.startStep(
           projectId,
           this.registry.objective(projectId, request.objectiveId),
           false,
@@ -281,14 +282,18 @@ export class ProjectManager {
       return { action: request.action };
     }
     if (request.action === "startPlan") {
-      const first = writePlan(this.registry, request);
       const automatic = request.automatic === true;
       const worktrees = request.worktrees ?? config.worktrees ?? false;
-      this.dispatch.remember(projectId, first.area, request.plan, automatic, worktrees);
+      const target =
+        worktrees && request.plan.steps.some((s) => !s.direct)
+          ? planTarget(project.root)
+          : undefined;
+      const first = writePlan(this.registry, request);
+      this.dispatch.remember(projectId, first.area, request.plan, automatic, worktrees, target);
       if (automatic) return { action: request.action };
       const step = request.plan.steps.find((t) => !t.dependsOn.length)!;
       try {
-        if (worktrees && !step.direct) this.dispatch.startCode(projectId, first, false);
+        if (worktrees && !step.direct) this.dispatch.startStep(projectId, first, false);
         else this.launchStep(projectId, first, resolveRole(config, step.role), false);
       } catch {
         return {
@@ -1251,6 +1256,17 @@ export class ProjectManager {
     },
     updateItem: (pid, oid, itemId, patch, sid) => {
       this.require(pid);
+      if (itemId === "t1" && (patch.state || patch.remove)) {
+        const o = this.registry.objective(pid, oid);
+        const run = this.teams.get(pid)?.runs[o.area];
+        if (
+          run?.code?.includes(oid) &&
+          (patch.remove || patch.state !== o.tasks.find((t) => t.id === itemId)?.state)
+        )
+          throw Error("独立工作树任务请从看板派发、提交审查并合并交付。");
+        if (sid && patch.state === "doing")
+          this.checkTree(pid, o, itemId, this.sessions.managed(pid, sid).cwd);
+      }
       if (patch.state === "doing")
         this.dispatch.checkAssignment(pid, this.registry.objective(pid, oid), itemId);
       return this.objectives.updateItem(pid, oid, itemId, patch, sid);

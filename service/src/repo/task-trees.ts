@@ -1,7 +1,34 @@
+import { execFileSync } from "node:child_process";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { TaskTree } from "../../../shared/teams";
-import { git } from "./review";
+import { checkEnv, git } from "./review";
+
+// Plan creation and initial assignment are synchronous. Read the revision
+// before publishing either change to the board or sending a Worker prompt.
+export function currentRevision(cwd: string) {
+  try {
+    const [head, branch] = execFileSync("git", ["rev-parse", "HEAD", "--abbrev-ref", "HEAD"], {
+      cwd,
+      env: checkEnv(),
+      windowsHide: true,
+      timeout: 3000,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    })
+      .trim()
+      .split(/\r?\n/);
+    return { head, branch };
+  } catch {
+    return undefined;
+  }
+}
+
+export function planTarget(cwd: string) {
+  const branch = currentRevision(cwd)?.branch;
+  if (!branch || branch === "HEAD") throw Error("请先切换到有提交记录的 Git 目标分支。");
+  return branch;
+}
 
 async function revision(root: string) {
   const [head, branch] = (await git(root, "rev-parse", "HEAD", "--abbrev-ref", "HEAD"))

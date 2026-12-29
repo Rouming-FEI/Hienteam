@@ -96,7 +96,7 @@ export const teamActions = [
       automatic: z.boolean(),
     })
     .strict(),
-  project.extend({ action: z.literal("launchCode"), objectiveId: z.string().min(1) }).strict(),
+  project.extend({ action: z.literal("launchStep"), objectiveId: z.string().min(1) }).strict(),
   project.extend({ action: z.literal("retryDispatch"), objectiveId: z.string().min(1) }).strict(),
 ] as const;
 

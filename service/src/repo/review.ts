@@ -32,7 +32,7 @@ export function clean(text: string) {
     .replace(/(https?:\/\/)[^/\s@]+@/gi, "$1[已隐藏]@");
 }
 
-function checkEnv() {
+export function checkEnv() {
   const env: NodeJS.ProcessEnv = {};
   for (const key of [
     "PATH",

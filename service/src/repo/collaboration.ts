@@ -180,6 +180,10 @@ export async function mergeReviewed(
       throw Error("分支或验收记录已更新，请重新预览。");
     try {
       await git(root, "merge", "--no-edit", "--no-autostash", "--ff", preview.sourceHead);
+      // A successful Git command can leave a non-fast-forward merge uncommitted.
+      const branch = (await git(root, "symbolic-ref", "--short", "HEAD")).trim();
+      if (branch !== preview.target) throw Error("Target branch changed");
+      await git(root, "merge-base", "--is-ancestor", preview.sourceHead, "HEAD");
     } catch {
       throw Error("本地合并未完成，请检查 Git 身份、分支及工作树状态。");
     }

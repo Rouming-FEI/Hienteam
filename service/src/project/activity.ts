@@ -1,4 +1,5 @@
-import { execFileSync } from "node:child_process";
+import { currentRevision } from "../repo/task-trees";
+import type { ProjectStore } from "./store";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -43,6 +44,7 @@ export class Activity {
     private base: string,
     private sessions: ProjectSessions,
     private teams: TeamStore,
+    private projects: ProjectStore,
   ) {}
   file(pid: string, name: string) {
     return path.join(this.base, ".agent-team", "projects", pid, name + ".json");
@@ -66,19 +68,10 @@ export class Activity {
       entry.baseline = { cwd, head: tree.base };
       return;
     }
-    if (!fs.statSync(path.join(cwd, ".git"), { throwIfNoEntry: false })?.isDirectory()) return;
-    try {
-      const head = execFileSync("git", ["rev-parse", "--verify", "HEAD"], {
-        cwd,
-        windowsHide: true,
-        timeout: 3000,
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-      }).trim();
-      entry.baseline = { cwd, head };
-    } catch {
-      // A repository without its first commit has no usable baseline yet.
-    }
+    const root = this.projects.get(pid)?.root;
+    if (!root || path.relative(root, cwd) || !fs.existsSync(path.join(cwd, ".git"))) return;
+    const head = currentRevision(cwd)?.head;
+    if (head) entry.baseline = { cwd, head };
   }
   private owner(pid: string, id: string | undefined, o: Objective, tid: string) {
     const w = id && this.sessions.workers(pid).find((w) => w.id === id);

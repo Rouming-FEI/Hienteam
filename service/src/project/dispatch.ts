@@ -21,12 +21,19 @@ export class PlanDispatcher {
     this.closed = true;
   }
 
-  remember(pid: string, area: string, plan: ExecutionPlan, automatic: boolean, worktrees = false) {
+  remember(
+    pid: string,
+    area: string,
+    plan: ExecutionPlan,
+    automatic: boolean,
+    worktrees = false,
+    target?: string,
+  ) {
     this.teams.update(pid, (team) => {
       team.runs[area] = {
         automatic,
         ...(worktrees
-          ? { code: plan.steps.filter((s) => !s.direct).map((s) => area + "/" + s.id) }
+          ? { target, code: plan.steps.filter((s) => !s.direct).map((s) => area + "/" + s.id) }
           : {}),
         profiles: team.config.roles,
         held: {},
@@ -83,7 +90,7 @@ export class PlanDispatcher {
       throw Error("自动计划已达到项目并发上限，请等待空闲名额。");
   }
 
-  startCode(pid: string, o: Objective, automatic: boolean) {
+  startStep(pid: string, o: Objective, automatic: boolean) {
     const team = this.teams.get(pid);
     const run = team?.runs[o.area];
     const project = this.projects.get(pid);
@@ -91,17 +98,22 @@ export class PlanDispatcher {
     if (
       !team ||
       !project ||
-      !run?.code?.includes(o.id) ||
+      !run?.code ||
+      !run.roles[o.id] ||
       run.automatic !== automatic ||
       o.status !== "active" ||
       o.archived ||
       task?.state !== "todo" ||
       task.session
     )
-      throw Error("代码任务不可派发，请刷新任务。");
+      throw Error("计划任务不可派发，请刷新任务。");
     const all = this.registry.objectives(pid);
     if (o.dependsOn.some((id) => !all.some((d) => d.id === id && d.status === "done")))
       throw Error("请等待前置任务交付。");
+    if (!run.code.includes(o.id)) {
+      this.launch(pid, o, resolveRole({ roles: run.profiles }, run.roles[o.id]), true);
+      return;
+    }
     const jobs = this.preparing.get(pid) ?? new Set<string>();
     if (jobs.has(o.id)) return;
     jobs.add(o.id);
@@ -177,7 +189,7 @@ export class PlanDispatcher {
           continue;
         if (o.dependsOn.some((dep) => all.get(dep)?.status !== "done")) continue;
         try {
-          if (run.code?.includes(id)) this.startCode(pid, o, true);
+          if (run.code?.includes(id)) this.startStep(pid, o, true);
           else this.launch(pid, o, resolveRole({ roles: run.profiles }, name), true);
           available--;
         } catch {

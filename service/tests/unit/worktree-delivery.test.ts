@@ -163,7 +163,7 @@ it("keeps a manual code handoff pending across restart, then starts the next bra
   h.start(true, false, false);
   const a = await h.worker(1);
   const launch = {
-    action: "launchCode" as const,
+    action: "launchStep" as const,
     projectId: h.projectId,
     objectiveId: "plan-abcdefgh/t2",
   };
@@ -193,15 +193,106 @@ it("keeps a manual code handoff pending across restart, then starts the next bra
   }
 }, 45000);
 
+it("keeps unassigned code tasks on the worktree delivery path", async () => {
+  const h = scenario();
+  h.start(true, true, false);
+  const first = await h.worker(1);
+  const item = { objective_id: h.locate(2).objectiveId, item_id: "t1" };
+  await expect(h.call(first, "update_item", { ...item, state: "doing" })).rejects.toThrow(
+    /独立工作树/,
+  );
+  await expect(h.call(h.lead, "update_item", { ...item, state: "done" })).rejects.toThrow(
+    /独立工作树/,
+  );
+  expect(h.objectives().find((o) => o.id === item.objective_id)?.tasks[0].state).toBe("todo");
+}, 20000);
+
+it("starts a manual direct report in the project after code delivery without a shared Worker", async () => {
+  const h = scenario();
+  h.start(true, false, false);
+  const launch = (i: number) =>
+    h.send({ action: "launchStep", objectiveId: h.locate(i).objectiveId });
+  const first = await h.worker(1);
+  expect(() => launch(3)).toThrow(/前置/);
+  for (const i of [1, 2]) {
+    if (i === 2) launch(i);
+    const w = i === 1 ? first : await h.worker(i);
+    h.commit(w.cwd, "code" + i + ".ts", "ready");
+    await h.finish(w);
+    await h.accept(i);
+    const key = h.locate(i).objectiveId + "/t1";
+    const preview = (await h.op({ op: "preview", key })).preview!;
+    await h.op({ op: "merge", key, version: preview.version });
+  }
+  launch(3);
+  expect((await h.worker(3)).cwd).toBe(h.root);
+  expect(() => launch(3)).toThrow();
+}, 60000);
+
+it("pins the target even when a plan opens with a direct report", async () => {
+  const h = scenario();
+  h.send({
+    action: "startPlan",
+    planId: "abcdefgh",
+    worktrees: true,
+    automatic: true,
+    requirement: "分析",
+    plan: {
+      title: "方案",
+      steps: [
+        { id: "t1", role: "架构师", text: "设计", dependsOn: [], direct: true },
+        { id: "t2", role: "开发", text: "实现", dependsOn: ["t1"] },
+      ],
+    },
+  });
+  const w = await h.worker(1);
+  h.git(h.root, "checkout", "-qb", "unrelated");
+  await h.finish(w);
+  await h.accept(1);
+  const plan = () => new TeamStore(h.base).get(h.projectId)?.runs["plan-abcdefgh"];
+  await vi.waitFor(() => expect(plan()?.target).toBeTruthy(), { timeout: 5000 });
+  expect(plan()?.target).toBe("main");
+  await vi.waitFor(() => expect(plan()?.held["plan-abcdefgh/t2"]).toMatch(/main/), {
+    timeout: 5000,
+  });
+  expect(h.workers()).toHaveLength(1);
+}, 20000);
+
+it("does not deliver an uncommitted local merge and can reconcile it later", async () => {
+  const h = scenario();
+  h.start(true, false, false);
+  const w = await h.worker(1);
+  h.commit(w.cwd, "impl.ts", "feature");
+  await h.finish(w);
+  await h.accept(1);
+  h.commit(h.root, "other.ts", "concurrent");
+  h.git(h.root, "config", "branch.main.mergeOptions", "--no-commit");
+  const key = h.locate(1).objectiveId + "/t1";
+  const merge = async () =>
+    h.op({ op: "merge", key, version: (await h.op({ op: "preview", key })).preview!.version });
+  await expect(merge()).rejects.toThrow(/合并/);
+  const phase = () => new TeamStore(h.base).get(h.projectId)?.trees?.[key]?.phase;
+  expect(phase()).toBe("pending");
+  expect(h.objectives().find((o) => o.id === h.locate(1).objectiveId)?.status).toBe("active");
+  h.git(h.root, "commit", "-qm", "finish merge");
+  await merge();
+  expect(phase()).toBe("merged");
+}, 30000);
+
 it("requires an explicit retry after a worktree cannot be provisioned", async () => {
   const h = scenario();
   h.git(h.root, "checkout", "--detach", "-q");
+  expect(() => h.start(true)).toThrow(/目标分支/);
+  expect(h.objectives()).toHaveLength(0);
+  h.git(h.root, "checkout", "main", "-q");
+  const blocker = path.join(h.base, ".hienteam-worktrees");
+  fs.writeFileSync(blocker, "occupied");
   h.start(true);
   const held = () =>
     new TeamStore(h.base).get(h.projectId)?.runs["plan-abcdefgh"].held["plan-abcdefgh/t1"];
   await vi.waitFor(() => expect(held()).toBeTruthy(), { timeout: 6000 });
   expect(h.workers()).toHaveLength(0);
-  h.git(h.root, "checkout", "main", "-q");
+  fs.unlinkSync(blocker);
   h.send({ action: "pauseDispatch", paused: true });
   h.send({ action: "retryDispatch", objectiveId: "plan-abcdefgh/t1" });
   await tick();
