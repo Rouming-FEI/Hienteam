@@ -1,5 +1,5 @@
 import { deferred } from "./deferred";
-import { FakeSocket } from "./fakeSocket";
+import { FakeSocket, openWorkspaces } from "./fakeSocket";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, act, fireEvent } from "@testing-library/react";
 import { App } from "../src/App";
@@ -560,6 +560,81 @@ describe("keyboard-less mobile voice input", () => {
     expect((fetchMock.mock.calls[0][1] as { body: Blob }).body.size).toBe("recorded-audio".length);
     expect(document.querySelector("textarea")!.value).toBe("new");
   });
+
+  it.each([
+    { status: "rejected", quick: false, draft: "draft first" },
+    { status: "rejected", quick: true, draft: "draft first extra" },
+    { status: "accepted", quick: true, draft: "draft" },
+  ])(
+    "isolates a late $status pen receipt after switching away and back (quick: $quick)",
+    async ({ status, quick, draft }) => {
+      const click = (selector: string) => fireEvent.click(document.querySelector(selector)!);
+      const record = async (text: string, start: string, finish: string) => {
+        fetchMock.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ text }) });
+        await act(async () => {
+          click(start);
+          await Promise.resolve();
+        });
+        await act(async () => {
+          click(finish);
+          await Promise.resolve();
+        });
+      };
+      render(<App />);
+      const sock = openWorkspaces({ messageReceipts: true });
+      sock.receive({
+        type: "config_update",
+        accounts: [],
+        defaultAccount: null,
+        voiceEnabled: true,
+      });
+      fireEvent.change(document.querySelector("textarea")!, { target: { value: "draft" } });
+      click(".btn-pick-toggle");
+      click("#msg-m20 .message-content p");
+      await record("first", ".pick-dock-mic", ".pick-dock-mic");
+      if (quick) await record("extra", ".pick-dock-mic", ".pick-btn-send");
+      else click(".pick-btn-send");
+      const sent = sock.frames().find((f) => f.type === "send_message")!;
+      expect(sent.content).toContain("text 20");
+      expect(sent.content).toContain(quick ? "first extra" : "first");
+
+      for (const name of ["beta", "alpha"]) {
+        fireEvent.click(
+          [...document.querySelectorAll(".task-name-text")].find(
+            (el) => el.firstChild?.textContent === name,
+          )!,
+        );
+      }
+      if (quick) {
+        click(".btn-pick-toggle");
+        click("#msg-m21 .message-content p");
+        await record("first", ".btn-voice", ".pick-dock-mic");
+        click(".pick-count-btn");
+      }
+      await act(async () => {
+        sock.receive({
+          type: "message_receipt",
+          workspaceId: "alpha",
+          clientMessageId: sent.clientMessageId,
+          status,
+          ...(status === "accepted" ? { messageId: "ok" } : { reason: "Agent not found" }),
+        });
+        await Promise.resolve();
+      });
+      expect(document.querySelector("textarea")!.value).toBe(draft);
+      if (quick) {
+        expect(document.querySelector(".pick-tray-voice-text")?.textContent).toBe("first");
+        expect(document.querySelector(".pick-tray-list")?.textContent).toContain("text 21");
+      }
+      if (status === "rejected") {
+        click(".attached-picks-summary");
+        expect(document.querySelectorAll(".attached-pick-chip")).toHaveLength(1);
+        expect(document.querySelector(".attached-pick-text")?.textContent).toContain("text 20");
+      } else {
+        expect(document.querySelector(".attached-picks-bar")).toBeNull();
+      }
+    },
+  );
 
   it("supports simultaneous highlighting and voice recording inside the Pen Dock without losing unrelated draft", async () => {
     fetchMock.mockResolvedValue({

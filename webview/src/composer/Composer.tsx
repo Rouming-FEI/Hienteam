@@ -55,11 +55,7 @@ export function Composer(props: ComposerProps) {
     if (!wsId) return;
     if (wsId === activeWsIdRef.current && picksRef.current.pickMode) {
       if (mode === "send") {
-        void picksRef.current.handleSendPicksNow(transcript).then((sent) => {
-          if (!sent && activeWsIdRef.current === wsId) {
-            picksRef.current.appendAnnotationNote(transcript);
-          }
-        });
+        void picksRef.current.handleSendPicksNow(transcript);
       } else {
         picksRef.current.appendAnnotationNote(transcript);
       }

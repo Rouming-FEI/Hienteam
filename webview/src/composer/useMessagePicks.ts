@@ -111,7 +111,10 @@ export function useMessagePicks(
   const internalPaintingRef = useRef(false);
   const isPaintingRef = externalPaintingRef ?? internalPaintingRef;
   const paintedHitsRef = useRef<PaintedHit[]>([]);
-  const originAttachedRef = useRef<PickItem[]>([]);
+  const pickSessionRef = useRef<{
+    originalPicks: PickItem[];
+    leftWorkspace?: boolean;
+  } | null>(null);
   const rafPaintRef = useRef<number | null>(null);
   const lastGestureHandledAtRef = useRef(0);
 
@@ -187,7 +190,7 @@ export function useMessagePicks(
 
   const enterPickMode = useCallback(() => {
     blurActiveInput();
-    originAttachedRef.current = attachedPicks;
+    pickSessionRef.current ??= { originalPicks: attachedPicks };
     setDraftPicks(attachedPicks);
     setUndoStack([]);
     setBoxArmed(false);
@@ -201,7 +204,7 @@ export function useMessagePicks(
   const exitPickMode = useCallback(() => {
     liveStrokeRef.current = null;
     isPaintingRef.current = false;
-    originAttachedRef.current = [];
+    pickSessionRef.current = null;
     setPickMode(false);
     setBoxArmed(false);
     setDraftPicks([]);
@@ -224,8 +227,10 @@ export function useMessagePicks(
 
   useLayoutEffect(
     () => () => {
-      if (activeWsId && drafts.get(activeWsId).sending && draftPicksRef.current.length) {
-        setPicks(draftPicksRef.current);
+      const session = pickSessionRef.current;
+      if (session && activeWsId && drafts.get(activeWsId).sending) {
+        session.leftWorkspace = true;
+        if (draftPicksRef.current.length) setPicks(draftPicksRef.current);
       }
     },
     [activeWsId, drafts, setPicks],
@@ -1025,7 +1030,8 @@ export function useMessagePicks(
   const handleSendPicksNow = useCallback(
     async (extraNote?: string) => {
       const ws = activeWsRef.current;
-      if (!ws) return false;
+      const session = pickSessionRef.current;
+      if (!ws || !session) return false;
       const snapshotWsId = ws.id;
       const snapshotPicks = draftPicksRef.current;
       const snapshotNote = annotationNoteRef.current;
@@ -1039,15 +1045,19 @@ export function useMessagePicks(
         picks: snapshotPicks,
         note: trimmedNote,
         recipientToken: token,
-        replacedPicks: originAttachedRef.current,
+        replacedPicks: session.originalPicks,
       });
-      if (!sent) {
-        if (activeWsRef.current?.id !== snapshotWsId && trimmedNote) {
-          setText(appendTranscriptToDraft(getText(snapshotWsId), trimmedNote), snapshotWsId);
+      if (session !== pickSessionRef.current) {
+        const note = session.leftWorkspace ? trimmedNote : extraNote;
+        if (!sent && note) {
+          setText(appendTranscriptToDraft(getText(snapshotWsId), note), snapshotWsId);
         }
+        return sent;
+      }
+      if (!sent) {
+        if (extraNote) appendAnnotationNote(extraNote);
         return false;
       }
-      if (activeWsRef.current?.id !== snapshotWsId) return true;
       const remaining = draftPicksRef.current.filter((p) => !snapshotPicks.includes(p));
       const noteChanged = annotationNoteRef.current !== snapshotNote;
       if (remaining.length === 0 && !noteChanged) {
@@ -1060,7 +1070,7 @@ export function useMessagePicks(
       }
       return true;
     },
-    [exitPickMode, send, getText, setText],
+    [appendAnnotationNote, exitPickMode, send, getText, setText],
   );
 
   const toggleBoxArmed = useCallback(() => {
