@@ -218,6 +218,7 @@ function bootApp(opts: { workspaces?: Workspace[]; projects?: Project[]; active?
   act(() =>
     sock.receive({
       type: "init",
+      capabilities: { viewWorkspace: true },
       workspaces: wsList,
       config: { presets: [], models: [], commands: [], hosts: {} },
       hosts: [],
@@ -241,6 +242,174 @@ describe("desktop TitleBar, Command Center, AnchoredMenu, and workbench P1 fixes
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it.each(["Explorer", "Quick Open"])(
+    "restores %s history above the session cwd",
+    async (entry) => {
+      const baseFetch = makeDefaultFetch();
+      vi.stubGlobal("fetch", (url: string) => {
+        const query = new URLSearchParams(url.split("?")[1]);
+        const path = query.get("path");
+        if (
+          url.startsWith("api/file?") &&
+          query.get("root") === "r-main" &&
+          (path === "README.md" || path === "packages/app/README.md")
+        ) {
+          const content =
+            path === "README.md" ? "[Open package](packages/app/README.md)" : "Package readme";
+          return Promise.resolve(
+            Response.json({
+              kind: "text",
+              path: `/repo/main/${path}`,
+              size: content.length,
+              content,
+              truncated: false,
+            }),
+          );
+        }
+        return baseFetch(url);
+      });
+      const view = bootApp({
+        active: "lead",
+        workspaces: [{ ...lead, cwd: "/repo/main/packages/app" }, worker],
+      });
+      if (entry === "Explorer") {
+        fireEvent.click(document.querySelector(".sidebar-files-pane .sidebar-pane-toggle")!);
+      } else {
+        fireEvent.keyDown(window, { key: "p", ctrlKey: true });
+      }
+      await act(() => vi.dynamicImportSettled());
+      fireEvent.click(await view.findByText("README.md"));
+      await act(() => vi.dynamicImportSettled());
+      fireEvent.click(await view.findByText("Open package"));
+      await view.findByText("Package readme");
+      fireEvent.click(view.getByLabelText("Back"));
+      await view.findByText("Open package");
+      fireEvent.click(view.getByLabelText("Forward"));
+      await view.findByText("Package readme");
+    },
+  );
+
+  it.each(["lead", "w1"])("refreshes worker PR diffs from %s Chat", async (active) => {
+    const baseFetch = makeDefaultFetch();
+    const pr = {
+      number: 42,
+      title: "Worker change",
+      url: "https://example.org/pull/42",
+      state: "open" as const,
+      draft: false,
+      checks: null,
+      base: "release",
+    };
+    let base = pr.base;
+    let against = "c".repeat(40);
+    vi.stubGlobal("fetch", (url: string) => {
+      const query = new URLSearchParams(url.split("?")[1]);
+      if (query.get("root") === "r-wt" && query.get("ws") === "w1") {
+        if (url.startsWith("api/diff?") && query.get("mode") === "branch") {
+          return Promise.resolve(
+            Response.json({
+              top: worker.cwd,
+              branch: "feat/x",
+              base: `origin/${base}`,
+              against,
+              files: [{ path: "worker.ts", status: "modified", added: 1, removed: 0 }],
+              truncated: false,
+            }),
+          );
+        }
+        if (url.startsWith("api/diff/file?") && query.get("against") === against) {
+          return Promise.resolve(
+            Response.json({
+              path: "worker.ts",
+              binary: false,
+              truncated: false,
+              diff: `@@ -0,0 +1 @@\n+change since ${base} ${against[0]}\n`,
+            }),
+          );
+        }
+      }
+      return baseFetch(url);
+    });
+
+    const view = bootApp({ active, workspaces: [lead, { ...worker, pr }] });
+    fireEvent.click(document.querySelector(".files-changes-toggle")!);
+    await act(() => vi.dynamicImportSettled());
+    if (active === "lead") {
+      fireEvent.change(view.getByLabelText("Explorer folder"), { target: { value: worker.cwd } });
+    }
+    fireEvent.click(view.getByTitle("Change comparison scope"));
+    fireEvent.click(view.getByRole("menuitemradio", { name: /Branch/ }));
+    fireEvent.click(await view.findByTitle("worker.ts"));
+    await act(() => vi.dynamicImportSettled());
+    const diff = () => document.querySelector(".diff-view")?.textContent;
+    await waitFor(() => expect(diff()).toContain("change since release c"));
+    expect(view.getByTitle("Change comparison scope").textContent).toBe("vs release");
+
+    against = "d".repeat(40);
+    fireEvent.click(view.getByLabelText("More Explorer actions"));
+    fireEvent.click(view.getByRole("menuitem", { name: "Refresh" }));
+    expect(view.sock.frames()).toContainEqual({
+      type: "view_workspace",
+      workspaceId: "w1",
+      refresh: true,
+    });
+    await waitFor(() => expect(diff()).toContain("change since release d"));
+
+    base = "stable";
+    against = "e".repeat(40);
+    view.sock.receive({
+      type: "workspace_git_update",
+      workspaceId: "w1",
+      git: worker.git,
+      pr: { ...pr, base },
+    });
+    await waitFor(() => expect(diff()).toContain("change since stable e"));
+    expect(view.getByTitle("Change comparison scope").textContent).toBe("vs stable");
+    expect(document.querySelector(".wb-pill-diff")?.textContent).toBe("vs stable");
+    expect(document.querySelector(".ws-info-path")?.textContent).toBe(
+      active === "lead" ? lead.cwd : worker.cwd,
+    );
+  });
+
+  it("tracks sibling dirty updates without switching Chat", async () => {
+    const baseFetch = makeDefaultFetch();
+    let dirty = true;
+    vi.stubGlobal("fetch", (url: string) => {
+      if (url.startsWith("api/diff?") && url.includes("root=r-wt") && url.includes("mode=local")) {
+        return Promise.resolve(
+          Response.json({
+            top: worker.cwd,
+            branch: "feat/x",
+            mode: "local",
+            staged: [],
+            unstaged: dirty
+              ? [{ path: "worker.ts", status: "modified", added: 1, removed: 0 }]
+              : [],
+            untracked: [],
+            truncated: false,
+          }),
+        );
+      }
+      return baseFetch(url);
+    });
+    const view = bootApp({ active: "lead" });
+    fireEvent.click(document.querySelector(".files-changes-toggle")!);
+    await act(() => vi.dynamicImportSettled());
+    fireEvent.change(view.getByLabelText("Explorer folder"), { target: { value: worker.cwd } });
+    await view.findByTitle("worker.ts");
+    dirty = false;
+    view.sock.receive({
+      type: "workspace_git_update",
+      workspaceId: "w1",
+      git: { ...worker.git, dirty: 0 },
+      pr: null,
+    });
+    await view.findByText("Working tree clean");
+    fireEvent.click(document.querySelector(".sidebar-files-pane .sidebar-pane-toggle")!);
+    expect(document.querySelector(".files-changes-count")).toBeNull();
+    expect(document.querySelector(".panel-title")?.textContent).toBe(lead.name);
   });
 
   it("t1: opens Quick Open from TitleBar Command Center across Chat-only, Split, Editor-only, and collapsed sidebar, and restores focus on Esc", async () => {

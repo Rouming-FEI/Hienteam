@@ -127,15 +127,6 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
     onDeleteWorkspace,
     onReplayDemo,
   } = useWorkspaceNavigation(server, closeAgentPopover, setNotice, startPage);
-  const visibleId = atHome ? null : activeWsId;
-  const viewGeneration = server.snapshot === "current" ? server.generation : null;
-  useEffect(() => {
-    if (!viewGeneration) return;
-    const report = () => viewWorkspace(document.hidden ? null : visibleId);
-    report();
-    document.addEventListener("visibilitychange", report);
-    return () => document.removeEventListener("visibilitychange", report);
-  }, [viewGeneration, visibleId, viewWorkspace]);
   const openSidebarOverlay = useCallback(() => setSidebarOpen(true), [setSidebarOpen]);
   const closeMobileDrawer = useCallback(() => setSidebarOpen(false), [setSidebarOpen]);
   const toggleSidebarOverlay = useCallback(() => setSidebarOpen((open) => !open), [setSidebarOpen]);
@@ -151,6 +142,16 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
     closeMobileDrawer,
     toggleSidebarOverlay,
   });
+  const { explorerWs } = wb;
+  const visibleId = atHome ? null : wb.filesExpanded ? (explorerWs?.id ?? null) : activeWsId;
+  const viewGeneration = server.snapshot === "current" ? server.generation : null;
+  useEffect(() => {
+    if (!viewGeneration) return;
+    const report = () => viewWorkspace(document.hidden ? null : visibleId);
+    report();
+    document.addEventListener("visibilitychange", report);
+    return () => document.removeEventListener("visibilitychange", report);
+  }, [viewGeneration, visibleId, viewWorkspace]);
 
   // Mark active session seen only when Chat is actually visible (not Board,
   // Editor-only, or mobile full-screen document view).
@@ -319,7 +320,7 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
         label: wb.diffFocusActive ? "Reset files view" : "Files",
         icon: "files",
         active: wb.diffFocusActive || (wb.filesExpanded && sidebarOpen),
-        badge: activeWs.git?.dirty,
+        badge: wb.explorerWs?.git?.dirty,
         onClick: () => {
           closeAgentPopover();
           const entered = wb.toggleDiffFocus();
@@ -440,7 +441,7 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
       ? { flex: `${Math.round(wb.filesRatio * 1000)} 1 0px` }
       : { flex: "1 1 0px" };
 
-  const sidebarPanes = activeWs
+  const sidebarPanes = explorerWs
     ? {
         workspacesExpanded: wb.workspacesExpanded,
         filesExpanded: wb.filesExpanded,
@@ -453,10 +454,10 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
         onResetFilesRatio: wb.resetFilesRatio,
         filesPane: (
           <FilesPane
-            wsId={activeWs.id}
-            wsName={activeWs.name}
-            dirtyHint={activeWs.git?.dirty ?? 0}
-            branchHint={activeWs.git?.branch ?? null}
+            wsId={explorerWs.id}
+            wsName={explorerWs.name}
+            dirtyHint={explorerWs.git?.dirty ?? 0}
+            branchHint={explorerWs.git?.branch ?? null}
             expanded={wb.filesExpanded}
             filter={wb.filesFilter}
             changesScope={wb.changesScope}
@@ -477,7 +478,7 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
                 document: {
                   rootId: root.id,
                   path: relPath,
-                  sourceWsId: activeWs.id,
+                  sourceWsId: explorerWs.id,
                   rootLabel: root.label,
                 },
                 pin,
@@ -496,7 +497,7 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
                 comparison,
                 against,
                 branchBase,
-                sourceWsId: activeWs.id,
+                sourceWsId: explorerWs.id,
                 rootLabel: root.label,
                 pin,
               });
@@ -506,7 +507,7 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
             refreshTick={wb.diffRefreshSeq}
             onRefreshChanges={() => {
               wb.bumpDiffRefresh();
-              viewWorkspace(activeWs.id, true);
+              viewWorkspace(explorerWs.id, true);
             }}
             rememberKnownFiles={wb.rememberKnownFiles}
             style={filesPaneStyle}
@@ -660,7 +661,7 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
             {wb.layout.showEditor && wb.activeTab && activeWs && (
               <LazyView name="Editor">
                 <EditorStage
-                  wsId={activeWs.id}
+                  wsId={wb.diffWsId ?? activeWs.id}
                   tabs={wb.group.tabs}
                   activeTab={wb.activeTab}
                   roots={wb.roots}

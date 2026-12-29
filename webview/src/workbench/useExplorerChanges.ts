@@ -339,7 +339,17 @@ export function useExplorerChanges(params: {
       });
 
     return () => controller.abort();
-  }, [enabled, wsId, rootId, rootPath, rootsApiSupported, scope, checkoutKey, refreshTick]);
+  }, [
+    enabled,
+    wsId,
+    rootId,
+    rootPath,
+    rootsApiSupported,
+    scope,
+    checkoutKey,
+    refreshTick,
+    dirtyHint,
+  ]);
 
   return useMemo<ExplorerChangesState>(() => {
     const localMatched = Boolean(checkoutKey) && localData.key === checkoutKey;

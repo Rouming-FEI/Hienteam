@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import type { EditorTab } from "../workbench/model";
+import { normalizePosixPath, type EditorTab } from "../workbench/model";
 import type { WorkbenchController } from "../workbench/useWorkbench";
 import type { ReaderTarget } from "./documentTypes";
 
@@ -12,7 +12,11 @@ interface Entry {
 
 const MAX_HISTORY = 50;
 
-export function useDocumentNavigation(tab: EditorTab, open: WorkbenchController["openFileRef"]) {
+export function useDocumentNavigation(
+  tab: EditorTab,
+  rootPath: string | undefined,
+  open: WorkbenchController["openFileRef"],
+) {
   const [history, setHistory] = useState<{ entries: Entry[]; index: number }>({
     entries: [],
     index: 0,
@@ -40,7 +44,7 @@ export function useDocumentNavigation(tab: EditorTab, open: WorkbenchController[
     entries[index] = {
       sourceWsId: doc.sourceWsId,
       target: {
-        path: doc.absPath ?? doc.path,
+        path: doc.absPath ?? (rootPath ? normalizePosixPath(rootPath, doc.path) : doc.path),
         line: tab.line,
         endLine: tab.endLine,
         fragment: scrollTop === undefined ? current?.target.fragment : undefined,

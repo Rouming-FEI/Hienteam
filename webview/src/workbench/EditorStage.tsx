@@ -86,7 +86,8 @@ export function EditorStage({
   onAsk,
 }: EditorStageProps) {
   const [resolvedPath, setResolvedPath] = useState<string | null>(null);
-  const nav = useDocumentNavigation(activeTab, onOpenRef);
+  const tabRoot = roots.find((r) => r.id === activeTab.document.rootId);
+  const nav = useDocumentNavigation(activeTab, tabRoot?.path, onOpenRef);
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [headings, setHeadings] = useState<readonly DocumentHeading[]>([]);
   const [revision, setRevision] = useState(0);
@@ -119,7 +120,6 @@ export function EditorStage({
     };
   }, []);
 
-  const tabRoot = roots.find((r) => r.id === activeTab.document.rootId);
   const fullPath =
     resolvedPath ??
     activeTab.document.absPath ??

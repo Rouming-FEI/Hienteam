@@ -99,6 +99,8 @@ export interface WorkbenchController {
   roots: FileRootDescriptor[];
   activeRoot: FileRootDescriptor | null;
   explorerRoot: FileRootDescriptor | null;
+  explorerWs: Workspace | undefined;
+  diffWsId: string | undefined;
   selectExplorerRoot: (root: FileRootDescriptor) => void;
   rootsApiSupported: boolean;
   group: EditorGroup;
@@ -301,7 +303,10 @@ export function useWorkbench(params: {
   const [rootsSettledForWs, setRootsSettledForWs] = useState<string | null>(null);
 
   const rootsKey = useMemo(
-    () => fallbackRoots.map((r) => `${r.path}\0${r.branch ?? ""}`).join("\n"),
+    () =>
+      fallbackRoots
+        .map((r) => `${r.path}\0${r.branch ?? ""}\0${r.workspaceIds.join("\0")}`)
+        .join("\n"),
     [fallbackRoots],
   );
 
@@ -383,6 +388,11 @@ export function useWorkbench(params: {
     return roots[0] ?? null;
   }, [roots, serverRoots, activeWsId]);
 
+  function checkoutWorkspace(root: FileRootDescriptor | null | undefined) {
+    if (!activeWs || !root || root.workspaceIds.includes(activeWs.id)) return activeWs;
+    return workspaces.find((ws) => root.workspaceIds.includes(ws.id)) ?? activeWs;
+  }
+
   const [checkout, setCheckout] = useState<{ wsId: string | null; path: string } | null>(null);
   const explorerRoot =
     checkout && checkout.wsId === activeWsId
@@ -396,12 +406,23 @@ export function useWorkbench(params: {
     [activeWsId],
   );
 
+  const explorerWs = checkoutWorkspace(explorerRoot);
+  const explorerKey =
+    explorerWs && explorerRoot
+      ? checkoutIdentityKey(explorerWs.id, explorerRoot.id, explorerRoot.path)
+      : null;
   const bumpDiffRefresh = useCallback(() => {
-    if (activeWsId && explorerRoot) {
-      invalidateBranchDiffMeta(checkoutIdentityKey(activeWsId, explorerRoot.id, explorerRoot.path));
-    }
+    if (explorerKey) invalidateBranchDiffMeta(explorerKey);
     setDiffRefreshSeq((n) => n + 1);
-  }, [activeWsId, explorerRoot]);
+  }, [explorerKey]);
+
+  const prBase = explorerWs?.pr?.base ?? null;
+  const previousBase = useRef<{ key: string; base: string | null } | null>(null);
+  useEffect(() => {
+    const previous = previousBase.current;
+    previousBase.current = explorerKey ? { key: explorerKey, base: prBase } : null;
+    if (previous && previous.key === explorerKey && previous.base !== prBase) bumpDiffRefresh();
+  }, [explorerKey, prBase, bumpDiffRefresh]);
 
   const activeProjectId = activeProject?.id;
   const activeWsHostId = activeWs?.hostId || "local";
@@ -556,6 +577,10 @@ export function useWorkbench(params: {
     () => (group.activeTabId ? (group.tabs.find((t) => t.id === group.activeTabId) ?? null) : null),
     [group.tabs, group.activeTabId],
   );
+  const diffWsId =
+    activeTab?.kind === "diff"
+      ? checkoutWorkspace(roots.find((root) => root.id === activeTab.document.rootId))?.id
+      : undefined;
 
   const layout = useMemo(
     () =>
@@ -1077,6 +1102,8 @@ export function useWorkbench(params: {
     roots,
     activeRoot,
     explorerRoot,
+    explorerWs,
+    diffWsId,
     selectExplorerRoot,
     rootsApiSupported,
     group,
