@@ -1308,6 +1308,157 @@ function fakeReview(reply: (body: Record<string, unknown>) => unknown) {
   );
   return requests;
 }
+it("configures checks in the workbench and trials only saved scripts", async () => {
+  const calls: Record<string, unknown>[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string, opts: RequestInit) => {
+      if (url !== "./api/tasks" || typeof opts.body !== "string")
+        return Promise.resolve(new Response("{}"));
+      const body = JSON.parse(opts.body) as Record<string, unknown>;
+      calls.push(body);
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            action: body.action,
+            sources: [{ id: "script:test", command: "node --run test", description: "vitest run" }],
+            fixed: ["编译"],
+            trial:
+              body.action === "tryCheck"
+                ? {
+                    id: "test1",
+                    source: "script:test",
+                    state: "failed",
+                    durationMs: 90,
+                    exitCode: 1,
+                    output: "1 failing test",
+                  }
+                : undefined,
+          }),
+        ),
+      );
+    }),
+  );
+  const socket = boot();
+  click("测试验收");
+  await screen.findByRole("option", { name: /node --run test/ });
+  expect(screen.getByText("编译")).toBeTruthy();
+  click("添加检查");
+  fireEvent.change(screen.getByLabelText("检查名称 1"), { target: { value: "单元测试" } });
+  fireEvent.change(screen.getByLabelText("超时秒数 1"), { target: { value: "60" } });
+  fireEvent.click(screen.getByLabelText(/监督模式/));
+  fireEvent.click(screen.getByLabelText(/原子落盘/));
+  expect(button("试跑").hasAttribute("disabled")).toBe(true);
+  click("保存配置");
+  const quality = {
+    mode: "supervised",
+    critical: ["cli/edits/t1"],
+    checks: [{ source: "script:test", name: "单元测试", timeout: 60, automatic: true }],
+  };
+  await waitFor(() =>
+    expect(calls.find((c) => c.action === "configureQuality")).toMatchObject({
+      version: 0,
+      ...quality,
+      review: { enabled: true },
+    }),
+  );
+  socket.receive({
+    type: "project_updated",
+    project: {
+      ...project,
+      team: { config: builtInTeams[0], runs: {}, quality: { version: 1, ...quality } },
+    },
+  });
+  await waitFor(() => expect(button("试跑").hasAttribute("disabled")).toBe(false));
+  click("试跑");
+  expect(await screen.findByText(/1 failing test/)).toBeTruthy();
+  expect(calls.at(-1)).toMatchObject({ action: "tryCheck", version: 1, source: "script:test" });
+});
+
+it("opens a checklist and before and after images for whole-plan sign-off", async () => {
+  fakeReview(() => ({
+    ...evidence,
+    delivery: {
+      url: "http://localhost:5173",
+      before: "https://example.org/old.png",
+      after: "https://example.org/new.png",
+      criteria: [
+        { text: "保留文件权限", passed: true },
+        { text: "断电恢复", passed: false },
+      ],
+      issues: ["重试待补充"],
+    },
+    gate: {
+      mode: "autonomous",
+      reason: "等待你验收整体需求。",
+      final: {
+        title: "原子写入",
+        requirement: "任意时刻都能恢复",
+        steps: [
+          {
+            text: "写入文件",
+            state: "已交付",
+            report: "已同步磁盘",
+            objectiveId: "cli/edits",
+            taskId: "t2",
+          },
+        ],
+      },
+    },
+  }));
+  boot();
+  click(/原子落盘.*全项目改写/);
+  await act(() => vi.dynamicImportSettled());
+  await screen.findByRole("button", { name: "验收整体需求" });
+  expect(screen.getByRole("link", { name: "打开功能预览" }).getAttribute("href")).toBe(
+    "http://localhost:5173",
+  );
+  expect(screen.getByAltText("修改前").getAttribute("src")).toContain("old.png");
+  expect(screen.getByAltText("修改后").getAttribute("src")).toContain("new.png");
+  for (const value of ["保留文件权限", "断电恢复", "重试待补充", "任意时刻都能恢复", "已同步磁盘"])
+    expect(screen.getByText(value)).toBeTruthy();
+});
+it("retrieves accepted delivery logs from completed tasks on demand", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string) =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify(
+            url === "./api/tasks"
+              ? {
+                  action: "deliveryPreview",
+                  preview: {
+                    report: "输出已对齐",
+                    at: 123,
+                    automatic: true,
+                    results: [
+                      {
+                        id: "run",
+                        name: "回归",
+                        state: "failed",
+                        output: "legacy failure",
+                        head: "abc",
+                        fingerprint: "abc",
+                        command: "test",
+                        durationMs: 50,
+                      },
+                    ],
+                  },
+                }
+              : {},
+          ),
+        ),
+      ),
+    ),
+  );
+  boot();
+  click("任务看板");
+  fireEvent.change(screen.getByLabelText("搜索任务"), { target: { value: "diff / apply" } });
+  click("交付预览");
+  expect(await screen.findByText("输出已对齐")).toBeTruthy();
+  expect(screen.getByText(/legacy failure/)).toBeTruthy();
+});
 it("shows merge actions instead of accepting a reviewed code task twice", async () => {
   fakeReview(() => ({ ...evidence, managed: true, pendingMerge: true, canReturn: true }));
   boot();

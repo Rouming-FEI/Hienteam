@@ -8,6 +8,7 @@ import { isBroken, relations, compareObjectives } from "./board";
 import { TaskBoard } from "./TaskBoard";
 import { ExecutionPlanner } from "./ExecutionPlanner";
 import { usePlanDraft, type StartedPlan } from "./usePlanDraft";
+import { QualitySettings } from "./QualitySettings";
 import { TeamSettings } from "./TeamSettings";
 import { AgentStatus } from "./AgentStatus";
 import type { WorkProps } from "./work";
@@ -19,6 +20,7 @@ const views = [
   { key: "plan", label: "执行计划", icon: "network" },
   { key: "agents", label: "Agent 状态", icon: "activity" },
   { key: "collab", label: "项目协作", icon: "branch" },
+  { key: "quality", label: "测试验收", icon: "checklist" },
   { key: "team", label: "团队配置", icon: "team" },
 ] as const;
 
@@ -83,6 +85,8 @@ export function ProjectWork({
         </ProjectOverview>
       ) : view === "collab" ? (
         <Collaboration key={props.project.id} {...props} />
+      ) : view === "quality" ? (
+        <QualitySettings key={props.project.id} {...props} items={items} />
       ) : view === "team" ? (
         <TeamSettings {...props} />
       ) : view === "plan" ? (

@@ -1,10 +1,7 @@
 import { useEffect, useState, useRef } from "react";
-import {
-  isReviewRunning,
-  type ReviewCheckState,
-  type ReviewEvidence,
-} from "../../../shared/review";
+import { isReviewRunning, type ReviewEvidence } from "../../../shared/review";
 import type { Objective, ObjectiveTask } from "../state/types/projects";
+import { states, CheckLogs, DeliveryDetails, GateSummary } from "./DeliveryPreview";
 import { request } from "./usePlanDraft";
 import type { CollaborationResult, MergePreview } from "../../../shared/collaboration";
 import { Icon } from "../panels/Icon";
@@ -16,15 +13,6 @@ export interface ReviewContext {
   decisionId?: string;
   mode: "live" | "offline" | "fixture";
 }
-
-const states: Record<ReviewCheckState, string> = {
-  running: "检查中",
-  passed: "检查通过",
-  failed: "检查失败",
-  timeout: "检查超时",
-  cancelled: "已停止",
-  interrupted: "检查中断",
-};
 
 export async function reviewRequest<T>(body: object, signal?: AbortSignal): Promise<T> {
   const response = await fetch("./api/review", {
@@ -144,7 +132,7 @@ function ReviewActions({
     (r) => !data?.results || data.checks.some((c) => c.id === r.checkId),
   );
   const unrun = data?.results
-    ? data.checks.filter((c) => !results.some((r) => r.checkId === c.id))
+    ? data.checks.filter((c) => c.automatic !== false && !results.some((r) => r.checkId === c.id))
     : [];
   const manual =
     data?.allPassed === undefined
@@ -315,6 +303,10 @@ function ReviewActions({
             <strong>Worker 汇报</strong>
             <p>{data.report || "没有关联的汇报，请查阅原会话。"}</p>
           </div>
+          {data.delivery && <DeliveryDetails delivery={data.delivery} />}
+          {!data.pendingMerge && data.gate && (
+            <GateSummary projectId={projectId} gate={data.gate} />
+          )}
           {!data.pendingMerge && (data.automationEnabled || flow) && (
             <div className="rv-auto" data-phase={flow?.phase}>
               <div className="rv-auto-head">
@@ -462,27 +454,7 @@ function ReviewActions({
               {data.checks.length > 1 && unrun.length > 0 && (
                 <p className="rv-unrun">未运行 · {unrun.map((c) => c.name).join("、")}</p>
               )}
-              {results.map((check) => (
-                <details
-                  key={check.id}
-                  className="rv-log"
-                  data-state={check.stale ? "stale" : check.state}
-                  open={!check.stale && (check.state === "failed" || check.state === "timeout")}
-                >
-                  <summary>
-                    {check.name} · {states[check.state]}
-                    {check.stale && " · 已过期"}
-                    {check.state !== "running" &&
-                      check.state !== "interrupted" &&
-                      " · " + (check.durationMs / 1000).toFixed(1) + " 秒"}
-                  </summary>
-                  <p>
-                    版本 {check.head.slice(0, 9)} · 指纹 {check.fingerprint.slice(0, 12)}
-                    {check.exitCode != null && " · 退出码 " + check.exitCode}
-                  </p>
-                  <pre>{check.command + "\n" + (check.output || "暂无输出")}</pre>
-                </details>
-              ))}
+              <CheckLogs results={results} />
             </div>
           )}
           {data.managed && !data.pendingMerge && (
@@ -551,7 +523,7 @@ function ReviewActions({
                   }
                   onClick={() => setDecision("accept")}
                 >
-                  验收通过
+                  {data.gate?.final ? "验收整体需求" : "验收通过"}
                 </button>
               )}
             </div>
@@ -579,6 +551,7 @@ function ReviewActions({
                 </label>
               ) : (
                 <p className={override ? "rv-warning" : ""}>
+                  {data.gate?.final && "请核对整体需求和各步骤的交付内容。"}
                   {data.managed
                     ? override
                       ? "检查或审查未全部通过，确认手动验收并进入待合并？"

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { livePlan } from "../../../shared/live-plan";
+import { AcceptedPreview } from "./DeliveryPreview";
 import { PlanManager } from "./PlanManager";
 import { dispatchedCount } from "../../../shared/teams";
 import { hasAssignment } from "../../../shared/progress";
@@ -462,6 +463,9 @@ export function TaskBoard({
                               ? "未记录负责人"
                               : "暂无负责人"}
                         </span>
+                      )}
+                      {t.state === "done" && ready && !fixture && (
+                        <AcceptedPreview projectId={project.id} objectiveId={o.id} taskId={t.id} />
                       )}
                       <footer>
                         <span title={new Date(o.updatedAt).toLocaleString()}>

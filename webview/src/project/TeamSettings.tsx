@@ -7,6 +7,7 @@ import {
   type WorkerRole,
 } from "../../../shared/teams";
 import { defaultReview, type ReviewPolicy } from "../../../shared/review";
+import { ReviewPolicyFields } from "./ReviewPolicyFields";
 import { Icon } from "../panels/Icon";
 import type { ModelOption } from "../state/useServer";
 import type { WorkProps } from "./work";
@@ -258,66 +259,20 @@ export function TeamSettings({ project, fixture, ready }: WorkProps) {
             <p>新计划的代码任务从项目当前提交创建独立分支，合并后才交付。可以在启动计划前调整。</p>
           </div>
         </div>
-        <div className="team-review">
-          <div>
-            <label className="team-toggle">
-              <input
-                type="checkbox"
-                checked={review.enabled}
-                onChange={(e) => changeReview({ enabled: e.target.checked })}
-              />
-              提交后自动验收
-            </label>
-            <p>
-              {catalog.checks?.length
-                ? "Git 空白检查 · " + catalog.checks.join(" · ")
-                : "仅有 Git 空白检查。可在服务端 config.toml 的 [[review.checks]] 添加编译和测试命令。"}
-            </p>
-          </div>
-          {review.enabled && (
-            <>
-              <label>
-                AI 审查角色
-                <select
-                  aria-label="AI 审查角色"
-                  value={review.reviewer}
-                  onChange={(e) => changeReview({ reviewer: e.target.value })}
-                >
-                  <option value="">仅运行检查</option>
-                  {missingReviewer && (
-                    <option disabled value={review.reviewer}>
-                      角色已删除
-                    </option>
-                  )}
-                  {config.roles.map((r, i) => (
-                    <option key={i} value={r.name.trim()}>
-                      {r.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                自动返工上限
-                <select
-                  aria-label="自动返工上限"
-                  value={review.maxReworks}
-                  onChange={(e) => changeReview({ maxReworks: Number(e.target.value) })}
-                >
-                  {[0, 1, 2, 3].map((n) => (
-                    <option key={n} value={n}>
-                      {n ? n + " 次" : "不自动返工"}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <p className="team-flow">
-                {review.reviewer ? "检查通过后由独立 Agent 审查。" : ""}
-                {review.maxReworks ? "发现问题时将日志和修改意见退回原 Worker。" : ""}
-                最终验收由你确认。
-              </p>
-            </>
-          )}
-        </div>
+        <ReviewPolicyFields
+          review={review}
+          roles={config.roles}
+          changeReview={changeReview}
+          hint={
+            [
+              "Git 空白检查",
+              ...(catalog.checks ?? []),
+              ...(project.team?.quality?.checks ?? [])
+                .filter((c) => c.automatic)
+                .map((c) => c.name),
+            ].join(" · ") + "。在「测试验收」中设置项目检查和验收模式。关闭后恢复手动模式。"
+          }
+        />
         <div className="team-columns">
           <div className="team-list">
             <div>
