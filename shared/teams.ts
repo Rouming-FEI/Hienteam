@@ -7,6 +7,7 @@ export interface WorkerRole {
   tools: ToolScope;
 }
 export interface TeamConfig {
+  review?: import("./review").ReviewPolicy;
   name: string;
   concurrency: number;
   roles: WorkerRole[];
@@ -18,6 +19,7 @@ export interface PlanRun {
   held: Record<string, string>;
 }
 export interface ProjectTeam {
+  reviews?: Record<string, import("./review").ReviewProgress>;
   config: TeamConfig;
   paused: boolean;
   runs: Record<string, PlanRun>;

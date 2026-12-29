@@ -28,7 +28,9 @@ afterEach(async () => {
 
 export const tick = () => new Promise((r) => setTimeout(r, 5));
 
-export function setupProjects() {
+export function setupProjects(
+  checks?: (root: string) => import("../../src/config/config").ReviewCheck[],
+) {
   const base = tmpDir();
   const root = path.join(base, "repo");
   fs.mkdirSync(path.join(root, "wt"), { recursive: true });
@@ -108,7 +110,7 @@ export function setupProjects() {
       }),
     broadcast: (m) => void frames.push(m as Record<string, unknown>),
   };
-  const manager = new ProjectManager(base, host);
+  const manager = new ProjectManager(base, host, checks?.(root));
   managers.push(manager);
   const session = (w: Workspace) => [...w.agents.values()][0].session as FakeSession;
   const call = (w: Workspace, tool: string, args: Record<string, unknown> = {}) =>

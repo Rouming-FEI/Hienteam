@@ -4,7 +4,12 @@ import * as path from "node:path";
 import { z } from "zod";
 import { LIMITS, type Objective, type Task } from "./objectives";
 import type { ReviewCheck } from "../config/config";
-import type { ReviewEvidence, CheckResult as Run } from "../../../shared/review";
+import {
+  isReviewRunning,
+  type ReviewProgress,
+  type ReviewEvidence,
+  type CheckResult as Run,
+} from "../../../shared/review";
 import { clean, executeCheck, snapshot, whitespaceCheck } from "../repo/review";
 
 const locator = z.object({
@@ -26,6 +31,8 @@ export type SettleDecision = z.infer<typeof settleSchema>;
 export const requestSchema = z.discriminatedUnion("action", [
   settleSchema,
   locator.extend({ action: z.literal("inspect") }).strict(),
+  revision.extend({ action: z.literal("automate") }).strict(),
+  revision.extend({ action: z.literal("takeover") }).strict(),
   revision.extend({ action: z.literal("run"), checkId: z.string().min(1) }).strict(),
   locator.extend({ action: z.literal("cancel"), runId: z.string().uuid() }).strict(),
   revision.extend({ action: z.literal("accept"), manual: z.boolean().optional() }).strict(),
@@ -55,13 +62,19 @@ const hash = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).dige
 const conflict = () => new Error("任务、代码或检查结果已更新，请刷新后重试。");
 
 export class ReviewService {
+  automation?: {
+    progress: (target: ReviewTarget) => ReviewProgress | undefined;
+    enabled: (pid: string) => boolean;
+    begin: (target: ReviewTarget) => void;
+    stop: (target: ReviewTarget) => void;
+  };
   private jobs = new Map<string, { id: string; cwd: string; cancel: () => void }>();
   private closed = false;
   private readonly dir: string;
   constructor(
     base: string,
     private readonly checks: ReviewCheck[],
-    private readonly resolve: (request: Locator) => ReviewTarget,
+    private readonly resolve: (request: Locator, continuing?: boolean) => ReviewTarget,
     private readonly decide: (target: ReviewTarget, request: Decision) => void,
     private readonly settle?: (request: SettleDecision) => { notified: number; missed: number },
   ) {
@@ -168,7 +181,8 @@ export class ReviewService {
     tree: Awaited<ReturnType<typeof snapshot>>,
     record: RecordData,
     queue: ReturnType<ReviewService["available"]>,
-  ) {
+    signal?: AbortSignal,
+  ): Promise<void> {
     const key = this.key(target);
     const choice = queue.shift()!;
     const run: Run = {
@@ -197,7 +211,7 @@ export class ReviewService {
         job.cancel();
       },
     });
-    void job.finished
+    return job.finished
       .then(async (outcome) => {
         const after = await snapshot(target.root, tree.cwd).catch(() => null);
         if (this.closed) return;
@@ -208,23 +222,86 @@ export class ReviewService {
           stale: pending.stale || after?.fingerprint !== run.fingerprint,
         });
         this.store(target, saved);
-        if (stopped || pending.stale || !queue.length) return;
+        if (stopped || signal?.aborted || pending.stale || !queue.length) return;
         // Continue after a test failure to collect the rest of the report.
         // A changed assignment or checkout ends the batch.
         try {
-          this.verify(target);
+          this.verify(target, !!signal);
         } catch {
           return;
         }
-        this.startChecks(target, tree, saved, queue);
+        return this.startChecks(target, tree, saved, queue, signal);
       })
-      .catch(() => console.error("[review] Could not save check result"))
       .finally(() => {
         if (this.jobs.get(key)?.id === run.id) this.jobs.delete(key);
       });
   }
-  private verify(target: ReviewTarget) {
-    if (this.closed || this.key(this.resolve(target)) !== this.key(target)) throw conflict();
+  presets(root: string) {
+    return this.checks.filter((c) => path.relative(c.root, root) === "").map((c) => c.name);
+  }
+
+  async batch(target: ReviewTarget, signal: AbortSignal) {
+    if (!target.cwd) throw Error("原 Worker 的工作目录不可用。");
+    const tree = await snapshot(target.root, target.cwd);
+    this.verify(target, true);
+    if (signal.aborted || [...this.jobs.values()].some((j) => j.cwd === tree.cwd))
+      throw Error("该工作树已有检查正在运行。");
+    const key = this.key(target);
+    const record = this.read(key);
+    if (record.decision) throw conflict();
+    const choices = this.available(target, tree.base);
+    const cancel = () => this.jobs.get(key)?.cancel();
+    signal.addEventListener("abort", cancel, { once: true });
+    try {
+      await this.startChecks(target, tree, record, [...choices], signal);
+      this.verify(target, true);
+      const results =
+        this.read(key).results?.filter((r) => choices.some((c) => c.id === r.checkId)) ?? [];
+      if (
+        signal.aborted ||
+        results.length !== choices.length ||
+        results.some(
+          (r) =>
+            r.stale ||
+            r.fingerprint !== tree.fingerprint ||
+            !["passed", "failed", "timeout"].includes(r.state),
+        )
+      )
+        throw conflict();
+      return { tree, results, report: record.report };
+    } finally {
+      signal.removeEventListener("abort", cancel);
+    }
+  }
+
+  async confirmTree(target: ReviewTarget, fingerprint: string, signal: AbortSignal) {
+    const tree = target.cwd && (await snapshot(target.root, target.cwd));
+    if (signal.aborted || !tree || tree.fingerprint !== fingerprint) throw conflict();
+    this.verify(target, true);
+  }
+  returnForFix(target: ReviewTarget, feedback: string) {
+    this.verify(target, true);
+    const info = this.read(this.key(target));
+    if (info.decision) throw conflict();
+    const { projectId, objectiveId, taskId, updatedAt } = target;
+    this.applyDecision(target, info, {
+      action: "return",
+      feedback,
+      projectId,
+      objectiveId,
+      taskId,
+      updatedAt,
+      version: this.key(target),
+    });
+  }
+
+  private verify(target: ReviewTarget, continuing = false) {
+    // Automatic work can outlive an edit to a sibling. The attempt and assignment must still match.
+    if (
+      this.closed ||
+      this.key(this.resolve(target, continuing && !!target.attempt)) !== this.key(target)
+    )
+      throw conflict();
   }
   async handle(request: Request, authorized = () => true) {
     if (this.closed || !authorized()) throw conflict();
@@ -262,7 +339,19 @@ export class ReviewService {
       choices.every((c) =>
         results.some((r) => r.checkId === c.id && !r.stale && r.state === "passed"),
       );
+    const progress = this.automation?.progress(target);
+    const automation =
+      progress?.fingerprint &&
+      progress.fingerprint !== tree?.fingerprint &&
+      !isReviewRunning(progress)
+        ? {
+            ...progress,
+            phase: "manual" as const,
+            message: "工作树已变化，原审查结论已过期，请重新检查。",
+          }
+        : progress;
     const version = hash([
+      automation,
       key,
       tree?.fingerprint,
       results.map((r) => [r.id, r.state, r.stale]),
@@ -271,6 +360,8 @@ export class ReviewService {
     if (request.action === "inspect") {
       return {
         version,
+        automation,
+        automationEnabled: this.automation?.enabled(target.projectId),
         tree,
         stale,
         check,
@@ -285,20 +376,41 @@ export class ReviewService {
         })),
       } satisfies ReviewEvidence;
     }
-    if (request.version !== version || check?.state === "running" || info.decision)
-      throw conflict();
+    if (request.version !== version || info.decision) throw conflict();
+    if (request.action === "takeover") {
+      if (!this.automation || !isReviewRunning(progress)) throw conflict();
+      this.automation.stop(target);
+      return { action: "takeover" as const };
+    }
+    if (check?.state === "running" || isReviewRunning(progress)) throw conflict();
+    if (request.action === "automate") {
+      if (!this.automation?.enabled(target.projectId))
+        throw Error("请先在团队配置中开启自动验收。");
+      this.automation.begin(target);
+      return { action: "automate" as const };
+    }
     if (request.action === "run") {
       const queue = choices.filter((c) => request.checkId === "all" || c.id === request.checkId);
       if (!tree || !queue.length) throw new Error("检查不可用，确认工作树和服务端配置后重试。");
       if ([...this.jobs.values()].some((j) => j.cwd === tree.cwd))
         throw new Error("该工作树已有检查正在运行。");
-      this.startChecks(target, tree, info, queue);
+      void this.startChecks(target, tree, info, queue).catch(() =>
+        console.error("[review] Could not save check result"),
+      );
       return { action: "run" as const };
     }
-    if (request.action === "accept" && !allPassed && !request.manual) {
+    if (
+      request.action === "accept" &&
+      (!allPassed || (automation && automation.phase !== "ready")) &&
+      !request.manual
+    ) {
       throw new Error("还有检查未通过、未运行或已过期，请明确确认手动验收。");
     }
     if (request.action === "return" && !target.session) throw new Error("原 Worker 不可用。");
+    this.applyDecision(target, info, request);
+    return { action: request.action };
+  }
+  private applyDecision(target: ReviewTarget, info: RecordData, request: Decision) {
     info.decision = {
       action: request.action,
       at: Date.now(),
@@ -314,6 +426,5 @@ export class ReviewService {
       this.store(target, info);
       throw e;
     }
-    return { action: request.action };
   }
 }

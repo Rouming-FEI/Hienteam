@@ -14,7 +14,32 @@ export interface CheckResult {
   durationMs: number;
   stale: boolean;
 }
+export interface ReviewPolicy {
+  enabled: boolean;
+  reviewer: string;
+  maxReworks: number;
+}
+export const defaultReview: ReviewPolicy = {
+  enabled: false,
+  reviewer: "代码审查员",
+  maxReworks: 1,
+};
+export interface ReviewProgress {
+  attempt: string;
+  phase: "queued" | "testing" | "reviewing" | "waiting" | "ready" | "manual" | "returned";
+  message: string;
+  maxReworks: number;
+  history: { at: number; feedback: string }[];
+  ai?: { verdict: "pass" | "changes"; summary: string; issues: string[]; reviewer: string };
+  fingerprint?: string;
+}
+export function isReviewRunning(progress?: ReviewProgress) {
+  return !!progress && ["queued", "testing", "reviewing", "waiting"].includes(progress.phase);
+}
+
 export interface ReviewEvidence {
+  automation?: ReviewProgress;
+  automationEnabled?: boolean;
   version: string;
   report?: string;
   canReturn: boolean;

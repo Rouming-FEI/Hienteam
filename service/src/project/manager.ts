@@ -10,6 +10,7 @@ import { resolveWorkspacePath } from "../repo/dirs";
 import { gitHead, repositoryRoot } from "../repo/git";
 import { checkWorkspaceMembership, onHistoryRecovery } from "../workspace/state";
 import type { Workspace } from "../workspace/workspace";
+import { REVIEW_PROMPT, ReviewAutomation } from "./review-automation";
 import { PlanDispatcher } from "./dispatch";
 import { TeamStore, applyRole, teamModels, validateRoles } from "./teams";
 import { builtInTeams, resolveRole, type WorkerRole } from "../../../shared/teams";
@@ -69,6 +70,7 @@ export class ProjectManager {
   private format: ObjectiveFormat;
   private objectives: ObjectiveService;
   readonly reviews: ReviewService;
+  private automation: ReviewAutomation;
 
   constructor(
     private baseDir: string,
@@ -100,7 +102,7 @@ export class ProjectManager {
     this.reviews = new ReviewService(
       baseDir,
       checks,
-      (r) => this.reviewTarget(r),
+      (r, continuing) => this.reviewTarget(r, false, continuing),
       (target, request) => {
         const { projectId, objectiveId, taskId, session } = target;
         const objective = this.registry.objective(projectId, objectiveId);
@@ -136,12 +138,25 @@ export class ProjectManager {
       },
       (request) => this.settleDecision(request),
     );
+    this.automation = new ReviewAutomation(
+      this.teams,
+      this.registry,
+      this.reviews,
+      this.host,
+      (t, r, prompt) => this.startReviewer(t, r, prompt),
+    );
+    this.reviews.automation = this.automation;
     this.reports = new WorkerReports(
       host,
       this.sessions,
       this.registry,
       this.objectives,
-      (location, text) => this.reviews.report(this.reviewTarget(location, true), text),
+      (location, text) => {
+        const target = this.reviewTarget(location, true);
+        this.reviews.report(target, text);
+        if (this.registry.objective(location.projectId, location.objectiveId).status === "active")
+          this.automation.begin(target);
+      },
     );
   }
 
@@ -154,6 +169,7 @@ export class ProjectManager {
         return {
           action: request.action,
           templates: this.teams.catalog(),
+          checks: this.reviews.presets(project.root),
           models: teamModels(this.workerModels()),
         };
       case "saveTemplate":
@@ -379,6 +395,7 @@ export class ProjectManager {
   private reviewTarget(
     { projectId, objectiveId, taskId, updatedAt }: Locator,
     recordingReport = false,
+    continuing = false,
   ): ReviewTarget {
     const project = this.require(projectId);
     const objective = this.registry.objective(projectId, objectiveId);
@@ -387,7 +404,7 @@ export class ProjectManager {
       project.archivedAt != null ||
       objective.archived ||
       (objective.status !== "active" && !(recordingReport && objective.status === "later")) ||
-      objective.updatedAt !== updatedAt ||
+      (!continuing && objective.updatedAt !== updatedAt) ||
       task?.state !== "review"
     )
       throw new Error("任务已变化或不在待审查列表，请重新打开目标。");
@@ -401,7 +418,7 @@ export class ProjectManager {
       projectId,
       objectiveId,
       taskId,
-      updatedAt,
+      updatedAt: objective.updatedAt,
       text: task.text,
       root: project.root,
       session: worker?.id,
@@ -423,6 +440,7 @@ export class ProjectManager {
 
   close(): void {
     this.dispatch.close();
+    this.automation.close();
     this.reviews.close();
     this.scheduler.close();
     this.registry.close();
@@ -477,7 +495,10 @@ export class ProjectManager {
 
   recheckWorkers(): void {
     this.scheduler.recheckWorkers();
-    for (const p of this.store.list()) this.dispatch.schedule(p.id);
+    for (const p of this.store.list()) {
+      this.automation.recover(p.id);
+      this.dispatch.schedule(p.id);
+    }
   }
 
   private enabledModels(): string[] {
@@ -815,6 +836,33 @@ export class ProjectManager {
     return requireProject(this.store, id);
   }
 
+  private startReviewer(t: ReviewTarget, r: WorkerRole, prompt: string) {
+    const defaults = this.defaultModel();
+    const model = r.model || defaults.model;
+    if (!this.workerModels().includes(model)) throw Error("审查模型不可用。");
+    const effort = r.effort || (model === defaults.model ? defaults.effort : undefined);
+    const preset = AGENT_PRESETS[0];
+    const w = this.host.createWorkspace("AI 审查 · " + t.text.slice(0, 42), t.cwd!, {
+      projectId: t.projectId,
+      role: "worker",
+      unreported: true,
+      isolated: true,
+    });
+    try {
+      this.host.addAgent(w, r.name, model, preset.avatar, preset.color, effort);
+      this.scheduler.spaceStart(w);
+      this.sessions.deliver(
+        w,
+        REVIEW_PROMPT + " · " + t.text,
+        { role: "panel", workspaceId: w.id, name: REVIEW_PROMPT },
+        prompt,
+      );
+      return w;
+    } catch (err) {
+      this.host.removeWorkspace(w.id);
+      throw err;
+    }
+  }
   private launchStep(pid: string, o: Objective, r: WorkerRole, reuse: boolean) {
     const task = o.tasks.find((t) => t.id === "t1")!;
     const defaults = this.defaultModel();

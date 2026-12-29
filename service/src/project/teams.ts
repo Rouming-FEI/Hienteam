@@ -26,6 +26,13 @@ const profile = z.object({
 const config = z
   .object({
     name,
+    review: z
+      .object({
+        enabled: z.boolean(),
+        reviewer: z.string().trim().max(40),
+        maxReworks: z.number().int().min(0).max(3),
+      })
+      .optional(),
     concurrency: z.number().int().min(1).max(4),
     roles: z.array(profile).min(1).max(12),
   })
@@ -36,7 +43,22 @@ const run = z.object({
   profiles: z.array(profile),
   held: z.record(z.string(), z.string()),
 });
+export const verdictSchema = z.object({
+  verdict: z.enum(["pass", "changes"]),
+  summary: z.string().trim().min(1).max(1500),
+  issues: z.array(z.string().trim().min(1).max(500)).max(8),
+});
+const progress = z.object({
+  attempt: z.string(),
+  phase: z.enum(["queued", "testing", "reviewing", "waiting", "ready", "manual", "returned"]),
+  message: z.string(),
+  maxReworks: z.number(),
+  history: z.array(z.object({ at: z.number(), feedback: z.string() })),
+  ai: verdictSchema.extend({ reviewer: z.string() }).optional(),
+  fingerprint: z.string().optional(),
+});
 const teamSchema = z.object({
+  reviews: z.record(z.string(), progress).optional(),
   config,
   paused: z.boolean(),
   runs: z.record(z.string(), run),
@@ -121,6 +143,12 @@ export function teamModels(ids: string[]) {
   }));
 }
 export function validateRoles(team: TeamConfig, models: string[]) {
+  if (
+    team.review?.enabled &&
+    team.review.reviewer &&
+    !team.roles.some((r) => r.name === team.review!.reviewer)
+  )
+    throw new Error("请选择有效的 AI 审查角色。");
   for (const r of team.roles) {
     if (r.model && !models.includes(r.model))
       throw new Error(r.name + " 的模型不可用，请重新选择。");
