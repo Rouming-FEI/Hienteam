@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Icon } from "../panels/Icon";
-import type { Objective } from "../state/useServer";
+import type { Objective, Workspace } from "../state/useServer";
 import { isBroken, relations, compareObjectives } from "./board";
 import { TaskBoard } from "./TaskBoard";
 import { AgentStatus } from "./AgentStatus";
@@ -12,7 +12,11 @@ const views = [
   { key: "agents", label: "Agent 状态", icon: "activity" },
 ] as const;
 
-export function ProjectWork({ children, ...props }: WorkProps & { children: ReactNode }) {
+export function ProjectWork({
+  children,
+  archived,
+  ...props
+}: WorkProps & { archived: Workspace[]; children: ReactNode }) {
   const [view, setView] = useState<(typeof views)[number]["key"]>("overview");
   const { objectives, items } = useMemo(() => {
     const all = props.project.objectives.filter((o): o is Objective => !isBroken(o));
@@ -44,7 +48,12 @@ export function ProjectWork({ children, ...props }: WorkProps & { children: Reac
       {view === "overview" ? (
         children
       ) : view === "tasks" ? (
-        <TaskBoard {...props} objectives={objectives} items={items} />
+        <TaskBoard
+          {...props}
+          team={[...props.team, ...archived]}
+          objectives={objectives}
+          items={items}
+        />
       ) : (
         <AgentStatus {...props} items={items} />
       )}

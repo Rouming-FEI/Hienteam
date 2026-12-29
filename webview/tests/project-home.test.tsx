@@ -116,6 +116,36 @@ it("sends the displayed objective version and offers only idle workers from this
   expect(button("新建任务").hasAttribute("disabled")).toBe(true);
 });
 
+it("excludes an idle isolated worker that already has an ongoing assignment", () => {
+  const socket = boot();
+  socket.receive({
+    type: "workspace_updated",
+    workspace: {
+      ...worker,
+      projectLink: { ...worker.projectLink, isolated: true },
+      agents: [{ ...worker.agents[0], busy: false, state: "idle" }],
+    },
+  });
+  click("任务看板");
+  fireEvent.change(screen.getByLabelText("搜索任务"), { target: { value: "索引键切换到新身份" } });
+  click("分配任务");
+  const options = screen.getByLabelText<HTMLSelectElement>("执行会话").options;
+  expect([...options].some((o) => o.value === worker.id && !o.disabled)).toBe(false);
+});
+
+it("can pause a task whose worker was archived without offering it for new assignments", () => {
+  const socket = boot();
+  socket.receive({ type: "workspace_archived", workspaceId: worker.id, archivedAt: Date.now() });
+  click("任务看板");
+  fireEvent.change(screen.getByLabelText("搜索任务"), { target: { value: "content 闭包计算" } });
+  click("暂停任务");
+  expect(screen.getByRole("dialog").textContent).toContain("content 闭包计算");
+  click("取消");
+  fireEvent.change(screen.getByLabelText("搜索任务"), { target: { value: "索引键切换到新身份" } });
+  click("分配任务");
+  expect(screen.getByLabelText("执行会话").textContent).not.toContain(worker.name);
+});
+
 it("shows each agent, updates activity live and reads checkout changes only on expansion", async () => {
   const changes = vi.fn().mockResolvedValue(
     new Response(

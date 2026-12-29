@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { hasAssignment } from "../../../shared/progress";
 import { formatRelative } from "../format";
 import { Icon } from "../panels/Icon";
 import { SessionAvatar } from "../shell/Identity";
@@ -28,7 +29,11 @@ export function TaskBoard({
   const [edit, setEdit] = useState<EditTask | null>(null);
   const sessions = new Map(team.map((w) => [w.id, w]));
   const workers = team.filter(
-    (w) => w.projectLink?.role === "worker" && !w.projectLink.unreported && w.archivedAt == null,
+    (w) =>
+      w.projectLink?.role === "worker" &&
+      !w.projectLink.unreported &&
+      w.archivedAt == null &&
+      !(w.projectLink.isolated && hasAssignment(project.objectives, w.id)),
   );
   const selected = objectives.find((o) => o.id === goal);
   const search = query.trim().toLowerCase();
@@ -192,13 +197,14 @@ export function TaskBoard({
                         <button
                           type="button"
                           className="task-owner"
-                          title={"进入会话 · " + w.name}
-                          disabled={!ready}
+                          title={(w.archivedAt != null ? "已归档 · " : "进入会话 · ") + w.name}
+                          disabled={!ready || w.archivedAt != null}
                           onClick={() => onSession(w.id)}
                         >
                           <SessionAvatar workspace={w} />
                           <span>
                             {w.agents.map((a) => a.name).join("、") || "暂无 Agent"} · {w.name}
+                            {w.archivedAt != null && "（已归档）"}
                           </span>
                         </button>
                       ) : (

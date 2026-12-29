@@ -26,7 +26,8 @@ import { sessionState } from "./session-format";
 import { ProjectSessions } from "./project-sessions";
 import { HistoryTools } from "./history-tools";
 import { BoardRegistry } from "./board-registry";
-import { WorkerScheduler } from "./worker-scheduler";
+import { hasAssignment } from "../../../shared/progress";
+import { BOARD_ASSIGNMENT, WorkerScheduler } from "./worker-scheduler";
 import { WorkerReports } from "./worker-reports";
 import { ObjectiveFormat } from "./objective-format";
 import { ObjectiveService } from "./objective-service";
@@ -194,6 +195,8 @@ export class ProjectManager {
       [...w.agents.values()].some((a) => a.retryPending || w.agentInfo(a).state !== "idle")
     )
       throw new Error("Worker 正忙，请选择空闲的会话。");
+    if (w.projectLink?.isolated && hasAssignment(this.registry.objectives(projectId), w.id))
+      throw new Error("隔离 Worker 已有执行中的任务，请先完成或暂停它。");
     const verb = task.session === w.id ? "继续任务" : "分配任务";
     const message = `${verb} · ${o.id} / ${task.id}\n${o.title} · ${o.goal}\n\n${task.text}\n\n完成后请调用 finish_task 提交审查。`;
     const instructions = w.projectLink?.isolated
@@ -202,7 +205,8 @@ export class ProjectManager {
     update("doing", w.id);
     try {
       this.scheduler.spaceStart(w);
-      this.sessions.deliver(w, message, ...this.sessions.fromLead(projectId, instructions));
+      const [from, prompt] = this.sessions.fromLead(projectId, instructions);
+      this.sessions.deliver(w, message, { ...from, name: BOARD_ASSIGNMENT }, prompt);
     } catch (error) {
       this.objectives.saveObjective(projectId, o);
       throw error;

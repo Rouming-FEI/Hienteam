@@ -492,6 +492,9 @@ export function ProjectHome({
             key={project.id}
             project={project}
             team={team}
+            archived={workspaces.filter(
+              (w) => w.archivedAt != null && w.projectLink?.projectId === project.id,
+            )}
             fixture={fixture}
             ready={ready}
             onSession={onSession}

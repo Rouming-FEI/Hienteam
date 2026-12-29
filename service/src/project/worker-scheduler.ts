@@ -7,6 +7,7 @@ import type { ProjectSessions } from "./project-sessions";
 // A lead asked to start everything at once must not spawn a burst of CLI
 // sessions on the user's account: worker tasks go out this far apart.
 export const START_SPACING_MS = 15_000;
+export const BOARD_ASSIGNMENT = "任务看板";
 
 // A worker has had nothing to run for this long before the lead is told it
 // went idle without reporting: a finished background task starts the turn
@@ -294,9 +295,13 @@ export function awaitsUser(w: Workspace): boolean {
   });
 }
 
-// The task a worker was started with: its first message, from the lead (a
-// session the user started has none).
+// A board assignment replaces the initial task. Ordinary lead follow-ups do not.
 function taskOf(messages: Message[]): Message | undefined {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.from?.role === "lead" && m.from.name === BOARD_ASSIGNMENT && m.status !== "queued")
+      return m;
+  }
   const first = messages.find((m) => m.kind !== "system");
   return first?.from?.role === "lead" ? first : undefined;
 }
@@ -314,6 +319,7 @@ function asked(messages: Message[], input: Message): Message {
     if (m.from?.role === "panel") {
       while (j >= 0 && !(messages[j].kind === "user" && messages[j].from)) j--;
     } else if (m.from?.role === "lead") {
+      if (m.from.name === BOARD_ASSIGNMENT) break;
       while (j >= 0 && messages[j].kind !== "user") j--;
       const last = messages
         .slice(j + 1, i)

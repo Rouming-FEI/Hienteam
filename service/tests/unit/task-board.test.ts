@@ -20,6 +20,33 @@ async function prepare() {
   return { ...h, project, lead, current, key, worker };
 }
 
+it("keeps questions on a second assignment in the inbox", async () => {
+  const { manager, worker, key, session, endTurn } = await prepare();
+  const w = await worker("reused");
+  manager.changeTask({ ...key(), action: "assign", taskId: "t1", sessionId: w.id });
+  w.endPause(w.resolveAgent()!.info.id);
+  await tick();
+  session(w).emit("event", { kind: "text_delta", content: "选 A 还是 B？" });
+  endTurn(w);
+  expect(manager.awaitsUser(w)).toBe(true);
+});
+
+it("does not put a second task on an isolated worker that can only report one", async () => {
+  const { manager, worker, key, current, endTurn } = await prepare();
+  const w = await worker("isolated");
+  w.projectLink!.isolated = true;
+  manager.changeTask({ ...key(), action: "create", text: "second" });
+  manager.changeTask({ ...key(), action: "assign", taskId: "t1", sessionId: w.id });
+  w.endPause(w.resolveAgent()!.info.id);
+  await tick();
+  endTurn(w);
+  await tick();
+  expect(() =>
+    manager.changeTask({ ...key(), action: "assign", taskId: "t2", sessionId: w.id }),
+  ).toThrow(/隔离/);
+  expect(current().tasks[1].state).toBe("todo");
+});
+
 it("creates one task, dispatches to an existing worker once, pauses and resumes with the same id", async () => {
   const { manager, worker, key, current } = await prepare();
   const w = await worker("first");
