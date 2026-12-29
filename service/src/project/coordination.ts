@@ -32,6 +32,7 @@ type Hooks = {
   checkTree: (pid: string, o: Objective, w: Workspace) => void;
 };
 const note = z.string().trim().min(1).max(1600);
+export const RECOVERY_ORIGIN = "任务恢复";
 const refusal = "Only the assigned Worker can request coordination.";
 const brief = (value: string) => clean(value).trim().slice(0, 1600);
 function owner(o: Objective) {
@@ -328,7 +329,7 @@ export class Coordination {
         this.sessions.deliver(
           w,
           body,
-          { role: "panel", workspaceId: w.id, name: "任务恢复" },
+          { role: "panel", workspaceId: w.id, name: RECOVERY_ORIGIN },
           body,
         );
         this.save(pid, o, {

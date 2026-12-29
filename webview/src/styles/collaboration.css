@@ -292,6 +292,16 @@
 .co-numbers div:first-child strong {
   color: var(--accent);
 }
+.co-resources h3 {
+  margin-right: auto;
+}
+.co-resources select {
+  max-width: 100%;
+  min-height: 32px;
+}
+.co-resources td:first-child {
+  overflow-wrap: anywhere;
+}
 .co-table {
   overflow: auto;
   max-height: 360px;

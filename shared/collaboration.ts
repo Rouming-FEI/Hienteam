@@ -38,9 +38,32 @@ export interface SessionUsage {
   cacheWrite: number;
   turns: number;
 }
+export interface ResourceUsage {
+  plan?: string;
+  planTitle?: string;
+  objectiveId?: string;
+  objectiveTitle?: string;
+  key?: string;
+  title?: string;
+  shared?: boolean;
+  sessionId: string;
+  agent: string;
+  role: string;
+  model: string;
+  recovery?: boolean;
+  rework?: boolean;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  durationMs: number;
+  tools: number;
+  retries: number;
+}
 export interface ProjectMetrics {
   tasks: TaskMetric[];
   usage: SessionUsage[];
+  resources?: ResourceUsage[];
   historical: number;
 }
 export interface Checkout {

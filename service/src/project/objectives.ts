@@ -120,6 +120,7 @@ type Entry = Objective | BrokenObjective;
 export class ObjectiveStore {
   private cache = new Map<string, { key: string; value: Entry }>();
   private watcher: DirWatcher | null = null;
+  private listed = false;
 
   constructor(readonly dir: string) {}
 
@@ -152,7 +153,23 @@ export class ObjectiveStore {
       out.push(value);
     }
     for (const file of this.cache.keys()) if (!present.has(file)) this.cache.delete(file);
+    this.listed = true;
     return out.sort((a, b) => a.id.localeCompare(b.id));
+  }
+
+  // Delivery starts the reply after write() and before the board is published.
+  assignment(sessionId: string) {
+    if (!this.listed) this.list();
+    let match: { objective: Objective; task: Task } | undefined;
+    for (const { value } of this.cache.values()) {
+      if ("error" in value || value.archived || value.status === "dropped") continue;
+      for (const task of value.tasks) {
+        if (task.session !== sessionId || task.state !== "doing") continue;
+        if (match) return "shared";
+        match = { objective: value, task };
+      }
+    }
+    return match;
   }
 
   // How many objective files there are and their bytes, on the board and in
@@ -205,7 +222,7 @@ export class ObjectiveStore {
     const tmp = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, text);
     fs.renameSync(tmp, file);
-    this.cache.delete(file);
+    this.cache.set(file, { key: "", value: objective });
     this.settled();
   }
 

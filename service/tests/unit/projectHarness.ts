@@ -58,9 +58,16 @@ export function setupProjects(
   };
   const saved: string[] = [];
   const cb: WorkspaceCallbacks = {
-    onNewMessage: () => {},
-    onStreamEvent: () => {},
-    onMessageDone: () => {},
+    onNewMessage: (id, message) => manager.resources.begin(workspaces.get(id), message),
+    onStreamEvent: (_, message, event) => {
+      if (event.kind === "retry") manager.resources.retry(message);
+    },
+    onMessageDone: (id, messageId) => {
+      const w = workspaces.get(id);
+      if (!w) return;
+      for (const { currentMsg } of w.agents.values())
+        if (currentMsg?.id === messageId) manager.resources.finish(currentMsg);
+    },
     onAgentIdle: (wsId) => manager.workerIdle(workspaces.get(wsId)!),
     onAgentState: (wsId, _agentId, state) => {
       if (state === "idle") manager.workerIdle(workspaces.get(wsId)!);

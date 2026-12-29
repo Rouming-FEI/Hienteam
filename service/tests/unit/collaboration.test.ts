@@ -111,6 +111,88 @@ it("keeps a worker question outstanding until the user answers it", async () => 
   expect(h.manager.awaitsUser(b)).toBe(true);
 });
 
+it("attributes only the reply delta, including usage after submission, and keeps it across restart", async () => {
+  const h = demo();
+  await withTask(h.call, h.lead);
+  await h.call(h.lead, "start_session", { title: "a", cwd: ".", task: "unrelated" });
+  const [w] = h.workers();
+  const session = h.session(w);
+  session.usage.input_tokens = 400;
+  session.usage.cache_read_tokens = 80;
+  h.endTurn(w);
+  const clock = vi.spyOn(Date, "now");
+  const start = Date.now();
+  clock.mockReturnValue(start);
+  h.manager.changeTask({
+    action: "assign",
+    projectId: h.id,
+    objectiveId: "core/modules",
+    taskId: "t1",
+    updatedAt: h.objectives()[0].updatedAt,
+    sessionId: w.id,
+  });
+  const reply = w.resolveAgent()!.currentMsg!;
+  session.emit("event", { kind: "retry", content: "retry" });
+  session.emit("event", { kind: "tool_use", toolUseId: "x", content: "Read" });
+  session.emit("event", { kind: "tool_result", toolUseId: "x", content: "ok" });
+  await h.call(w, "finish_task", { summary: "ready" });
+  session.usage.input_tokens += 12;
+  session.usage.output_tokens += 6;
+  session.usage.cache_read_tokens += 40;
+  clock.mockReturnValue(start + 2100);
+  h.endTurn(w);
+  h.manager.resources.finish(reply);
+  const back = new ProjectManager(h.base, h.host);
+  try {
+    const metrics = (await back.collaborate(h.id, { op: "metrics" })).metrics!;
+    expect(metrics.resources?.filter((r) => r.sessionId === w.id)).toMatchObject([
+      { input: 400, cacheRead: 80 },
+      {
+        key: "core/modules/t1",
+        input: 12,
+        output: 6,
+        cacheRead: 40,
+        durationMs: 2100,
+        tools: 1,
+        retries: 1,
+        model: reply.model,
+      },
+    ]);
+    expect(metrics.resources?.find((r) => r.input === 400)?.key).toBeUndefined();
+  } finally {
+    back.close();
+  }
+});
+
+it("keeps ambiguous shared work in the project exactly once", async () => {
+  const h = demo();
+  await withTask(h.call, h.lead);
+  const objective_id = "core/modules";
+  await h.call(h.lead, "add_items", { objective_id, tasks: ["test"] });
+  await h.call(h.lead, "start_session", {
+    title: "a",
+    cwd: ".",
+    task: "first",
+    objective_id,
+    task_id: "t1",
+  });
+  const [w] = h.workers();
+  h.endTurn(w);
+  h.manager.changeTask({
+    action: "assign",
+    projectId: h.id,
+    objectiveId: objective_id,
+    taskId: "t2",
+    updatedAt: h.objectives()[0].updatedAt,
+    sessionId: w.id,
+  });
+  h.session(w).usage.output_tokens = 52;
+  h.endTurn(w);
+  const rows = (await h.op({ op: "metrics" })).metrics!.resources!;
+  expect(rows.filter((r) => r.output)).toMatchObject([{ output: 52, shared: true }]);
+  expect(rows.find((r) => r.output)?.key).toBeUndefined();
+});
+
 it("keeps each contributor's execution time on reassignment", async () => {
   const h = demo();
   await withTask(h.call, h.lead);
@@ -126,6 +208,7 @@ it("keeps each contributor's execution time on reassignment", async () => {
   });
   await h.call(h.lead, "start_session", { title: "b", cwd: ".", task: "second" });
   const [a, b] = h.workers();
+  h.session(a).usage.input_tokens = 32;
   h.endTurn(a);
   h.endTurn(b);
   const target = () => ({
@@ -137,6 +220,13 @@ it("keeps each contributor's execution time on reassignment", async () => {
   clock.mockReturnValue(start + 90000);
   h.manager.changeTask({ ...target(), action: "pause" });
   h.manager.changeTask({ ...target(), action: "assign", sessionId: b.id });
+  h.session(b).usage.input_tokens = 71;
+  h.endTurn(b);
+  const rows = (await h.op({ op: "metrics" })).metrics!.resources!;
+  expect(rows.filter((r) => r.key === "core/modules/t1")).toMatchObject([
+    { sessionId: a.id, input: 32 },
+    { sessionId: b.id, input: 71 },
+  ]);
   clock.mockReturnValue(start + 100000);
   expect((await h.op({ op: "metrics" })).metrics!.tasks[0]).toMatchObject({
     durationMs: 100000,
@@ -235,6 +325,7 @@ it("tracks active execution excluding review, counts manual rework once and read
   clock.mockReturnValue(start + 9000);
   await decide("return");
   clock.mockReturnValue(start + 10000);
+  h.session(w).usage.output_tokens = 11;
   await finish();
   clock.mockReturnValue(start + 15000);
   await decide("accept");
@@ -259,6 +350,9 @@ it("tracks active execution excluding review, counts manual rework once and read
   h.session(w).usage.output_tokens = 5;
   for (let i = 0; i < 2; i++) {
     const data = (await h.op({ op: "metrics" })).metrics!;
+    expect(data.resources?.filter((r) => r.rework)).toMatchObject([
+      { key: "core/modules/t1", output: 11, durationMs: 1000 },
+    ]);
     expect(data.tasks[0]).toMatchObject({
       durationMs: 3000,
       reworks: 1,

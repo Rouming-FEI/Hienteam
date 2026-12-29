@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ProjectMetrics, TaskMetric } from "../../../shared/collaboration";
+import type { ProjectMetrics, ResourceUsage, TaskMetric } from "../../../shared/collaboration";
 import { lanes } from "./work";
 
 const count = (value: number) => value.toLocaleString("zh-CN");
@@ -64,8 +64,124 @@ function StatsTable({
   );
 }
 
+const dimensions = {
+  project: "项目",
+  plan: "计划",
+  objective: "目标",
+  task: "任务",
+  role: "角色",
+  agent: "参与者",
+  model: "模型",
+  phase: "重试与返工",
+};
+type Dimension = keyof typeof dimensions;
+
+function bucket(row: ResourceUsage, by: Dimension): [string, string] {
+  const unassigned = row.shared ? "多任务共享" : "未关联任务";
+  switch (by) {
+    case "project":
+      return ["project", "项目合计"];
+    case "plan":
+      return row.plan
+        ? [row.plan, row.planTitle ? `${row.planTitle} · ${row.plan}` : row.plan]
+        : row.key
+          ? ["outside", "计划外任务"]
+          : [unassigned, unassigned];
+    case "objective":
+      return row.key && row.objectiveId
+        ? [row.objectiveId, `${row.objectiveTitle} · ${row.objectiveId}`]
+        : [unassigned, unassigned];
+    case "task":
+      return row.key ? [row.key, `${row.title} · ${row.key}`] : [unassigned, unassigned];
+    case "agent":
+      return [row.sessionId, `${row.agent} · ${row.sessionId}`];
+    case "model":
+    case "role":
+      return [row[by], row[by]];
+    case "phase": {
+      const retry = row.recovery || row.retries > 0;
+      const phase = row.rework ? (retry ? "返工重试" : "返工") : retry ? "含重试" : "常规执行";
+      return [phase, phase];
+    }
+  }
+}
+
+function Resources({ rows, role }: { rows: ResourceUsage[]; role: string }) {
+  const [by, group] = useState<Dimension>("project");
+  const [scope, filter] = useState("");
+  const groups = new Map<string, { name: string; total: ResourceUsage }>();
+  for (const row of rows) {
+    if (role && role !== row.role) continue;
+    if (scope === "rework" && !row.rework) continue;
+    if (scope === "retry" && !row.retries && !row.recovery) continue;
+    const [key, name] = bucket(row, by);
+    const total = groups.get(key)?.total;
+    if (!total) {
+      groups.set(key, { name, total: { ...row } });
+      continue;
+    }
+    total.input += row.input;
+    total.output += row.output;
+    total.cacheRead += row.cacheRead;
+    total.cacheWrite += row.cacheWrite;
+    total.tools += row.tools;
+    total.retries += row.retries;
+    total.durationMs += row.durationMs;
+  }
+  return (
+    <section className="co-block co-resources" aria-label="资源归属">
+      <div className="co-row">
+        <h3>资源归属</h3>
+        <select
+          aria-label="资源分组"
+          value={by}
+          onChange={(e) => group(e.target.value as Dimension)}
+        >
+          {Object.entries(dimensions).map(([key, name]) => (
+            <option key={key} value={key}>
+              按{name}
+            </option>
+          ))}
+        </select>
+        <select aria-label="资源范围" value={scope} onChange={(e) => filter(e.target.value)}>
+          <option value="">全部回复</option>
+          <option value="retry">含重试的回复</option>
+          <option value="rework">仅返工</option>
+        </select>
+      </div>
+      <p>
+        按回复开始时的角色和模型归属，耗时为已结束回复的累计时间。多任务共享不分摊，历史用量不倒推。
+        重试含任务恢复和接口重试；接口重试无法拆分用量，按整条回复统计。
+      </p>
+      {groups.size ? (
+        <StatsTable
+          columns={[dimensions[by], "输入 + 输出", "缓存读 / 写", "耗时", "工具调用", "重试"]}
+          rows={[...groups].map(([key, { name, total: t }]) => {
+            const measured = t.input + t.output + t.cacheRead + t.cacheWrite > 0;
+            return {
+              key,
+              values: [
+                name,
+                measured ? count(t.input + t.output) : "—",
+                measured ? `${count(t.cacheRead)} / ${count(t.cacheWrite)}` : "—",
+                time(t.durationMs),
+                count(t.tools),
+                count(t.retries),
+              ],
+            };
+          })}
+        />
+      ) : (
+        <p>当前范围没有可归属的回复。</p>
+      )}
+    </section>
+  );
+}
+
 export function Efficiency({ metrics }: { metrics: ProjectMetrics }) {
   const [role, choose] = useState("");
+  const roles = new Set(metrics.tasks.map((task) => task.role));
+  for (const row of metrics.resources ?? []) roles.add(row.role);
   const [models, group] = useState(false);
   const tasks = metrics.tasks.filter((t) => !role || t.role === role);
   const { done, rate, rework, average } = summarize(tasks);
@@ -101,7 +217,7 @@ export function Efficiency({ metrics }: { metrics: ProjectMetrics }) {
         </div>
         <select value={role} aria-label="统计角色" onChange={(e) => choose(e.target.value)}>
           <option value="">全部角色</option>
-          {[...new Set(metrics.tasks.map((t) => t.role))].map((r) => (
+          {[...roles].map((r) => (
             <option key={r}>{r}</option>
           ))}
         </select>
@@ -120,6 +236,7 @@ export function Efficiency({ metrics }: { metrics: ProjectMetrics }) {
           平均执行耗时<strong>{average}</strong>
         </div>
       </div>
+      {metrics.resources && <Resources rows={metrics.resources} role={role} />}
       <section className="co-block">
         <div className="co-row">
           <h3>交付表现</h3>

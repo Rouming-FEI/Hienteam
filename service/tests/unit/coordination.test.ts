@@ -73,6 +73,16 @@ it("retries once, hands over progress to a fresh matching worker, then releases 
   expect(h.objectives().find((o) => o.id !== h.oid)?.tasks[0].state).toBe("todo");
   const events = await h.manager.collaborate(h.project.id, { op: "timeline" });
   expect(events.timeline?.some((e) => e.kind === "reassigned")).toBe(true);
+  const { metrics } = await h.manager.collaborate(h.project.id, { op: "metrics" });
+  expect(metrics?.resources?.filter((r) => r.recovery)).toMatchObject([
+    {
+      plan: "plan-abcdefgh",
+      key: "plan-abcdefgh/t1/t1",
+      role: "前端开发",
+      sessionId: h.worker.id,
+      retries: 1,
+    },
+  ]);
 });
 
 it("replaces a quota-paused worker on the fallback model and cancels its original retry", async () => {
@@ -121,11 +131,18 @@ it("uses a free role for a consultation and returns its answer without transferr
   expect(h.session(helper).sent[0]).toContain("如何验证重复提交");
   expect(h.team().assistance?.[h.oid]?.state).toBe("working");
   h.session(helper).emit("event", { kind: "text_delta", content: "模拟两次点击" });
+  h.session(helper).usage.input_tokens = 73;
   h.endTurn(helper);
   expect(await response).toContain("模拟两次点击");
   expect(h.objective().tasks[0].session).toBe(h.worker.id);
   expect(helper.isArchived).toBe(true);
   expect(h.team().assistance?.[h.oid]?.state).toBe("answered");
+  const { metrics } = await h.manager.collaborate(h.project.id, { op: "metrics" });
+  expect(metrics?.resources?.find((r) => r.sessionId === helper.id)).toMatchObject({
+    key: "plan-abcdefgh/t1/t1",
+    role: "测试工程师",
+    input: 73,
+  });
   await h.call(h.worker, "request_handoff", { summary: "继续验证" });
   h.endTurn(h.worker);
   await tick();

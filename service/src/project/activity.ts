@@ -5,7 +5,12 @@ import type { ProjectStore } from "./store";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { AcceptedChange, ProjectMetrics, TaskMetric } from "../../../shared/collaboration";
+import type {
+  AcceptedChange,
+  ProjectMetrics,
+  ResourceUsage,
+  TaskMetric,
+} from "../../../shared/collaboration";
 import type { Objective } from "./objectives";
 import type { ProjectSessions } from "./project-sessions";
 import type { TeamStore } from "./teams";
@@ -245,6 +250,42 @@ export class Activity {
       tree,
     };
   }
+  private resources(pid: string): ResourceUsage[] {
+    const file = this.file(pid, "resources");
+    if (!fs.existsSync(file)) return [];
+    const rows = JSON.parse(fs.readFileSync(file, "utf8")) as ResourceUsage[];
+    if (!Array.isArray(rows)) throw Error("资源用量读取失败。");
+    return rows;
+  }
+
+  recordUsage(pid: string, row: ResourceUsage) {
+    if (!this.projects.get(pid)) return;
+    const rows = this.resources(pid);
+    if (row.key && this.ledger(pid)[row.key]?.reworks > 0) row.rework = true;
+    const previous = rows.find(
+      (r) =>
+        r.key === row.key &&
+        r.shared === row.shared &&
+        r.plan === row.plan &&
+        r.sessionId === row.sessionId &&
+        r.role === row.role &&
+        r.model === row.model &&
+        r.recovery === row.recovery &&
+        r.retries > 0 === row.retries > 0 &&
+        r.rework === row.rework,
+    );
+    if (previous) {
+      previous.input += row.input;
+      previous.output += row.output;
+      previous.cacheRead += row.cacheRead;
+      previous.cacheWrite += row.cacheWrite;
+      previous.durationMs += row.durationMs;
+      previous.tools += row.tools;
+      previous.retries += row.retries;
+    } else rows.push(row);
+    save(this.file(pid, "resources"), rows);
+  }
+
   metrics(pid: string, objectives: Objective[]): ProjectMetrics {
     const now = Date.now();
     const tasks = this.current(pid, objectives)
@@ -290,6 +331,6 @@ export class Activity {
     const historical =
       objectives.flatMap((o) => o.tasks).filter((t) => t.state === "done").length -
       tasks.filter((t) => t.accepted).length;
-    return { tasks, usage, historical };
+    return { tasks, usage, historical, resources: this.resources(pid) };
   }
 }

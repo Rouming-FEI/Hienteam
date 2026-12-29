@@ -25,6 +25,7 @@ import { dependencies, type Stamp } from "./objectives";
 import { planPrompt, readProposal, writePlan } from "./plans";
 import { Delivery } from "./delivery";
 import { Activity } from "./activity";
+import { ResourceTracker } from "./resources";
 import { Collaboration, type CollaborationOp } from "./collaboration";
 import type { TaskRequest } from "./task-board";
 import { locate, type IssueModule, type ModuleEntry } from "./issues";
@@ -79,6 +80,7 @@ export class ProjectManager {
   private coordination: Coordination;
   private collaboration: Collaboration;
   private activity: Activity;
+  readonly resources: ResourceTracker;
   private store: ProjectStore;
   private teams: TeamStore;
   private dispatch: PlanDispatcher;
@@ -134,6 +136,7 @@ export class ProjectManager {
       this.store,
       timeline,
     ));
+    this.resources = new ResourceTracker(this.registry, this.teams, activity);
     const delivery = new Delivery(this.teams, activity, this.registry, this.host, (pid, o) =>
       this.objectives.saveObjective(pid, o),
     );
@@ -181,7 +184,7 @@ export class ProjectManager {
         },
         stopConsultant: (helper) => this.stopConsultant(helper),
         consult: (pid, o, w, r, prompt) =>
-          this.startConsultant(pid, w.cwd, "角色协助", o.title, r, prompt),
+          this.startConsultant(pid, w.cwd, "角色协助", o.title, r, prompt, o.id, "t1"),
       },
     );
     this.quality = new ProjectQuality(this.teams, this.registry, activity);
@@ -1018,7 +1021,16 @@ export class ProjectManager {
   }
 
   private startReviewer(t: ReviewTarget, r: WorkerRole, prompt: string) {
-    return this.startConsultant(t.projectId, t.cwd!, REVIEW_PROMPT, t.text, r, prompt);
+    return this.startConsultant(
+      t.projectId,
+      t.cwd!,
+      REVIEW_PROMPT,
+      t.text,
+      r,
+      prompt,
+      t.objectiveId,
+      t.taskId,
+    );
   }
   private stopConsultant(w: Workspace) {
     this.reports.dropQueuedFromLead(w);
@@ -1032,6 +1044,8 @@ export class ProjectManager {
     title: string,
     r: WorkerRole,
     prompt: string,
+    objectiveId: string,
+    taskId: string,
   ) {
     const defaults = this.defaultModel();
     const model = r.model || defaults.model;
@@ -1051,6 +1065,7 @@ export class ProjectManager {
     try {
       this.host.addAgent(w, r.name, model, preset.avatar, preset.color, effort);
       this.scheduler.spaceStart(w);
+      this.resources.consult(w, { objectiveId, taskId, role: r.name });
       this.sessions.deliver(
         w,
         kind + " · " + title,
