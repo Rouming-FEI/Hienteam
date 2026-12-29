@@ -45,7 +45,8 @@ import { BOARD_ASSIGNMENT, WorkerScheduler } from "./worker-scheduler";
 import { WorkerReports } from "./worker-reports";
 import { ObjectiveFormat } from "./objective-format";
 import { ObjectiveService } from "./objective-service";
-import { ReviewService, type Locator, type ReviewTarget, type SettleDecision } from "./review";
+import { DecisionService } from "./decisions";
+import { ReviewService, type Locator, type ReviewTarget } from "./review";
 import type { ReviewCheck } from "../config/config";
 
 export type { ProjectHost, ProjectInfo } from "./project-host";
@@ -242,7 +243,15 @@ export class ProjectManager {
           });
         if (request.action === "return" && target.pendingMerge) delivery.returned(target);
       },
-      (request) => this.settleDecision(request),
+      new DecisionService(
+        this.store,
+        this.registry,
+        this.objectives,
+        this.sessions,
+        host,
+        this.scheduler,
+        activity,
+      ),
       (t, run) => timeline.check(t, run),
       this.quality,
     );
@@ -530,58 +539,6 @@ export class ProjectManager {
       this.registry.changed(projectId);
     }
     return { action: request.action };
-  }
-
-  private settleDecision({
-    projectId,
-    objectiveId,
-    decisionId,
-    updatedAt,
-    outcome,
-  }: SettleDecision) {
-    const project = this.require(projectId);
-    const objective = this.registry.objective(projectId, objectiveId);
-    const question = objective.decisions.find((d) => d.id === decisionId);
-    if (
-      project.archivedAt != null ||
-      objective.archived ||
-      objective.status !== "active" ||
-      objective.updatedAt !== updatedAt ||
-      !question ||
-      question.outcome
-    )
-      throw new Error("问题已处理或目标已更新，请核对最新内容。");
-    this.objectives.updateItem(projectId, objectiveId, decisionId, { outcome });
-    const assigned = new Set(
-      objective.tasks.filter((t) => t.state === "doing" && t.session).map((t) => t.session),
-    );
-    const lead = this.sessions.leadOf(projectId);
-    const workers = this.sessions
-      .workers(projectId)
-      .filter((w) => assigned.has(w.id) && !w.projectLink?.unreported && !w.isArchived);
-    const text = `项目决策 · ${objectiveId} / ${decisionId}\n${question.question}\n\n${outcome}`;
-    let notified = 0;
-    let missed = 0;
-    for (const session of [lead, ...workers]) {
-      if (!session || session.isArchived) {
-        missed++;
-        continue;
-      }
-      try {
-        if (session !== lead && session.isIdle) this.scheduler.spaceStart(session);
-        this.sessions.deliver(
-          session,
-          text,
-          { role: "panel", name: "项目决策", workspaceId: session.id },
-          `[From the panel] The developer settled this question on the board. Apply it to your current work if relevant.\n\n${text}`,
-        );
-        notified++;
-      } catch {
-        // The decision is already on the board. Do not send it twice on retry.
-        missed++;
-      }
-    }
-    return { notified, missed };
   }
 
   private reviewTarget(

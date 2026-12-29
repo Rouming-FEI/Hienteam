@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from "react";
 import { isReviewRunning, type ReviewEvidence } from "../../../shared/review";
-import type { Objective, ObjectiveTask } from "../state/types/projects";
+import type { Objective, ObjectiveTask } from "../state/types";
 import { states, CheckLogs, DeliveryDetails, GateSummary } from "./DeliveryPreview";
 import { request } from "./usePlanDraft";
 import type { CollaborationResult, MergePreview } from "../../../shared/collaboration";

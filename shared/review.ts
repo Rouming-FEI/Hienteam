@@ -1,3 +1,20 @@
+export interface DecisionRecipient {
+  role: "lead" | "worker";
+  name: string;
+  sessionId?: string;
+  tasks?: string[];
+  state: "sent" | "queued" | "failed" | "unknown";
+  reason?: string;
+  retryToken?: string;
+}
+export interface DecisionReceipt {
+  action: "decide" | "decisionReceipt" | "retryDecision";
+  notified: number;
+  missed: number;
+  recipients: DecisionRecipient[];
+  warning?: string;
+}
+
 export type ReviewCheckState =
   "running" | "passed" | "failed" | "cancelled" | "timeout" | "interrupted";
 export interface CheckResult {

@@ -4,7 +4,8 @@ import * as path from "node:path";
 import { z } from "zod";
 import { captureDelivery, type ProjectQuality } from "./quality";
 import type { DeliveryInfo, DeliveryPreview } from "../../../shared/review";
-import { LIMITS, type Objective, type Task } from "./objectives";
+import { decisionRequests, type DecisionService } from "./decisions";
+import type { Objective, Task } from "./objectives";
 import type { ReviewCheck } from "../config/config";
 import {
   isReviewRunning,
@@ -21,17 +22,8 @@ const locator = z.object({
   updatedAt: z.number(),
 });
 const revision = locator.extend({ version: z.string().min(1) });
-const settleSchema = locator
-  .omit({ taskId: true })
-  .extend({
-    action: z.literal("decide"),
-    decisionId: z.string().min(1),
-    outcome: z.string().trim().min(1).max(LIMITS.decision),
-  })
-  .strict();
-export type SettleDecision = z.infer<typeof settleSchema>;
 export const requestSchema = z.discriminatedUnion("action", [
-  settleSchema,
+  ...decisionRequests,
   locator.extend({ action: z.literal("inspect") }).strict(),
   revision.extend({ action: z.literal("automate") }).strict(),
   revision.extend({ action: z.literal("takeover") }).strict(),
@@ -87,7 +79,7 @@ export class ReviewService {
       tree: Awaited<ReturnType<typeof snapshot>> | null,
       preview?: DeliveryPreview,
     ) => void,
-    private readonly settle?: (request: SettleDecision) => { notified: number; missed: number },
+    private readonly decisions?: DecisionService,
     private readonly onCheck?: (target: ReviewTarget, run: Run) => void,
     private quality?: ProjectQuality,
   ) {
@@ -138,6 +130,7 @@ export class ReviewService {
   }
 
   track(pid: string, before: Objective | undefined, next: Objective) {
+    this.decisions?.track(pid, before, next);
     const pending = next.tasks.filter((t) => t.state === "review");
     if (!pending.length) return;
     const previous = before && this.attempts(pid, before);
@@ -377,9 +370,13 @@ export class ReviewService {
   }
   async handle(request: Request, authorized = () => true) {
     if (this.closed || !authorized()) throw conflict();
-    if (request.action === "decide") {
-      if (!this.settle) throw conflict();
-      return { action: "decide" as const, ...this.settle(request) };
+    if (
+      request.action === "decide" ||
+      request.action === "decisionReceipt" ||
+      request.action === "retryDecision"
+    ) {
+      if (!this.decisions) throw conflict();
+      return { ...this.decisions.handle(request) };
     }
     const target = this.resolve(request);
     const key = this.key(target);

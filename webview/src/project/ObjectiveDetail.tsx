@@ -130,6 +130,8 @@ export function ObjectiveDetail({
           context={review}
           objective={o}
           decision={selected}
+          sessions={sessions}
+          onOpenSession={onOpenSession}
           close={() => selectDecision(undefined)}
         />
       )}
@@ -228,6 +230,17 @@ export function ObjectiveDetail({
                 <span className="bp-outcome">
                   <InlineMd>{d.outcome ?? ""}</InlineMd>
                 </span>
+                {review?.mode === "live" &&
+                  !o.archived &&
+                  (o.status === "active" || o.status === "done") &&
+                  d !== selected && (
+                    <button
+                      className="btn-secondary rv-answer"
+                      onClick={() => selectDecision(d.id)}
+                    >
+                      查看通知
+                    </button>
+                  )}
               </li>
             ))}
           </ul>

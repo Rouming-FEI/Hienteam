@@ -1675,6 +1675,81 @@ it("opens the exact inbox question before task review and submits a decision wit
   expect(document.querySelector(".bp-decisions.open")!.textContent).toContain("目录顺序");
 });
 
+it("keeps individual decision retries reachable on a narrow board and opens the failed session", async () => {
+  vi.stubGlobal("innerWidth", 320);
+  const name = "frontend-" + "review".repeat(15);
+  const sent = { role: "lead", name: lead.name, sessionId: lead.id, state: "sent" };
+  const missed = {
+    role: "worker",
+    name,
+    sessionId: worker.id,
+    state: "failed",
+    tasks: ["t1"],
+    reason: "会话暂时无法接收通知。",
+    retryToken: "first",
+  };
+  let retried = false;
+  const requests = fakeReview(({ action }) => {
+    if (action === "inspect") return evidence;
+    if (action === "retryDecision") retried = true;
+    return retried
+      ? {
+          action,
+          notified: 2,
+          missed: 0,
+          recipients: [sent, { role: "worker", name, sessionId: worker.id, state: "queued" }],
+        }
+      : { action, notified: 1, missed: 1, recipients: [sent, missed] };
+  });
+  const socket = boot();
+  const original = project.objectives.find((o) => o.id === "cli/edits")!;
+  const question = { id: "d1", question: "是否保留缓存？" };
+  const update = (outcome?: string) =>
+    socket.receive({
+      type: "project_updated",
+      project: { ...project, objectives: [{ ...original, decisions: [{ ...question, outcome }] }] },
+    });
+  update();
+  click(/是否保留缓存/);
+  await act(() => vi.dynamicImportSettled());
+  click("同意");
+  click("确认决策");
+  await screen.findByText(/会话暂时无法接收通知/);
+  update("同意");
+  click(`打开会话：${name}`);
+  expect(new URL(location.href).searchParams.get("ws")).toBe(worker.id);
+  click("项目工作台");
+  click(/原子落盘.*全项目改写/);
+  await act(() => vi.dynamicImportSettled());
+  click("查看通知");
+  const list = await screen.findByRole("list", { name: "决策通知" });
+  expect(list.textContent).toContain(lead.name);
+  expect(list.textContent).toContain(name);
+  expect(list.textContent).toContain("Worker");
+  expect(list.textContent).toContain("相关任务：原子落盘");
+  expect(list.textContent).toContain("已投递");
+  const retry = within(list).getByRole("button", { name: /重试通知/ });
+  fireEvent.click(retry);
+  fireEvent.click(retry);
+  await within(list).findByText(/已排队/);
+  expect(screen.queryByRole("button", { name: /重试通知/ })).toBeNull();
+  expect(screen.getByText(/不代表已读或执行/)).toBeTruthy();
+  expect(requests.filter((r) => r.action === "decide")).toHaveLength(1);
+  expect(requests.filter((r) => r.action === "retryDecision")).toEqual([
+    {
+      action: "retryDecision",
+      projectId: project.id,
+      objectiveId: original.id,
+      decisionId: "d1",
+      retryToken: "first",
+    },
+  ]);
+  click("收起决策");
+  click("查看通知");
+  await screen.findByText(/已排队/);
+  expect(screen.queryByRole("button", { name: /重试通知/ })).toBeNull();
+});
+
 it("keeps failed test evidence visible when a different check passes", async () => {
   const check = {
     id: "git2",

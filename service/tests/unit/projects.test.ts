@@ -7,7 +7,8 @@ import { IssueStore } from "../../src/project/issues";
 import { ObjectiveStore } from "../../src/project/objectives";
 import { ProjectStore } from "../../src/project/store";
 import { leadToolset, workerToolset, type PanelApi } from "../../src/project/tools";
-import { SETTLE_MS, START_SPACING_MS, awaitsUser } from "../../src/project/manager";
+import { ProjectManager, SETTLE_MS, START_SPACING_MS, awaitsUser } from "../../src/project/manager";
+import { requestSchema } from "../../src/project/review";
 import { MCP_TEXT_LIMIT } from "../../src/session/claude";
 import { Workspace } from "../../src/workspace/workspace";
 import { historyOf, saveIndex, saveWorkspace, loadAll } from "../../src/workspace/state";
@@ -479,6 +480,151 @@ describe("ProjectManager", () => {
     expect(objectives()[0].status).toBe("done");
   });
 
+  async function failedDecision() {
+    const h = setup();
+    const { project, lead } = h.create("clice");
+    await withTask(h.call, lead);
+    const target = { projectId: project.id, objectiveId: "core/modules", decisionId: "d1" };
+    await h.call(lead, "add_items", { objective_id: target.objectiveId, decisions: ["Which?"] });
+    await h.call(lead, "start_session", {
+      title: "modules",
+      cwd: "wt",
+      task: "implement",
+      objective_id: target.objectiveId,
+      task_id: "t1",
+    });
+    const worker = h.workers()[0];
+    const restore = vi.spyOn(h.host, "restoreWorkspace").mockImplementation((w) => {
+      if (w === worker) throw Error("无法加载 /private/config.toml");
+      return true;
+    });
+    const receipt = await h.manager.reviews.handle({
+      action: "decide",
+      ...target,
+      updatedAt: h.objectives()[0].updatedAt,
+      outcome: "Use modules",
+    });
+    if (receipt.action !== "decide") throw Error("Expected decision receipt");
+    const token = receipt.recipients.find((r) => r.role === "worker")?.retryToken;
+    if (!token) throw Error("Expected failed worker notification");
+    const retry = { action: "retryDecision" as const, ...target, retryToken: token };
+    return { ...h, lead, worker, restore, receipt, retry, target };
+  }
+
+  it("persists individual failures and consumes each retry once even when the retry fails", async () => {
+    const h = await failedDecision();
+    const { worker, lead, receipt, retry, target } = h;
+    expect(receipt).toMatchObject({
+      notified: 1,
+      missed: 1,
+      recipients: [
+        { role: "lead", name: lead.name, sessionId: lead.id, state: "sent" },
+        {
+          role: "worker",
+          name: worker.name,
+          sessionId: worker.id,
+          tasks: ["t1"],
+          state: "failed",
+        },
+      ],
+    });
+    expect(receipt.recipients[1].reason).toContain("会话");
+    expect(JSON.stringify(receipt)).not.toContain("/private/");
+    expect(receipt.recipients[0].retryToken).toBeUndefined();
+    expect(requestSchema.safeParse({ ...retry, sessionId: lead.id }).success).toBe(false);
+    const before = h.objectives()[0];
+    expect(before.decisions[0].outcome).toBe("Use modules");
+    h.manager.close();
+    const back = new ProjectManager(h.base, h.host);
+    try {
+      const inspect = { ...target, action: "decisionReceipt" as const };
+      expect(await back.reviews.handle(inspect)).toMatchObject({
+        recipients: receipt.recipients,
+      });
+      await expect(back.reviews.handle(retry, () => false)).rejects.toThrow();
+      h.restore.mockClear();
+      const [failed, stale] = await Promise.all([
+        back.reviews.handle(requestSchema.parse(retry)),
+        back.reviews.handle(retry),
+      ]);
+      expect(h.restore).toHaveBeenCalledTimes(1);
+      if (failed.action !== "retryDecision") throw Error("Expected retry receipt");
+      const retryToken = failed.recipients[1].retryToken!;
+      expect(retryToken).not.toEqual(retry.retryToken);
+      expect(stale).toMatchObject({ missed: 1, recipients: failed.recipients });
+      h.restore.mockRestore();
+      const next = { ...retry, retryToken };
+      const [delivered, repeated] = await Promise.all([
+        back.reviews.handle(next),
+        back.reviews.handle(next),
+      ]);
+      expect(delivered).toMatchObject({
+        notified: 2,
+        missed: 0,
+        recipients: [{ state: "sent" }, { state: "queued" }],
+      });
+      expect(repeated).toMatchObject({ missed: 0 });
+      expect(await back.reviews.handle(retry)).toMatchObject({ missed: 0 });
+      expect(await back.reviews.handle(inspect)).toMatchObject({ missed: 0 });
+      for (const w of [lead, worker])
+        expect(w.messages.filter((m) => m.content.includes("Use modules"))).toHaveLength(1);
+      expect(back.list()[0].objectives[0]).toEqual(before);
+    } finally {
+      back.close();
+    }
+  });
+
+  it("never retries a decision into a different, isolated, archived or unassigned session", async () => {
+    const h = await failedDecision();
+    const { worker, manager, retry } = h;
+    h.restore.mockRestore();
+    const link = worker.projectLink!;
+    for (const changed of [
+      { ...link, projectId: "other" },
+      { ...link, isolated: true },
+      { ...link, unreported: true },
+      { ...link, role: "lead" as const },
+    ]) {
+      worker.projectLink = changed;
+      await expect(manager.reviews.handle(retry)).rejects.toThrow();
+    }
+    worker.projectLink = link;
+    worker.archivedAt = Date.now();
+    await expect(manager.reviews.handle(retry)).rejects.toThrow();
+    expect(worker.isArchived).toBe(true);
+    worker.archivedAt = null;
+    await h.call(h.lead, "write_objective", { id: retry.objectiveId, status: "later" });
+    await expect(manager.reviews.handle(retry)).rejects.toThrow();
+    await h.call(h.lead, "write_objective", { id: retry.objectiveId, status: "active" });
+    await h.call(worker, "finish_task", { summary: "ready" });
+    await expect(manager.reviews.handle(retry)).rejects.toThrow();
+    expect(worker.messages.some((m) => m.content.includes("Use modules"))).toBe(false);
+  });
+
+  it("does not replay a decision already queued before workspace persistence failed", async () => {
+    const h = await failedDecision();
+    h.restore.mockRestore();
+    vi.spyOn(h.host, "persistWorkspace").mockImplementationOnce(() => {
+      throw Error("disk full");
+    });
+    const result = await h.manager.reviews.handle(h.retry);
+    if (result.action !== "retryDecision") throw Error("Expected retry receipt");
+    expect(result.recipients[1].state).toBe("unknown");
+    expect(result.recipients[1].retryToken).toBeUndefined();
+    await h.manager.reviews.handle(h.retry);
+    expect(h.worker.messages.filter((m) => m.content.includes("Use modules"))).toHaveLength(1);
+  });
+
+  it("discards old retry rights when the same decision is reopened and answered again", async () => {
+    const h = await failedDecision();
+    h.restore.mockRestore();
+    const item = { objective_id: h.target.objectiveId, item_id: h.target.decisionId };
+    await h.call(h.lead, "update_item", { ...item, outcome: "" });
+    await h.call(h.lead, "update_item", { ...item, outcome: "Use modules" });
+    await expect(h.manager.reviews.handle(h.retry)).rejects.toThrow();
+    expect(h.worker.messages.some((m) => m.content.includes("Use modules"))).toBe(false);
+  });
+
   it("creates a lead on agy/gemini-4-neon with the lead's tools", () => {
     const { create, session } = setup();
     const { lead, project } = create("clice");
@@ -724,7 +870,7 @@ describe("ProjectManager", () => {
   });
 
   it("starts an isolated worker that sees its own tasks and nothing else of the board", async () => {
-    const { create, call, session, workspaces, objectives } = setup();
+    const { create, call, session, workspaces, objectives, manager } = setup();
     const { lead, project } = create("clice");
     await withTask(call, lead);
     await call(lead, "add_items", {
@@ -760,6 +906,15 @@ describe("ProjectManager", () => {
     await expect(call(worker, "current_task", { objective_id: "core/modules" })).rejects.toThrow(
       "reads only its own task",
     );
+    await manager.reviews.handle({
+      action: "decide",
+      projectId: project.id,
+      objectiveId: "core/modules",
+      decisionId: "d1",
+      updatedAt: objectives()[0].updatedAt,
+      outcome: "C++23",
+    });
+    expect(worker.messages.some((m) => m.content.includes("C++23"))).toBe(false);
     await call(worker, "finish_task", { summary: "done", context: "rewritten" });
     expect(objectives()[0]).toMatchObject({
       context: "lexer half done",
