@@ -453,24 +453,6 @@
     width: 18px;
     height: 18px;
   }
-  /* The app height, as the sidebar: pinned top+bottom it would sit under
-     the keyboard. */
-  .side-panel.floating {
-    position: fixed;
-    top: var(--app-offset, 0px);
-    left: 0;
-    right: 0;
-    height: var(--app-height, 100%);
-    z-index: 95;
-    width: auto !important;
-    left: 0 !important;
-    border-left: none;
-  }
-  /* Touch targets: 40-44px. */
-  .side-panel-head {
-    min-height: 0;
-    padding: calc(6px + env(safe-area-inset-top, 0px)) 6px 6px 16px;
-  }
   .side-panel-btn {
     width: 44px;
     height: 44px;
@@ -553,16 +535,7 @@
     height: 40px;
     font-size: 18px;
   }
-  .fp-bar {
-    flex-wrap: wrap;
-  }
-  .fp-path {
-    flex-basis: 0;
-  }
   .fp-roots {
-    order: -1;
-    flex: 1 1 100%;
-    max-width: none;
     min-height: 40px;
   }
   .fp-btn {
@@ -572,9 +545,6 @@
   }
   .dir-entry {
     padding: 11px 16px;
-  }
-  .changes .dir-entry {
-    padding-left: calc(16px + var(--depth, 0) * 14px);
   }
   .ap-model {
     height: auto;
@@ -593,11 +563,6 @@
   }
   .ap-agent > .agent-avatar {
     margin-top: 2px;
-  }
-  /* Clear of the home indicator; overlay scrollbars need no extra gutter. */
-  .side-panel-body {
-    scrollbar-gutter: auto;
-    padding: 10px 12px calc(24px + env(safe-area-inset-bottom, 0px));
   }
   .tp-task {
     gap: 4px 8px;

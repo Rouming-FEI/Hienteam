@@ -86,7 +86,10 @@ export function EditorTabBar({
     <div className="wb-tabbar" role="tablist" aria-label="Open documents">
       {tabs.map((tab) => {
         const active = tab.id === activeTabId;
-        const name = fileBasename(tab.document.path);
+        const name =
+          tab.document.path === "."
+            ? (tab.document.rootLabel ?? ".")
+            : fileBasename(tab.document.path);
         const diffTag = tab.kind === "diff" ? COMPARISON_TAG[tab.comparison ?? "branch"] : null;
         const tooltip = [
           tab.document.absPath ?? tab.document.path,

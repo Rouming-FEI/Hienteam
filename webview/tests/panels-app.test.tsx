@@ -101,6 +101,27 @@ beforeEach(() => {
       if (url.startsWith("api/file?")) {
         const q = new URLSearchParams(url.split("?")[1]);
         const p = q.get("path") ?? ".";
+        if (q.get("root") === "r-w1" && p === ".") {
+          return Promise.resolve(
+            Response.json({
+              kind: "dir",
+              path: "/repo/w1",
+              truncated: false,
+              entries: [{ name: "worker.ts", dir: false, size: 42 }],
+            }),
+          );
+        }
+        if (q.get("root") === "r-w1" && p === "worker.ts") {
+          return Promise.resolve(
+            Response.json({
+              kind: "text",
+              path: "/repo/w1/worker.ts",
+              size: 3,
+              content: "abc",
+              truncated: false,
+            }),
+          );
+        }
         if (p === "." || p === "/repo/clice") {
           return Promise.resolve(
             Response.json({
@@ -189,6 +210,26 @@ describe("the chat header's title", () => {
 });
 
 describe("Topology A workbench layout, Explorer, Quick Open, and tabs", () => {
+  it("browses a sibling checkout in Explorer without switching sessions", async () => {
+    const { getByLabelText, findByText } = boot("lead");
+    await toggleFilesPane();
+    await findByText("README.md");
+    const picker = getByLabelText("Explorer folder") as HTMLSelectElement;
+    expect(picker.selectedOptions[0].textContent).toBe("clice · main");
+    fireEvent.change(picker, { target: { value: "/repo/w1" } });
+    fireEvent.click(await findByText("worker.ts"));
+    await act(() => vi.dynamicImportSettled());
+    await waitFor(() =>
+      expect(document.querySelector(".wb-pill-worktree")?.textContent).toBe("w1 · feat"),
+    );
+    expect(document.querySelector(".wb-breadcrumb")?.getAttribute("title")).toBe(
+      "/repo/w1/worker.ts",
+    );
+    expect(document.querySelector(".panel-title")!.textContent).toBe("clice · lead");
+    fireEvent.change(picker, { target: { value: "/repo/clice" } });
+    await findByText("README.md");
+  });
+
   it("keeps Chat-only by default, lazily expands inline Explorer under active session, and enforces preview vs pinned tab semantics", async () => {
     boot("lead");
     expect(document.querySelector(".workbench-editor")).toBeNull();

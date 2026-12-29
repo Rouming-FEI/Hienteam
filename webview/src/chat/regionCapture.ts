@@ -299,10 +299,9 @@ function surfaceLabelOf(el: Element | null): string {
   if (!el) return "页面区域";
   if (el.closest(".input-area, .input-row, .voice-bar")) return "输入栏";
   if (el.closest(".board-page")) return "看板";
-  if (el.closest(".files-panel.changes, .changes")) return "变更 Diff";
-  if (el.closest(".files-panel")) return "文件面板";
+  if (el.closest(".diff-view, .explorer-tree[aria-label='Changed files']")) return "变更 Diff";
+  if (el.closest(".sidebar-files-pane, .dir-view")) return "文件面板";
   if (el.closest(".workbench-editor")) return "代码面板";
-  if (el.closest(".side-panel")) return "侧边面板";
   if (el.closest(".sidebar")) return "会话栏";
   if (el.closest(".titlebar")) return "全局顶栏";
   if (el.closest(".panel-header, .empty-header")) return "工作区顶栏";
@@ -523,7 +522,7 @@ function collectIntersectingContent(
 
   // Check major containers directly so even empty padding areas of header/sidebar/composer resolve.
   for (const container of root.querySelectorAll(
-    ".titlebar, .panel-header, .sidebar, .sidebar-footer, .input-row, .input-area, .board-page, .side-panel, .workbench-editor, .agent-popover, .status-popover",
+    ".titlebar, .panel-header, .sidebar, .sidebar-footer, .input-row, .input-area, .board-page, .sidebar-files-pane, .explorer-tree, .dir-view, .diff-view, .workbench-editor, .agent-popover, .status-popover",
   )) {
     if (isHiddenElement(container)) continue;
     const r = container.getBoundingClientRect();
@@ -736,7 +735,7 @@ function buildRegionDomDump(
       return true;
     }
     return el.matches(
-      ".panel-header, .panel-title, .agents-chip, .sidebar, .task-item, .ws-group-header, .input-area, .input-row, .message, .step-group, .subagent-item, .side-panel, .workbench-editor, .board-page, .mermaid-block, .status-chip",
+      ".panel-header, .panel-title, .agents-chip, .sidebar, .task-item, .ws-group-header, .input-area, .input-row, .message, .step-group, .subagent-item, .sidebar-files-pane, .explorer-tree, .dir-view, .diff-view, .workbench-editor, .board-page, .mermaid-block, .status-chip",
     );
   });
   const pickedEls = (interesting.length > 0 ? interesting : candidates).slice(0, MAX_DUMP_ELEMENTS);

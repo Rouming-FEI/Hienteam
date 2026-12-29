@@ -19,11 +19,12 @@ export function FileReader({
   view,
   target,
   mode,
-  htmlMode = "static",
+  htmlMode,
   onHtmlModeChange,
   onHtmlMetaChange,
   viewport = "responsive",
   revision = 0,
+  jumpSeq,
   initialScrollTop = 0,
   outlineOpen,
   onCloseOutline,
@@ -44,6 +45,7 @@ export function FileReader({
   onHtmlModeChange?: (mode: HtmlPreviewMode) => void;
   onHtmlMetaChange?: (meta: HtmlPreviewMeta) => void;
   viewport?: HtmlViewportPreset;
+  jumpSeq?: number;
   revision?: number;
   initialScrollTop?: number;
   outlineOpen: boolean;
@@ -90,7 +92,7 @@ export function FileReader({
             mode={htmlMode}
             onModeChange={onHtmlModeChange}
             onMetaChange={onHtmlMetaChange}
-            hideBanner
+            hideBanner={context.kind === "project"}
             viewport={viewport}
             title={fileName}
             onPreviewUrl={onPreviewUrl}
@@ -100,6 +102,7 @@ export function FileReader({
             content={view.content}
             lang={languageFor(filePath)}
             target={target}
+            jumpSeq={jumpSeq}
             onPick={onPick}
           />
         ))}

@@ -152,7 +152,16 @@ export function saveScopeState(
   migratedFrom?: EditorScope,
 ): boolean {
   // Only pinned tabs persist across reloads; transient preview tabs stay in memory.
-  const pinnedTabs = group.tabs.filter((t) => t.pinned);
+  const pinnedTabs: EditorTab[] = [];
+  for (const tab of group.tabs) {
+    if (!tab.pinned) continue;
+    if (tab.status === undefined) {
+      pinnedTabs.push(tab);
+    } else {
+      const { status: _status, added: _added, removed: _removed, ...persistent } = tab;
+      pinnedTabs.push(persistent);
+    }
+  }
   const activeTabId =
     group.activeTabId && pinnedTabs.some((t) => t.id === group.activeTabId)
       ? group.activeTabId

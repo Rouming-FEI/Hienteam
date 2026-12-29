@@ -460,7 +460,9 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
             expanded={wb.filesExpanded}
             filter={wb.filesFilter}
             changesScope={wb.changesScope}
-            activeRoot={wb.activeRoot}
+            activeRoot={wb.explorerRoot}
+            onSelectRoot={wb.selectExplorerRoot}
+            roots={wb.roots}
             rootsApiSupported={wb.rootsApiSupported}
             activeTab={wb.activeTab}
             expandedDirectories={wb.group.expandedDirectories}
@@ -488,6 +490,9 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
                 rootId: root.id,
                 path: file.path,
                 oldPath: file.oldPath,
+                status: file.status,
+                added: file.added,
+                removed: file.removed,
                 comparison,
                 against,
                 branchBase,
@@ -817,7 +822,7 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
             <QuickOpen
               wsId={activeWs.id}
               roots={wb.roots}
-              activeRoot={wb.activeRoot}
+              activeRoot={wb.explorerRoot}
               rootsApiSupported={wb.rootsApiSupported}
               recentTabs={wb.group.tabs}
               knownFilesByRoot={wb.knownFilesByRoot}

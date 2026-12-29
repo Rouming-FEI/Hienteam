@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
-import type { FileRef } from "../chat/fileRef";
-import { MarkdownDocument } from "../documents/MarkdownDocument";
+import { useEffect, useRef, useState, type ComponentType } from "react";
+import { FileReader } from "../documents/FileReader";
+import type { ReaderTarget } from "../documents/documentTypes";
+import type { DocumentHeading } from "../documents/DocumentOutline";
 import { parentDirOf, resolveRelativePath } from "../documents/documentLinks";
-import { HtmlPreview, type HtmlPreviewInput } from "../media/HtmlPreview";
-import { AudioPlayer, ImagePreview, VideoPlayer } from "../media/MediaView";
+import { decodeMediaPath } from "../media/mediaUrl";
 import { formatSize, utf8Length } from "../format";
-import { CodeView, languageFor, type FileView } from "../panels/CodeView";
-import { DiffView, type FileDiff } from "../panels/ChangesView";
+import { languageFor, type FileView } from "../panels/CodeView";
+import { FileIcon } from "../panels/FileIcon";
+import { DiffView, type ChangedFile, type FileDiff } from "../panels/ChangesView";
 import type { PickedLines } from "../panels/selection";
 import { resolveBranchDiffMeta } from "./branchDiffCache";
 import {
@@ -24,115 +25,58 @@ export interface DocumentViewerOverrides {
   html?: ComponentType<DocumentViewerProps>;
 }
 
-type FileLoad = { loading: true } | { error: string; path?: string } | { view: FileView };
+type FileLoad =
+  { loading: true } | { error: string; path?: string; view?: FileView } | { view: FileView };
 type DiffLoad = { loading: true } | { error: string } | { diff: FileDiff };
 
-function DefaultMarkdownViewer({
-  document: doc,
-  content = "",
-  mode,
-  onModeChange,
-  onOpen,
-  resolvedPath,
-  noteRefPath,
-  targetLine,
-  targetEndLine,
-  jumpSeq,
-  onPick,
-}: DocumentViewerProps & {
-  resolvedPath: string;
-  noteRefPath?: string;
-  targetLine?: number;
-  targetEndLine?: number;
-  jumpSeq?: number;
-  onPick: (lines: PickedLines | null) => void;
-}) {
-  if (mode === "source") {
-    return (
-      <CodeView
-        content={content}
-        lang="markdown"
-        target={{ path: resolvedPath, line: targetLine, endLine: targetEndLine }}
-        jumpSeq={jumpSeq}
-        onPick={onPick}
-      />
-    );
-  }
-
+function resolveLink(view: FileView, p: string) {
+  const resolvedPath = view.path;
+  const noteRefPath = view.kind === "text" ? view.ref : undefined;
   const dir = parentDirOf(resolvedPath);
-  const resolveLink = (p: string): string => {
-    if (!noteRefPath) return resolveRelativePath(dir, p);
-    const notes = resolvedPath.slice(0, resolvedPath.length - noteRefPath.length + "notes".length);
-    if (/^notes(\/|$)/.test(p)) return notes + p.slice("notes".length);
-    return /^\.\.?\//.test(p) ? resolveRelativePath(dir, p) : p;
-  };
-
-  const resolveMedia = (src: string): string | null => {
-    const clean = src.replace(/^file:\/\//i, "").trim();
-    if (!clean || clean.startsWith("#")) return null;
-    if (clean.startsWith("uploads/") || clean.startsWith("/uploads/")) {
-      return clean.replace(/^\/+/, "");
-    }
-    const resolved = resolveLink(clean);
-    return `api/file/raw?ws=${encodeURIComponent(doc.sourceWsId)}&path=${encodeURIComponent(resolved)}`;
-  };
-
-  return (
-    <MarkdownDocument
-      path={resolvedPath}
-      content={content}
-      outlineOpen={false}
-      onCloseOutline={() => {}}
-      onOpenFile={(target) => {
-        onOpen({ path: resolveLink(target.path), line: target.line, endLine: target.endLine });
-      }}
-      onOpenLine={(line, endLine) => {
-        onModeChange("source");
-        onOpen({ path: resolvedPath, line, endLine });
-      }}
-      resolveMedia={resolveMedia}
-    />
-  );
+  if (!noteRefPath) return resolveRelativePath(dir, p);
+  const notes = resolvedPath.slice(0, resolvedPath.length - noteRefPath.length + "notes".length);
+  if (/^notes(\/|$)/.test(p)) return notes + p.slice("notes".length);
+  return /^\.\.?\//.test(p) ? resolveRelativePath(dir, p) : p;
 }
 
-function DefaultHtmlViewer({
-  document: doc,
-  content = "",
-  mode,
-  resolvedPath,
-  targetLine,
-  targetEndLine,
-  jumpSeq,
-  onPick,
-}: DocumentViewerProps & {
-  resolvedPath: string;
-  targetLine?: number;
-  targetEndLine?: number;
-  jumpSeq?: number;
-  onPick: (lines: PickedLines | null) => void;
-}) {
-  const htmlInput = useMemo<HtmlPreviewInput>(
-    () => ({
-      kind: "file",
-      context: { kind: "workspace", wsId: doc.sourceWsId },
-      path: resolvedPath,
-      fallbackSource: content,
-    }),
-    [doc.sourceWsId, resolvedPath, content],
-  );
-
-  if (mode === "source") {
-    return (
-      <CodeView
-        content={content}
-        lang="xml"
-        target={{ path: resolvedPath, line: targetLine, endLine: targetEndLine }}
-        jumpSeq={jumpSeq}
-        onPick={onPick}
-      />
-    );
+function resolveMedia(view: FileView, wsId: string, src: string): string | null {
+  const clean = decodeMediaPath(src);
+  if (!clean) return null;
+  if (clean.startsWith("uploads/") || clean.startsWith("/uploads/")) {
+    return clean.replace(/^\/+/, "");
   }
-  return <HtmlPreview input={htmlInput} title={doc.path} />;
+  const resolved = resolveLink(view, clean);
+  return `api/file/raw?ws=${encodeURIComponent(wsId)}&path=${encodeURIComponent(resolved)}`;
+}
+
+function DirectoryView({
+  view,
+  open,
+}: {
+  view: Extract<FileView, { kind: "dir" }>;
+  open: (target: ReaderTarget) => void;
+}) {
+  return (
+    <div className="dir-view">
+      {view.entries.map((entry) => (
+        <button
+          type="button"
+          key={entry.name}
+          className={`dir-entry${entry.dir ? " is-dir" : ""}`}
+          onClick={() => open({ path: `${view.path.replace(/\/+$/, "")}/${entry.name}` })}
+        >
+          <FileIcon name={entry.name} dir={entry.dir} />
+          <span className="dir-entry-name">
+            {entry.name}
+            {entry.dir && <span className="dir-slash">/</span>}
+          </span>
+          {!entry.dir && <span className="dir-entry-size">{formatSize(entry.size)}</span>}
+        </button>
+      ))}
+      {view.entries.length === 0 && <div className="file-note">Empty folder</div>}
+      {view.truncated && <div className="file-note">Only the first entries are listed.</div>}
+    </div>
+  );
 }
 
 export interface DocumentHostProps {
@@ -143,11 +87,20 @@ export interface DocumentHostProps {
   diffRefreshSeq?: number;
   viewers?: DocumentViewerOverrides;
   onModeChange: (mode: EditorTab["mode"]) => void;
-  onOpenRef: (sourceWsId: string, ref: FileRef) => void;
+  onOpenRef: (sourceWsId: string, ref: ReaderTarget) => void;
+  fragment?: string;
+  initialScrollTop?: number;
+  onScrollChange?: (top: number) => void;
+  outlineOpen?: boolean;
+  onCloseOutline?: () => void;
+  onHeadingsChange?: (headings: readonly DocumentHeading[]) => void;
+  revision?: number;
+  onLoadEnd?: (revision: number) => void;
+  onFolderChange?: (isFolder: boolean) => void;
   onOpenLineFromDiff: (line: number) => void;
   onAsk: (quote: CodeQuote) => void;
   onResolvedPath?: (absPath: string) => void;
-  onResolvedBranchBase?: (base: string | null) => void;
+  onResolvedBranchBase?: (base: string | null, file?: ChangedFile | null) => void;
 }
 
 export function DocumentHost({
@@ -159,6 +112,15 @@ export function DocumentHost({
   viewers,
   onModeChange,
   onOpenRef,
+  fragment,
+  initialScrollTop,
+  onScrollChange,
+  outlineOpen = false,
+  onCloseOutline,
+  onHeadingsChange,
+  revision = 0,
+  onLoadEnd,
+  onFolderChange,
   onOpenLineFromDiff,
   onAsk,
   onResolvedPath,
@@ -210,12 +172,22 @@ export function DocumentHost({
 
     const unscopedPath =
       isScoped && tabRootPath
-        ? `${tabRootPath}/${tab.document.path}`
+        ? resolveRelativePath(tabRootPath, tab.document.path)
         : (tab.document.absPath ?? tab.document.path);
     const fetchUnscoped = () =>
       fetch(
         `api/file?ws=${encodeURIComponent(tab.document.sourceWsId)}&path=${encodeURIComponent(unscopedPath)}`,
       );
+    const fail = (error: string, path?: string) => {
+      setFileEntry((prev) => ({
+        key: fileKey,
+        state: {
+          error,
+          path,
+          view: prev.key === fileKey && "view" in prev.state ? prev.state.view : undefined,
+        },
+      }));
+    };
 
     const run = async () => {
       try {
@@ -233,19 +205,16 @@ export function DocumentHost({
         if (res.ok) {
           setFileEntry({ key: fileKey, state: { view: body } });
           onResolvedPathRef.current?.(body.path);
+          onFolderChange?.(body.kind === "dir");
         } else {
-          setFileEntry({
-            key: fileKey,
-            state: { error: body.error ?? res.statusText, path: body.path },
-          });
+          fail(body.error ?? res.statusText, body.path);
         }
       } catch (e: unknown) {
         if (!cancelled) {
-          setFileEntry({
-            key: fileKey,
-            state: { error: e instanceof Error ? e.message : String(e) },
-          });
+          fail(e instanceof Error ? e.message : String(e));
         }
+      } finally {
+        if (!cancelled) onLoadEnd?.(revision);
       }
     };
     void run();
@@ -265,6 +234,9 @@ export function DocumentHost({
     isScoped,
     tabRootPath,
     rootsApiSupported,
+    revision,
+    onLoadEnd,
+    onFolderChange,
   ]);
 
   // Load diff document. Keep previously rendered diff mounted during background
@@ -294,11 +266,15 @@ export function DocumentHost({
             against: tab.against,
           });
           if (controller.signal.aborted) return;
+          const file = meta?.files.find((f) => f.path === tab.document.path);
           if (meta) {
             effectiveAgainst = meta.against;
-            effectiveOldPath = meta.files.find((f) => f.path === tab.document.path)?.oldPath;
+            effectiveOldPath = file?.oldPath;
           }
-          onResolvedBranchBaseRef.current?.(meta ? meta.base : (tab.branchBase ?? null));
+          onResolvedBranchBaseRef.current?.(
+            meta ? meta.base : (tab.branchBase ?? null),
+            meta ? (file ?? null) : undefined,
+          );
         }
 
         const q = new URLSearchParams({ path: tab.document.path });
@@ -402,7 +378,7 @@ export function DocumentHost({
               diff={diffLoad.diff}
               lang={languageFor(tab.document.path)}
               onPick={setPicked}
-              onOpenLine={onOpenLineFromDiff}
+              onOpenLine={tab.status === "deleted" ? undefined : onOpenLineFromDiff}
             />
           )}
         </div>
@@ -411,7 +387,7 @@ export function DocumentHost({
     );
   }
 
-  const view = "view" in fileLoad ? fileLoad.view : null;
+  const view = "view" in fileLoad ? (fileLoad.view ?? null) : null;
   const resolvedPath =
     view?.path ??
     ("path" in fileLoad ? fileLoad.path : undefined) ??
@@ -421,6 +397,8 @@ export function DocumentHost({
   const lang = languageFor(resolvedPath);
   const isMarkdown = view?.kind === "text" && (tab.kind === "markdown" || lang === "markdown");
   const isHtml = view?.kind === "text" && tab.kind === "html";
+  const Override = isMarkdown ? viewers?.markdown : isHtml ? viewers?.html : undefined;
+  const open = (target: ReaderTarget) => onOpenRef(tab.document.sourceWsId, target);
 
   const viewerProps: DocumentViewerProps = {
     document: tab.document,
@@ -428,7 +406,7 @@ export function DocumentHost({
     mode: tab.mode,
     readOnly: true,
     onModeChange,
-    onOpen: (ref) => onOpenRef(tab.document.sourceWsId, ref),
+    onOpen: open,
     onAsk,
   };
 
@@ -437,85 +415,37 @@ export function DocumentHost({
       <div className="wb-doc-body">
         {"loading" in fileLoad && <div className="file-note">Loading…</div>}
         {"error" in fileLoad && <div className="file-note file-error">{fileLoad.error}</div>}
-        {view?.kind === "dir" && (
-          <div className="file-note">This path is a folder. Browse it in the left Explorer.</div>
-        )}
-        {view?.kind === "text" &&
-          (isMarkdown ? (
-            viewers?.markdown ? (
-              <viewers.markdown {...viewerProps} />
-            ) : (
-              <DefaultMarkdownViewer
-                {...viewerProps}
-                resolvedPath={resolvedPath}
-                noteRefPath={view.ref}
-                targetLine={tab.line}
-                targetEndLine={tab.endLine}
-                jumpSeq={tab.jumpSeq}
-                onPick={setPicked}
-              />
-            )
-          ) : isHtml ? (
-            viewers?.html ? (
-              <viewers.html {...viewerProps} />
-            ) : (
-              <DefaultHtmlViewer
-                {...viewerProps}
-                resolvedPath={resolvedPath}
-                targetLine={tab.line}
-                targetEndLine={tab.endLine}
-                jumpSeq={tab.jumpSeq}
-                onPick={setPicked}
-              />
-            )
-          ) : (
-            <CodeView
-              content={view.content}
-              lang={lang}
-              target={{ path: resolvedPath, line: tab.line, endLine: tab.endLine }}
-              jumpSeq={tab.jumpSeq}
-              onPick={setPicked}
-            />
-          ))}
-        {view?.kind === "text" && view.truncated && (
-          <div className="file-note">
-            Showing the first {formatSize(utf8Length(view.content))} of {formatSize(view.size)}.
-          </div>
-        )}
-        {view?.kind === "image" && (
-          <div className="file-image">
-            <ImagePreview
-              rawUrl={rawUrl}
-              alt={resolvedPath}
-              path={resolvedPath}
-              size={view.size}
-              previewWidth={1200}
-              showToolbar
-            />
-          </div>
-        )}
-        {view?.kind === "video" && (
-          <VideoPlayer
-            src={rawUrl}
-            name={resolvedPath.split("/").pop() ?? resolvedPath}
-            size={view.size}
+        {view?.kind === "dir" ? (
+          <DirectoryView view={view} open={open} />
+        ) : view && Override ? (
+          <>
+            <Override {...viewerProps} />
+            {view.kind === "text" && view.truncated && (
+              <div className="file-note">
+                Showing the first {formatSize(utf8Length(view.content))} of {formatSize(view.size)}.
+              </div>
+            )}
+          </>
+        ) : view ? (
+          <FileReader
+            context={{ kind: "workspace", wsId: tab.document.sourceWsId }}
+            view={view}
+            mode={tab.mode === "preview" ? "preview" : "source"}
+            target={{ path: resolvedPath, line: tab.line, endLine: tab.endLine, fragment }}
+            revision={revision}
+            jumpSeq={tab.jumpSeq}
+            initialScrollTop={initialScrollTop}
+            onScrollChange={onScrollChange}
+            outlineOpen={outlineOpen}
+            onCloseOutline={() => onCloseOutline?.()}
+            onHeadingsChange={onHeadingsChange}
+            onNavigate={(target) => open({ ...target, path: resolveLink(view, target.path) })}
+            onOpenLine={(line, endLine) => open({ path: resolvedPath, line, endLine })}
+            resolveMedia={(src) => resolveMedia(view, tab.document.sourceWsId, src)}
+            rawUrl={rawUrl}
+            onPick={setPicked}
           />
-        )}
-        {view?.kind === "audio" && (
-          <AudioPlayer
-            src={rawUrl}
-            name={resolvedPath.split("/").pop() ?? resolvedPath}
-            size={view.size}
-          />
-        )}
-        {view?.kind === "binary" && (
-          <div className="file-note">
-            Binary file · {formatSize(view.size)} ·{" "}
-            <a href={rawUrl} target="_blank" rel="noopener noreferrer">
-              open raw
-            </a>
-          </div>
-        )}
+        ) : null}
       </div>
       {view?.kind === "text" && askButton(resolvedPath, lang)}
     </div>

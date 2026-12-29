@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { copyText } from "../chat/clipboard";
-import type { FileRef } from "../chat/fileRef";
+import { parentDirOf } from "../documents/documentLinks";
+import type { DocumentHeading } from "../documents/DocumentOutline";
+import { useDocumentNavigation } from "../documents/useDocumentNavigation";
+import { ChangeCount, type ChangedFile } from "../panels/ChangesView";
+import { MobileOverlay } from "./MobileOverlay";
+import { RootPicker } from "./RootPicker";
+import type { WorkbenchController } from "./useWorkbench";
 import { languageFor } from "../panels/CodeView";
 import { Icon } from "../panels/Icon";
 import { FileIcon } from "../panels/FileIcon";
@@ -10,6 +16,7 @@ import { EditorTabBar } from "./EditorTabBar";
 import {
   EXTERNAL_ROOT_ID,
   fileBasename,
+  resolveRootForPath,
   type CodeQuote,
   type DiffComparison,
   type DocumentViewMode,
@@ -38,7 +45,7 @@ export interface EditorStageProps {
   onSetTabMode: (tabId: string, mode: DocumentViewMode) => void;
   onSetLayoutMode: (mode: WorkbenchLayoutMode) => void;
   onMobileBack?: () => void;
-  onOpenRef: (sourceWsId: string, ref: FileRef) => void;
+  onOpenRef: WorkbenchController["openFileRef"];
   onOpenSourceFromDiff: (tab: EditorTab, line?: number) => void;
   onSwitchDiffComparison?: (tab: EditorTab, comparison: DiffComparison) => void;
   onRevealInExplorer: (rootId: string, relPath: string) => void;
@@ -79,7 +86,15 @@ export function EditorStage({
   onAsk,
 }: EditorStageProps) {
   const [resolvedPath, setResolvedPath] = useState<string | null>(null);
+  const nav = useDocumentNavigation(activeTab, onOpenRef);
+  const [outlineOpen, setOutlineOpen] = useState(false);
+  const [headings, setHeadings] = useState<readonly DocumentHeading[]>([]);
+  const [revision, setRevision] = useState(0);
+  const [loadedRevision, setLoadedRevision] = useState(0);
+  const [folder, setFolder] = useState(false);
   const [resolvedBranchBase, setResolvedBranchBase] = useState(activeTab.branchBase ?? null);
+  const [resolvedChange, setResolvedChange] = useState<ChangedFile | null>();
+  const change = resolvedChange === undefined ? activeTab : resolvedChange;
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
   const [mobileTabsOpen, setMobileTabsOpen] = useState(false);
   const [compareMenuOpen, setCompareMenuOpen] = useState(false);
@@ -88,7 +103,11 @@ export function EditorStage({
 
   useEffect(() => {
     setResolvedPath(null);
+    setOutlineOpen(false);
+    setHeadings([]);
+    setFolder(false);
     setResolvedBranchBase(activeTab.branchBase ?? null);
+    setResolvedChange(undefined);
     setCopiedPath(null);
     setMobileTabsOpen(false);
     setCompareMenuOpen(false);
@@ -134,10 +153,14 @@ export function EditorStage({
     [onRevealInExplorer],
   );
 
-  const supportsPreviewToggle = activeTab.kind === "markdown" || activeTab.kind === "html";
+  const supportsPreviewToggle =
+    !folder && (activeTab.kind === "markdown" || activeTab.kind === "html");
   const rawUrl = `api/file/raw?ws=${encodeURIComponent(activeTab.document.sourceWsId)}&path=${encodeURIComponent(fullPath)}`;
   const lang = languageFor(fullPath);
-  const fileName = fileBasename(activeTab.document.path);
+  const fileName =
+    activeTab.document.path === "."
+      ? (tabRoot?.label ?? fullPath)
+      : fileBasename(activeTab.document.path);
   const dirPart = activeTab.document.path.includes("/")
     ? activeTab.document.path.slice(0, activeTab.document.path.lastIndexOf("/"))
     : "";
@@ -145,20 +168,101 @@ export function EditorStage({
   const isExternal =
     !!activeTab.document.external || activeTab.document.rootId === EXTERNAL_ROOT_ID;
   const isCrossWorktree = !!activeTab.document.crossWorktree && !isExternal;
+  const matched = resolveRootForPath(fullPath, roots);
+  const rootName = matched && (fileBasename(matched.root.path) || "/");
+  const shown = !matched
+    ? fullPath
+    : roots.length > 1
+      ? matched.relPath === "."
+        ? "/"
+        : matched.relPath
+      : matched.relPath === "."
+        ? rootName
+        : `${rootName === "/" ? "" : rootName}/${matched.relPath}`;
+  const openPath = (path: string) => nav.navigate(activeTab.document.sourceWsId, { path });
+  const navigation = (
+    <div className="wb-breadcrumb" title={fullPath}>
+      {(nav.back || nav.forward) && (
+        <>
+          <button
+            className="fp-btn fp-icon-btn"
+            aria-label={isPhone ? "Previous file" : "Back"}
+            disabled={!nav.back}
+            onClick={nav.back}
+          >
+            <Icon name="chevronLeft" />
+          </button>
+          <button
+            className="fp-btn fp-icon-btn"
+            aria-label="Forward"
+            disabled={!nav.forward}
+            onClick={nav.forward}
+          >
+            <Icon name="chevron" />
+          </button>
+        </>
+      )}
+      {activeTab.kind !== "diff" && (
+        <button
+          className="fp-btn fp-up"
+          title="Parent folder"
+          disabled={fullPath === "/"}
+          onClick={() => openPath(fullPath === "." ? ".." : parentDirOf(fullPath))}
+        >
+          <Icon name="up" />
+        </button>
+      )}
+      <RootPicker
+        label="Folder"
+        roots={roots}
+        selected={matched?.root ?? null}
+        onSelect={(root) => openPath(root.path)}
+      />
+      <span className="wb-crumb-path">
+        <bdi>{shown}</bdi>
+      </span>
+      {activeTab.kind === "markdown" && activeTab.mode === "preview" && headings.length > 0 && (
+        <button
+          className="fp-btn fp-icon-btn"
+          aria-label="Outline"
+          title="Outline"
+          aria-pressed={outlineOpen}
+          onClick={() => setOutlineOpen((v) => !v)}
+        >
+          <Icon name="outline" />
+        </button>
+      )}
+      {activeTab.kind !== "diff" && (
+        <button
+          className={`fp-btn fp-icon-btn${revision !== loadedRevision ? " is-spinning" : ""}`}
+          title="Refresh"
+          aria-label="Refresh"
+          aria-busy={revision !== loadedRevision}
+          onClick={() => setRevision((v) => v + 1)}
+        >
+          <Icon name="reload" />
+        </button>
+      )}
+      {activeTab.kind === "diff" &&
+        change &&
+        change.added !== undefined &&
+        change.removed !== undefined && (
+          <ChangeCount added={change.added} removed={change.removed} />
+        )}
+    </div>
+  );
+  const mobileBack = onMobileBack ?? (() => onSetLayoutMode("chat"));
 
   return (
-    <section
+    <MobileOverlay
+      enabled={isPhone}
+      onDismiss={() => (mobileTabsOpen ? setMobileTabsOpen(false) : mobileBack())}
       className={`workbench-editor${isPhone ? " workbench-editor-mobile" : ""}`}
-      aria-label="Editor"
+      label="Editor"
     >
       {isPhone ? (
         <header className="wb-mobile-header">
-          <button
-            type="button"
-            className="wb-mobile-back"
-            aria-label="Back"
-            onClick={() => (onMobileBack ? onMobileBack() : onSetLayoutMode("chat"))}
-          >
+          <button type="button" className="wb-mobile-back" aria-label="Back" onClick={mobileBack}>
             <Icon name="chevronLeft" />
           </button>
           <div className="wb-mobile-titles">
@@ -180,7 +284,7 @@ export function EditorStage({
               {activeTab.mode === "source" ? "Preview" : "Source"}
             </button>
           )}
-          {activeTab.kind === "diff" && (
+          {activeTab.kind === "diff" && change?.status !== "deleted" && (
             <button
               type="button"
               className="fp-btn"
@@ -211,14 +315,7 @@ export function EditorStage({
             onReveal={handleReveal}
           />
           <div className="wb-toolbar">
-            <div className="wb-breadcrumb" title={fullPath}>
-              {activeTab.document.rootLabel && !isExternal && (
-                <span className="wb-crumb-root">{activeTab.document.rootLabel}</span>
-              )}
-              <span className="wb-crumb-path">
-                <bdi>{activeTab.document.path}</bdi>
-              </span>
-            </div>
+            {navigation}
 
             {isExternal && (
               <span className="wb-pill wb-pill-external" title="File outside workspace checkouts">
@@ -312,7 +409,7 @@ export function EditorStage({
                   {activeTab.mode === "source" ? "Preview" : "Source"}
                 </button>
               )}
-              {activeTab.kind === "diff" && (
+              {activeTab.kind === "diff" && change?.status !== "deleted" && (
                 <button
                   type="button"
                   className="fp-btn"
@@ -330,7 +427,7 @@ export function EditorStage({
               >
                 {copiedPath === fullPath ? "Copied" : "Copy"}
               </button>
-              {activeTab.kind !== "diff" && (
+              {activeTab.kind !== "diff" && !folder && (
                 <a className="fp-btn" href={rawUrl} target="_blank" rel="noopener noreferrer">
                   Raw
                 </a>
@@ -374,6 +471,7 @@ export function EditorStage({
         </>
       )}
 
+      {isPhone && navigation}
       {isPhone && mobileTabsOpen && (
         <div className="wb-mobile-tabs-sheet" role="menu" aria-label="Open tabs">
           {tabs.map((t) => (
@@ -413,11 +511,23 @@ export function EditorStage({
         diffRefreshSeq={diffRefreshSeq}
         viewers={viewers}
         onModeChange={(mode) => onSetTabMode(activeTab.id, mode)}
-        onOpenRef={onOpenRef}
+        onOpenRef={nav.navigate}
+        initialScrollTop={nav.initialScrollTop}
+        fragment={nav.fragment}
+        onScrollChange={nav.saveScroll}
+        outlineOpen={outlineOpen}
+        onCloseOutline={() => setOutlineOpen(false)}
+        onHeadingsChange={setHeadings}
+        onFolderChange={setFolder}
+        revision={revision}
         onOpenLineFromDiff={(line) => onOpenSourceFromDiff(activeTab, line)}
         onAsk={onAsk}
         onResolvedPath={setResolvedPath}
-        onResolvedBranchBase={setResolvedBranchBase}
+        onLoadEnd={setLoadedRevision}
+        onResolvedBranchBase={(base, file) => {
+          setResolvedBranchBase(base);
+          setResolvedChange(file);
+        }}
       />
 
       {isPhone ? (
@@ -456,6 +566,6 @@ export function EditorStage({
           </span>
         </footer>
       )}
-    </section>
+    </MobileOverlay>
   );
 }

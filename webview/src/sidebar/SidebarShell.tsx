@@ -19,12 +19,12 @@ export function SidebarShell({
   children,
   footer,
 }: SidebarShellProps) {
-  const hidden = !overlay && collapsed;
+  const hidden = overlay ? !open : collapsed;
   const classes = [
     "sidebar",
     open ? "sidebar-open" : "",
     overlay ? "sidebar-overlay-mode" : "",
-    hidden ? "sidebar-collapsed" : "",
+    !overlay && collapsed ? "sidebar-collapsed" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -32,7 +32,8 @@ export function SidebarShell({
   return (
     <div
       className={classes}
-      style={hidden ? undefined : { width }}
+      style={!overlay && collapsed ? undefined : { width }}
+      inert={hidden}
       aria-hidden={hidden || undefined}
     >
       <div className="sidebar-content">{children}</div>

@@ -120,7 +120,7 @@ describe("the lists' type", () => {
       all.find((r) => r.selectors.includes(sel) && r.media === media)!;
     expect(rule(".code-gutter").body).toMatch(/position:\s*sticky/);
     expect(rule(".ap-agent-name").body).toMatch(/text-overflow:\s*ellipsis/);
-    expect(rule(".side-panel-body", PHONE).body).toMatch(/safe-area-inset-bottom/);
+    expect(rule(".wb-mobile-footer", PHONE).body).toMatch(/safe-area-inset-bottom/);
     // The mobile sheet shares the app's visual viewport variables so it stays above the keyboard.
     expect(rule(".agent-popover-layer", PHONE).body).toMatch(/top:\s*var\(--app-offset/);
     expect(rule(".agent-popover-layer", PHONE).body).toMatch(/height:\s*var\(--app-height/);

@@ -1,12 +1,12 @@
-// The Files panel's icons and the branch's changes: the list against the
+// Explorer icons and the branch's changes: the list against the
 // base, a file's diff with both line numbers, and lines that never wrap.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, fireEvent, waitFor } from "@testing-library/react";
 import { loadStylesCss } from "./helpers/styles";
 
 const css = loadStylesCss();
-import { FilesPanel } from "../src/panels/FilesPanel";
-import { ChangesList, changeTree, parseDiff } from "../src/panels/ChangesView";
+import { WorkspaceExplorer } from "./helpers/WorkspaceEditor";
+import { changeTree, parseDiff, type Changes } from "../src/panels/ChangesView";
 import { fileIconName } from "../src/panels/FileIcon";
 
 const listing = {
@@ -20,7 +20,7 @@ const listing = {
     { name: "CMakeLists.txt", dir: false, size: 10 },
   ],
 };
-const changes = {
+const changes: Changes = {
   top: "/w",
   branch: "feature",
   base: "origin/main",
@@ -50,7 +50,7 @@ const diff = {
   ].join("\n"),
 };
 
-describe("the Files panel's icons and changes", () => {
+describe("Explorer icons and changes", () => {
   const urls: string[] = [];
   beforeEach(() => {
     urls.length = 0;
@@ -69,13 +69,12 @@ describe("the Files panel's icons and changes", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  const panel = () =>
-    render(<FilesPanel wsId="w1" target={{ path: "." }} roots={[{ label: "w", path: "/w" }]} />);
+  const panel = () => render(<WorkspaceExplorer />);
 
   it("shows files and folders with the icons vscode-icons gives them in VS Code", async () => {
     const { container } = panel();
-    await waitFor(() => expect(container.querySelectorAll(".dir-entry")).toHaveLength(4));
-    const icons = [...container.querySelectorAll<HTMLImageElement>(".dir-entry img.file-icon")];
+    await waitFor(() => expect(container.querySelectorAll(".explorer-row")).toHaveLength(4));
+    const icons = [...container.querySelectorAll<HTMLImageElement>(".explorer-row img.file-icon")];
     expect(icons.map((i) => i.getAttribute("src"))).toEqual([
       "file-icons/folder_type_src.svg",
       "file-icons/file_type_markdown.svg",
@@ -116,26 +115,26 @@ describe("the Files panel's icons and changes", () => {
 
   it("lists the changes against the base, then a file's diff, and goes back", async () => {
     const { container, getByTitle } = panel();
-    await waitFor(() => expect(container.querySelector(".dir-view")).not.toBeNull());
-    fireEvent.click(getByTitle("Changes against the base branch"));
-    await waitFor(() => expect(container.querySelector(".changes")).not.toBeNull());
-    expect(urls.at(-1)).toBe("api/diff?ws=w1&dir=%2Fw");
+    await waitFor(() => expect(container.querySelector(".explorer-row")).not.toBeNull());
+    fireEvent.click(getByTitle("Show changed files only"));
+    await waitFor(() => expect(container.querySelector(".changes-head")).not.toBeNull());
+    expect(urls).toContain("api/diff?ws=w1&dir=%2Fw&mode=branch");
     expect(container.querySelector(".changes-head")!.textContent).toBe(
       "against origin/main · 3 files",
     );
     // The lines of all of them over the list, of one over its diff.
-    expect(container.querySelector(".fp-bar .change-count")!.textContent).toBe("+5 −1");
-    const rows = [...container.querySelectorAll(".change-entry")];
-    expect(rows.map((r) => r.querySelector(".change-status")!.textContent)).toEqual([
-      "U",
+    expect(container.querySelector(".explorer-tree .change-count")!.textContent).toBe("+5 −1");
+    const rows = [...container.querySelectorAll(".explorer-file-row")];
+    expect(rows.map((r) => r.querySelector(".explorer-git-status")!.textContent)).toEqual([
+      "?",
       "M",
       "D",
     ]);
-    expect(rows[2].querySelector(".change-count")!.textContent).toBe("binary");
+    expect(rows[2].querySelector(".explorer-stats")!.textContent).toBe("binary");
 
     fireEvent.click(rows[1]);
     await waitFor(() => expect(container.querySelector(".diff-view")).not.toBeNull());
-    expect(container.querySelector(".fp-bar .change-count")!.textContent).toBe("+3 −1");
+    expect(container.querySelector(".wb-toolbar .change-count")!.textContent).toBe("+3 −1");
     expect(urls.at(-1)).toBe(
       `api/diff/file?ws=w1&dir=%2Fw&path=src%2Flexer.cpp&against=${"a".repeat(40)}`,
     );
@@ -157,17 +156,21 @@ describe("the Files panel's icons and changes", () => {
       container.querySelector(".diff-code .hljs-type, .diff-code .hljs-keyword"),
     ).not.toBeNull();
 
-    fireEvent.click(getByTitle("All changes"));
-    await waitFor(() => expect(container.querySelector(".changes")).not.toBeNull());
+    fireEvent.click(container.querySelector(".wb-tab-close")!);
+    expect(container.querySelector(".diff-view")).toBeNull();
     // A file git does not know yet is asked for as such.
-    fireEvent.click(container.querySelectorAll(".change-entry")[0]);
+    fireEvent.click(container.querySelectorAll(".explorer-file-row")[0]);
     await waitFor(() => expect(urls.at(-1)).toContain("path=docs%2Fnew.md"));
     expect(urls.at(-1)).toContain("&untracked=1");
     await waitFor(() => expect(container.querySelector(".diff-view")).not.toBeNull());
-    fireEvent.click(getByTitle("All changes"));
-    await waitFor(() => expect(container.querySelector(".changes")).not.toBeNull());
-    fireEvent.click(getByTitle("Files"));
-    await waitFor(() => expect(container.querySelector(".dir-view:not(.changes)")).not.toBeNull());
+    fireEvent.click(rows[2]);
+    await waitFor(() => expect(container.querySelector(".diff-view")).not.toBeNull());
+    expect(container.querySelector("[title='Open source file']")).toBeNull();
+    fireEvent.click(container.querySelector(".wb-tab-close")!);
+    fireEvent.click(getByTitle("Show all files"));
+    await waitFor(() =>
+      expect(container.querySelector('[aria-label="Workspace files"]')).not.toBeNull(),
+    );
   });
 
   it("lists the changes as folders, a folder of one folder as one row, each to fold", async () => {
@@ -180,13 +183,13 @@ describe("the Files panel's icons and changes", () => {
     ];
     try {
       const { container, getByTitle } = panel();
-      await waitFor(() => expect(container.querySelector(".dir-view")).not.toBeNull());
-      fireEvent.click(getByTitle("Changes against the base branch"));
-      await waitFor(() => expect(container.querySelector(".changes .dir-entry")).not.toBeNull());
+      await waitFor(() => expect(container.querySelector(".explorer-row")).not.toBeNull());
+      fireEvent.click(getByTitle("Show changed files only"));
+      await waitFor(() => expect(container.querySelector(".changes-head")).not.toBeNull());
       const rows = () =>
-        [...container.querySelectorAll(".changes .dir-entry")].map(
+        [...container.querySelectorAll(".explorer-row")].map(
           (r) =>
-            `${(r as HTMLElement).style.getPropertyValue("--depth")}:${r.querySelector(".dir-entry-name")!.textContent}`,
+            `${(r as HTMLElement).style.getPropertyValue("--depth")}:${r.querySelector(".explorer-name")!.textContent}`,
         );
       expect(rows()).toEqual([
         "0:docs/guide",
@@ -217,12 +220,12 @@ describe("the Files panel's icons and changes", () => {
       // Folds stay as they were after a diff, and after the files.
       fireEvent.click(getByTitle("README.md"));
       await waitFor(() => expect(container.querySelector(".diff-view")).not.toBeNull());
-      fireEvent.click(getByTitle("All changes"));
-      await waitFor(() => expect(container.querySelector(".changes .dir-entry")).not.toBeNull());
+      fireEvent.click(container.querySelector(".wb-tab-close")!);
+      expect(container.querySelector(".diff-view")).toBeNull();
       expect(rows()).not.toContain("2:batch.cpp");
-      fireEvent.click(getByTitle("Files"));
-      fireEvent.click(getByTitle("Changes against the base branch"));
-      await waitFor(() => expect(container.querySelector(".changes .dir-entry")).not.toBeNull());
+      fireEvent.click(getByTitle("Show all files"));
+      fireEvent.click(getByTitle("Show changed files only"));
+      await waitFor(() => expect(container.querySelector(".changes-head")).not.toBeNull());
       expect(rows()).not.toContain("2:batch.cpp");
     } finally {
       changes.files = [
@@ -233,37 +236,41 @@ describe("the Files panel's icons and changes", () => {
     }
   });
 
-  it("names a nested repository git lists with a slash", () => {
+  it("names a nested repository git lists with a slash", async () => {
     const tree = changeTree([
       { path: "wt/feat/", status: "untracked", added: null, removed: null },
       { path: "wt/a.txt", status: "untracked", added: 1, removed: 0 },
     ]);
     expect(tree.dirs.map((d) => d.name)).toEqual(["wt"]);
     expect(tree.dirs[0].files.map((f) => f.path)).toEqual(["wt/a.txt", "wt/feat/"]);
-    const { container } = render(
-      <ChangesList
-        changes={{ ...changes, files: tree.dirs[0].files }}
-        open={() => {}}
-        closed={new Set()}
-        toggle={() => {}}
-      />,
-    );
-    expect(
-      [...container.querySelectorAll(".change-entry .dir-entry-name")].map((n) => n.textContent),
-    ).toEqual(["a.txt", "feat/"]);
+    const original = changes.files;
+    try {
+      changes.files = tree.dirs[0].files;
+      const { container, getByTitle } = panel();
+      fireEvent.click(getByTitle("Show changed files only"));
+      await waitFor(() =>
+        expect(
+          [...container.querySelectorAll(".explorer-file-row .explorer-name")].map(
+            (n) => n.textContent,
+          ),
+        ).toEqual(["a.txt", "feat/"]),
+      );
+    } finally {
+      changes.files = original;
+    }
   });
 
   it("counts only what there is: no −0 when nothing was removed", async () => {
     changes.files = changes.files.filter((f) => f.removed === 0);
     try {
       const { container, getByTitle } = panel();
-      await waitFor(() => expect(container.querySelector(".dir-view")).not.toBeNull());
-      fireEvent.click(getByTitle("Changes against the base branch"));
-      await waitFor(() => expect(container.querySelector(".changes")).not.toBeNull());
+      await waitFor(() => expect(container.querySelector(".explorer-row")).not.toBeNull());
+      fireEvent.click(getByTitle("Show changed files only"));
+      await waitFor(() => expect(container.querySelector(".changes-head")).not.toBeNull());
       expect(container.querySelector(".changes-head")!.textContent).toBe(
         "against origin/main · 1 file",
       );
-      expect(container.querySelector(".fp-bar .change-count")!.textContent).toBe("+2 ");
+      expect(container.querySelector(".explorer-tree .change-count")!.textContent).toBe("+2 ");
     } finally {
       changes.files = [
         { path: "src/lexer.cpp", status: "modified", added: 3, removed: 1 },
@@ -279,10 +286,10 @@ describe("the Files panel's icons and changes", () => {
     document.head.appendChild(sheet);
     try {
       const { container, getByTitle } = panel();
-      await waitFor(() => expect(container.querySelector(".dir-view")).not.toBeNull());
-      fireEvent.click(getByTitle("Changes against the base branch"));
-      await waitFor(() => expect(container.querySelector(".change-entry")).not.toBeNull());
-      fireEvent.click(container.querySelector(".change-entry")!);
+      await waitFor(() => expect(container.querySelector(".explorer-row")).not.toBeNull());
+      fireEvent.click(getByTitle("Show changed files only"));
+      await waitFor(() => expect(container.querySelector(".explorer-file-row")).not.toBeNull());
+      fireEvent.click(container.querySelector(".explorer-file-row")!);
       await waitFor(() => expect(container.querySelector(".diff-row")).not.toBeNull());
       const row = [...container.querySelectorAll(".diff-row")].find((r) =>
         r.textContent?.includes("a line far wider"),

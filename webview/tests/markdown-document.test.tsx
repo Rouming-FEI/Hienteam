@@ -4,7 +4,7 @@ import { extractFrontmatter } from "../src/documents/Frontmatter";
 import { createSlugger, parseDocumentLink } from "../src/documents/documentLinks";
 import { classifyDocument } from "../src/documents/documentTypes";
 import type { FileView } from "../src/panels/CodeView";
-import { FilesPanel } from "../src/panels/FilesPanel";
+import { WorkspaceEditor } from "./helpers/WorkspaceEditor";
 import { FilePreview } from "../src/project/NotesView";
 import { MdBlock } from "../src/chat/markdown";
 import { selectionToMarkdown } from "../src/chat/clipboard";
@@ -200,7 +200,7 @@ describe("document & HTML readers", () => {
 
   it("renders frontmatter, decoded media URLs, outline, and Back/Forward navigation", async () => {
     const { container, getByRole, getByText } = render(
-      <FilesPanel wsId="w1" target={{ path: "docs/guide.markdown" }} roots={[]} />,
+      <WorkspaceEditor target={{ path: "docs/guide.markdown" }} />,
     );
     await waitFor(() => expect(container.querySelector(".md-doc")).not.toBeNull());
 
@@ -209,7 +209,7 @@ describe("document & HTML readers", () => {
     expect(container.querySelector(".md-frontmatter-grid")?.textContent).toContain("Guide");
 
     // Encoded image path is decoded once before encoding into api/file/raw query.
-    const img = container.querySelector("img")!;
+    const img = container.querySelector(".md-doc img")!;
     expect(img.getAttribute("src")).toContain(encodeURIComponent("/w/docs/img/my pic.png"));
 
     // Outline popover lists headings.
@@ -226,6 +226,10 @@ describe("document & HTML readers", () => {
     fireEvent.click(getByRole("button", { name: "Back" }));
     await waitFor(() =>
       expect(container.querySelector("h1[data-md-slug='安装指南']")).not.toBeNull(),
+    );
+    fireEvent.click(getByRole("button", { name: "Forward" }));
+    await waitFor(() =>
+      expect(container.querySelector("h2[data-md-slug='endpoints']")).not.toBeNull(),
     );
   });
 

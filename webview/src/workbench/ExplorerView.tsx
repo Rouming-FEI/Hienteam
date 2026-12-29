@@ -10,6 +10,8 @@ import {
 import { FileIcon } from "../panels/FileIcon";
 import type { DirEntry, FileView } from "../panels/CodeView";
 import {
+  ChangeCount,
+  changeTotals,
   changeTree,
   type ChangedFile,
   type ChangeDir,
@@ -392,7 +394,7 @@ export function ExplorerView({
       map.set(path, resolved);
       files.push(resolved.file);
     }
-    return { map, files };
+    return { map, files, totals: changeTotals(files) };
   }, [changes.byPath, changes.branchAgainst, effectiveChangesScope]);
 
   const normalStatusMap = useMemo(() => {
@@ -692,6 +694,19 @@ export function ExplorerView({
       aria-label={filter === "changes" ? "Changed files" : "Workspace files"}
       onKeyDown={handleTreeKeyDown}
     >
+      {filter === "changes" &&
+        effectiveChangesScope === "branch" &&
+        !changes.error &&
+        resolvedChanges.files.length > 0 && (
+          <div className="explorer-summary" role="presentation">
+            <span className="changes-head">
+              {changes.branchBase ? `against ${changes.branchBase}` : "not committed"}
+              {" · "}
+              {resolvedChanges.files.length} {resolvedChanges.files.length === 1 ? "file" : "files"}
+            </span>
+            <ChangeCount {...resolvedChanges.totals} />
+          </div>
+        )}
       {rows.map((row) => {
         if (row.kind === "note") {
           return (
@@ -777,7 +792,7 @@ export function ExplorerView({
                   </>
                 ) : (
                   <span className="explorer-stat-unknown" title="Line count unavailable">
-                    —
+                    {effectiveChangesScope === "branch" ? "binary" : "—"}
                   </span>
                 )}
               </span>

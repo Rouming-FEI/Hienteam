@@ -98,6 +98,8 @@ export interface WorkbenchController {
   chatHidden: boolean;
   roots: FileRootDescriptor[];
   activeRoot: FileRootDescriptor | null;
+  explorerRoot: FileRootDescriptor | null;
+  selectExplorerRoot: (root: FileRootDescriptor) => void;
   rootsApiSupported: boolean;
   group: EditorGroup;
   activeTab: EditorTab | null;
@@ -107,18 +109,24 @@ export interface WorkbenchController {
   revealRequest: RevealRequest | null;
   revealInExplorer: (rootId: string, relPath: string) => void;
   openDocument: (req: OpenTabRequest) => void;
-  openDiff: (params: {
-    rootId: string;
-    path: string;
-    oldPath?: string;
-    comparison: DiffComparison;
-    against?: string;
-    branchBase?: string | null;
-    sourceWsId: string;
-    rootLabel?: string;
-    pin?: boolean;
-  }) => void;
-  openFileRef: (sourceWsId: string, ref: FileRef, opts?: { pin?: boolean }) => void;
+  openDiff: (
+    params: Pick<OpenTabRequest, "status" | "added" | "removed"> & {
+      rootId: string;
+      path: string;
+      oldPath?: string;
+      comparison: DiffComparison;
+      against?: string;
+      branchBase?: string | null;
+      sourceWsId: string;
+      rootLabel?: string;
+      pin?: boolean;
+    },
+  ) => void;
+  openFileRef: (
+    sourceWsId: string,
+    ref: FileRef,
+    opts?: { pin?: boolean; mode?: DocumentViewMode },
+  ) => void;
   fileOpener: (wsId: string) => (ref: string) => void;
   activateTab: (tabId: string) => void;
   pinTab: (tabId: string) => void;
@@ -375,12 +383,25 @@ export function useWorkbench(params: {
     return roots[0] ?? null;
   }, [roots, serverRoots, activeWsId]);
 
+  const [checkout, setCheckout] = useState<{ wsId: string | null; path: string } | null>(null);
+  const explorerRoot =
+    checkout && checkout.wsId === activeWsId
+      ? (roots.find((root) => root.path === checkout.path) ?? activeRoot)
+      : activeRoot;
+  const selectExplorerRoot = useCallback(
+    (root: FileRootDescriptor) => {
+      setCheckout({ wsId: activeWsId, path: root.path });
+      setRevealRequest(null);
+    },
+    [activeWsId],
+  );
+
   const bumpDiffRefresh = useCallback(() => {
-    if (activeWsId && activeRoot) {
-      invalidateBranchDiffMeta(checkoutIdentityKey(activeWsId, activeRoot.id, activeRoot.path));
+    if (activeWsId && explorerRoot) {
+      invalidateBranchDiffMeta(checkoutIdentityKey(activeWsId, explorerRoot.id, explorerRoot.path));
     }
     setDiffRefreshSeq((n) => n + 1);
-  }, [activeWsId, activeRoot]);
+  }, [activeWsId, explorerRoot]);
 
   const activeProjectId = activeProject?.id;
   const activeWsHostId = activeWs?.hostId || "local";
@@ -450,9 +471,9 @@ export function useWorkbench(params: {
         };
         const remapDocument = (doc: DocumentRef): DocumentRef => {
           const fbPath = fallbackIdToPath.get(doc.rootId);
-          const abs = doc.absPath ?? (fbPath ? `${fbPath}/${doc.path}` : undefined);
+          const abs = doc.absPath ?? (fbPath ? normalizePosixPath(fbPath, doc.path) : undefined);
           const matched = abs ? resolveRootForPath(abs, roots) : null;
-          if (!matched || matched.relPath === ".") return doc;
+          if (!matched) return doc;
           return {
             ...doc,
             rootId: matched.root.id,
@@ -502,6 +523,7 @@ export function useWorkbench(params: {
 
     // Switching sessions always reveals destination Chat, restoring Split when appropriate.
     if (switchedSession) {
+      setRevealRequest(null);
       setLayoutModeState((cur) => {
         if (cur !== "editor") return cur;
         return group.tabs.length > 0 ? "split" : "chat";
@@ -692,34 +714,47 @@ export function useWorkbench(params: {
     [activeTab],
   );
 
+  const workspacesRef = useRef(workspaces);
+  workspacesRef.current = workspaces;
+  const rootsRef = useRef(roots);
+  rootsRef.current = roots;
+  const activeRootRef = useRef(activeRoot);
+  activeRootRef.current = activeRoot;
+
   const openDocument = useCallback(
     (req: OpenTabRequest) => {
       setWorkbenchEngaged(true);
-      updateActiveGroup((g) => openTabInGroup(g, req));
+      const { document } = req;
+      const root = rootsRef.current.find((r) => r.id === document.rootId);
+      const target =
+        root &&
+        activeRootRef.current &&
+        root.id !== activeRootRef.current.id &&
+        !document.crossWorktree
+          ? {
+              ...req,
+              document: {
+                ...document,
+                crossWorktree: true,
+                absPath: document.absPath ?? normalizePosixPath(root.path, document.path),
+              },
+            }
+          : req;
+      updateActiveGroup((g) => openTabInGroup(g, target));
       setLayoutModeState((cur) => (cur === "chat" ? "split" : cur));
       closeMobileDrawer();
     },
     [updateActiveGroup, closeMobileDrawer],
   );
 
-  const openDiff = useCallback(
-    (p: {
-      rootId: string;
-      path: string;
-      oldPath?: string;
-      comparison: DiffComparison;
-      against?: string;
-      branchBase?: string | null;
-      sourceWsId: string;
-      rootLabel?: string;
-      pin?: boolean;
-    }) => {
+  const openDiff = useCallback<WorkbenchController["openDiff"]>(
+    (p) => {
       const rootObj = roots.find((r) => r.id === p.rootId);
       const doc: DocumentRef = {
         rootId: p.rootId,
         path: p.path,
         sourceWsId: p.sourceWsId,
-        absPath: rootObj ? `${rootObj.path}/${p.path}` : undefined,
+        absPath: rootObj ? normalizePosixPath(rootObj.path, p.path) : undefined,
         rootLabel: p.rootLabel ?? rootObj?.label,
         crossWorktree: !!activeRoot && p.rootId !== activeRoot.id,
       };
@@ -730,21 +765,17 @@ export function useWorkbench(params: {
         oldPath: p.oldPath,
         against: p.against,
         branchBase: p.branchBase,
+        status: p.status,
+        added: p.added,
+        removed: p.removed,
         pin: p.pin,
       });
     },
     [roots, activeRoot, openDocument],
   );
 
-  const workspacesRef = useRef(workspaces);
-  workspacesRef.current = workspaces;
-  const rootsRef = useRef(roots);
-  rootsRef.current = roots;
-  const activeRootRef = useRef(activeRoot);
-  activeRootRef.current = activeRoot;
-
-  const openFileRef = useCallback(
-    (sourceWsId: string, ref: FileRef, opts?: { pin?: boolean }) => {
+  const openFileRef = useCallback<WorkbenchController["openFileRef"]>(
+    (sourceWsId, ref, opts) => {
       const senderWs = workspacesRef.current.find((w) => w.id === sourceWsId);
       const rawPath = ref.path.trim();
       const isNoteRef = /^notes(\/|$)/.test(rawPath);
@@ -767,7 +798,7 @@ export function useWorkbench(params: {
             ? normalizePosixPath(senderWs.cwd, rawPath)
             : rawPath;
         const matched = abs.startsWith("/") ? resolveRootForPath(abs, currentRoots) : null;
-        if (matched && matched.relPath !== ".") {
+        if (matched) {
           doc = {
             rootId: matched.root.id,
             path: matched.relPath,
@@ -793,6 +824,7 @@ export function useWorkbench(params: {
         line: ref.line,
         endLine: ref.endLine,
         pin: opts?.pin,
+        mode: opts?.mode,
       });
     },
     [openDocument],
@@ -848,6 +880,8 @@ export function useWorkbench(params: {
 
   const revealInExplorer = useCallback(
     (rootId: string, relPath: string) => {
+      const root = rootsRef.current.find((r) => r.id === rootId);
+      if (root) selectExplorerRoot(root);
       setWorkbenchEngaged(true);
       setSidebarCollapsed(false);
       setPaneState((prev) => ({
@@ -860,7 +894,7 @@ export function useWorkbench(params: {
       if (layoutRef.current.sidebarOverlay) openSidebarOverlay();
       setRevealRequest({ rootId, path: relPath, seq: ++revealSeqRef.current });
     },
-    [openSidebarOverlay],
+    [openSidebarOverlay, selectExplorerRoot],
   );
 
   const openQuickOpen = useCallback(() => {
@@ -1042,6 +1076,8 @@ export function useWorkbench(params: {
     chatHidden,
     roots,
     activeRoot,
+    explorerRoot,
+    selectExplorerRoot,
     rootsApiSupported,
     group,
     activeTab,

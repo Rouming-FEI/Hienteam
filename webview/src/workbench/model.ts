@@ -2,6 +2,7 @@ import type { FileRef } from "../chat/fileRef";
 import { classifyDocument } from "../documents/documentTypes";
 import type { Workspace } from "../state/useServer";
 import type { PickedLines } from "../panels/selection";
+import type { ChangedFile } from "../panels/ChangesView";
 
 export const SIDEBAR_DEFAULT = 260;
 export const SIDEBAR_MIN = 220;
@@ -47,7 +48,9 @@ export interface DocumentRef {
   crossWorktree?: boolean;
 }
 
-export interface EditorTab {
+type ChangeInfo = Partial<Pick<ChangedFile, "status" | "added" | "removed">>;
+
+export interface EditorTab extends ChangeInfo {
   id: string;
   document: DocumentRef;
   kind: DocumentKind;
@@ -89,7 +92,7 @@ export interface DocumentViewerProps {
   onChange?: (content: string) => void;
 }
 
-export interface OpenTabRequest {
+export interface OpenTabRequest extends ChangeInfo {
   document: DocumentRef;
   kind?: DocumentKind;
   mode?: DocumentViewMode;
@@ -273,6 +276,7 @@ export function openTabInGroup(group: EditorGroup, req: OpenTabRequest): EditorG
       ...(req.oldPath !== undefined && { oldPath: req.oldPath }),
       ...(req.against !== undefined && { against: req.against }),
       ...(req.branchBase !== undefined && { branchBase: req.branchBase }),
+      ...(req.status && { status: req.status, added: req.added, removed: req.removed }),
       ...(req.line !== undefined && { line: req.line, endLine: req.endLine }),
       ...(shouldRefresh && { jumpSeq: (cur.jumpSeq ?? 0) + 1 }),
     };
@@ -297,6 +301,7 @@ export function openTabInGroup(group: EditorGroup, req: OpenTabRequest): EditorG
     ...(req.oldPath && { oldPath: req.oldPath }),
     ...(req.against && { against: req.against }),
     ...(req.branchBase !== undefined && { branchBase: req.branchBase }),
+    ...(req.status && { status: req.status, added: req.added, removed: req.removed }),
     ...(req.line !== undefined && { line: req.line, endLine: req.endLine, jumpSeq: 1 }),
   };
 

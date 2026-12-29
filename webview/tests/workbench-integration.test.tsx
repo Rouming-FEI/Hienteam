@@ -1041,6 +1041,8 @@ describe("Phase 1 workbench integration", () => {
     vi.stubGlobal("innerWidth", 402);
     vi.stubGlobal("innerHeight", 874);
     boot("lead");
+    const drawer = document.querySelector(".sidebar")!;
+    expect(drawer.hasAttribute("inert")).toBe(true);
 
     const wsPane = () => document.querySelector(".sidebar-workspaces-pane") as HTMLElement;
     const wsToggle = () => document.querySelector(".sidebar-workspaces-pane .sidebar-pane-toggle")!;
@@ -1051,6 +1053,7 @@ describe("Phase 1 workbench integration", () => {
 
     // 1) Mobile sash is present and collapsing Files keeps the split position instead of snapping to bottom.
     fireEvent.click(document.querySelector(".mobile-menu-btn")!);
+    expect(drawer.hasAttribute("inert")).toBe(false);
     fireEvent.click(filesToggle());
     await act(() => vi.dynamicImportSettled());
     expect(sash()).not.toBeNull();
@@ -1078,6 +1081,7 @@ describe("Phase 1 workbench integration", () => {
     await act(() => vi.dynamicImportSettled());
     await waitFor(() => expect(document.querySelector(".workbench-editor-mobile")).not.toBeNull());
     expect(document.querySelector(".sidebar")!.classList.contains("sidebar-open")).toBe(false);
+    expect(drawer.hasAttribute("inert")).toBe(true);
 
     fireEvent.click(document.querySelector(".wb-mobile-back")!);
     expect(document.querySelector(".sidebar")!.classList.contains("sidebar-open")).toBe(true);

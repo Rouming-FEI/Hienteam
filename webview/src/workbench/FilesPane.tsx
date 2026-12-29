@@ -1,4 +1,5 @@
 import { lazy, useEffect, useRef, useState } from "react";
+import { RootPicker } from "./RootPicker";
 import { Icon } from "../panels/Icon";
 import { AnchoredMenu } from "../shell/AnchoredMenu";
 import { LazyView } from "../shell/LazyView";
@@ -28,6 +29,8 @@ export interface FilesPaneProps {
   filter: FilesFilter;
   changesScope: ChangesScope;
   activeRoot: FileRootDescriptor | null;
+  roots: FileRootDescriptor[];
+  onSelectRoot: (root: FileRootDescriptor) => void;
   rootsApiSupported: boolean;
   activeTab: EditorTab | null;
   expandedDirectories: string[];
@@ -76,6 +79,8 @@ export function FilesPane({
   filter,
   changesScope,
   activeRoot,
+  roots,
+  onSelectRoot,
   rootsApiSupported,
   activeTab,
   expandedDirectories,
@@ -347,6 +352,12 @@ export function FilesPane({
 
       {expanded && wsId && (
         <div className="sidebar-pane-body">
+          <RootPicker
+            label="Explorer folder"
+            roots={roots}
+            selected={activeRoot}
+            onSelect={onSelectRoot}
+          />
           <LazyView name="Explorer">
             <ExplorerView
               wsId={wsId}

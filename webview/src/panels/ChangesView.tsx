@@ -2,7 +2,6 @@ import { useCallback, useMemo, useRef, type CSSProperties, type ReactNode } from
 import { toJsxRuntime } from "hast-util-to-jsx-runtime";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { highlightTree } from "../chat/highlight";
-import { FileIcon } from "./FileIcon";
 import { textOffset, useSelectedLines, type PickedLines } from "./selection";
 
 export type ChangeStatus = "added" | "modified" | "deleted" | "renamed" | "untracked";
@@ -38,14 +37,6 @@ export interface DiffRow {
   new?: number;
   text: string;
 }
-
-const LETTER: Record<ChangeStatus, string> = {
-  added: "A",
-  modified: "M",
-  deleted: "D",
-  renamed: "R",
-  untracked: "U",
-};
 
 // Past this many rows a diff is shown plain: highlighting blocks the page.
 const HIGHLIGHT_ROWS = 4000;
@@ -160,82 +151,6 @@ export function ChangeCount({ added, removed }: { added: number | null; removed:
         </>
       )}
     </span>
-  );
-}
-
-// `closed`: the folders folded, kept by the panel while a diff is open.
-export function ChangesList({
-  changes,
-  open,
-  closed,
-  toggle,
-}: {
-  changes: Changes;
-  open: (f: ChangedFile) => void;
-  closed: ReadonlySet<string>;
-  toggle: (folder: string) => void;
-}) {
-  const n = changes.files.length;
-  const tree = useMemo(() => changeTree(changes.files), [changes.files]);
-  const rows: ReactNode[] = [];
-  const walk = (dir: ChangeDir, depth: number) => {
-    for (const d of dir.dirs) {
-      const shut = closed.has(d.path);
-      rows.push(
-        <button
-          key={`d:${d.path}`}
-          className="dir-entry change-folder"
-          style={{ "--depth": depth } as CSSProperties}
-          title={d.path}
-          aria-expanded={!shut}
-          onClick={() => toggle(d.path)}
-        >
-          <span className={`bn-caret${shut ? "" : " open"}`} aria-hidden="true">
-            ›
-          </span>
-          <FileIcon name={d.name.slice(d.name.lastIndexOf("/") + 1)} dir />
-          <span className="dir-entry-name">{d.name}</span>
-        </button>,
-      );
-      if (!shut) walk(d, depth + 1);
-    }
-    for (const f of dir.files) {
-      rows.push(
-        <button
-          key={f.path}
-          className="dir-entry change-entry"
-          style={{ "--depth": depth } as CSSProperties}
-          title={f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}
-          onClick={() => open(f)}
-        >
-          <span className={`change-status cs-${f.status}`} title={f.status}>
-            {LETTER[f.status]}
-          </span>
-          <FileIcon name={changeName(f.path).replace(/\/$/, "")} dir={f.path.endsWith("/")} />
-          <span className="dir-entry-name">{changeName(f.path)}</span>
-          <ChangeCount added={f.added} removed={f.removed} />
-        </button>,
-      );
-    }
-  };
-  walk(tree, 0);
-  return (
-    <div className="dir-view changes">
-      <div className="changes-head">
-        {changes.base ? (
-          <>
-            against <span className="changes-base">{changes.base}</span>
-          </>
-        ) : (
-          "not committed"
-        )}
-        {" · "}
-        {n} {n === 1 ? "file" : "files"}
-      </div>
-      {rows}
-      {n === 0 && <div className="file-note">No changes</div>}
-      {changes.truncated && <div className="file-note">Only the first files are listed.</div>}
-    </div>
   );
 }
 

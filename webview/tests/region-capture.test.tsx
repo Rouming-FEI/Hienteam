@@ -186,6 +186,25 @@ describe("regionCapture unit tests", () => {
     expect(res!.markdown).toContain("```mermaid");
   });
 
+  it.each([
+    ["sidebar-files-pane", "文件面板"],
+    ["diff-view", "变更 Diff"],
+  ])("recognizes the live %s surface", async (className, label) => {
+    document.body.innerHTML = `<div class="app"><div class="${className}"><button>Open</button></div></div>`;
+    const app = document.querySelector(".app")!;
+    for (const el of [app, ...app.querySelectorAll("*")]) {
+      vi.spyOn(el, "getBoundingClientRect").mockReturnValue(rect(0, 0, 200, 80));
+    }
+    const res = await capturePageRegion(
+      { left: 0, top: 0, width: 200, height: 80 },
+      app,
+      "ask",
+      [AGENT],
+      [],
+    );
+    expect(res?.region?.surface).toContain(label);
+  });
+
   it("captures header, sidebar, and Send composer regions together while excluding Dock and password fields", async () => {
     document.body.innerHTML = `
       <div class="app">

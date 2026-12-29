@@ -334,7 +334,7 @@ function seed(): void {
       [
         "分成两件事，各开一个 worker：",
         "",
-        "1. **mobile panels** — `webview/src/panels/SidePanel.tsx` 的 sheet 头部按钮只有 26px，" +
+        "1. **mobile panels** — `webview/src/workbench/EditorStage.tsx` 的移动端返回按钮只有 26px，" +
           "`webview/src/styles.css:3588` 的 body 内边距在手机上也偏小。worktree 在 `ui/mobile-panels`。",
         "2. **wake-up time** — CLI 把唤醒时间向上取整到整分钟，结果面板比实际早 30–90 秒。" +
           "见 `service/src/session/claude.ts:1461` 的 `noteSchedule`。",
@@ -343,7 +343,11 @@ function seed(): void {
       ].join("\n"),
       [
         thinking("两个互不相关的改动，可以并行。", 1),
-        read("webview/src/panels/SidePanel.tsx", "export function SidePanel({ … }) {\n  …\n}", 2),
+        read(
+          "webview/src/workbench/EditorStage.tsx",
+          "export function EditorStage({ … }) {\n  …\n}",
+          2,
+        ),
         ...explore(
           "Find where the wake-up time is computed",
           "service/src/session/claude.ts:1461 noteSchedule: at = now + delaySeconds; the CLI's result says the real delay.",
@@ -422,22 +426,22 @@ function seed(): void {
         "| 文件工具栏按钮 | 24px | 36px |",
         "| 目录行高 | 30px | 44px |",
         "",
-        "改动在 `webview/src/styles.css` 和 `webview/src/panels/SidePanel.tsx:62`。测试：",
+        "改动在 `webview/src/styles.css` 和 `webview/src/workbench/EditorStage.tsx:159`。测试：",
         "",
         "```bash",
-        "npx vitest run tests/agent-popover.test.tsx tests/files-panel.test.tsx",
+        "npx vitest run tests/agent-popover.test.tsx tests/workbench-integration.test.tsx",
         "```",
       ].join("\n"),
       [
         read("webview/src/styles.css", "…", 1),
         edit(
           "webview/src/styles.css",
-          ".side-panel-close {\n  width: 26px;\n  height: 26px;",
-          ".side-panel-close {\n  width: var(--touch, 26px);\n  height: var(--touch, 26px);",
+          ".wb-mobile-back {\n  width: 26px;\n  height: 26px;",
+          ".wb-mobile-back {\n  width: var(--touch, 26px);\n  height: var(--touch, 26px);",
           2,
         ),
         bash(
-          "npx vitest run tests/agent-popover.test.tsx tests/files-panel.test.tsx",
+          "npx vitest run tests/agent-popover.test.tsx tests/workbench-integration.test.tsx",
           " Test Files  2 passed (2)\n      Tests  31 passed (31)",
           3,
         ),

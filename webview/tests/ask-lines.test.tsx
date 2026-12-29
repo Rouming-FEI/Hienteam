@@ -6,9 +6,8 @@ import { render, fireEvent, waitFor, act } from "@testing-library/react";
 import { loadStylesCss } from "./helpers/styles";
 
 const css = loadStylesCss();
-import { FilesPanel } from "../src/panels/FilesPanel";
 import type { CodeQuote } from "../src/workbench/model";
-import { WorkspaceEditor } from "./helpers/WorkspaceEditor";
+import { WorkspaceEditor, WorkspaceExplorer } from "./helpers/WorkspaceEditor";
 import { parseDiff, pickRows } from "../src/panels/ChangesView";
 import { pickLines } from "../src/panels/selection";
 
@@ -78,7 +77,14 @@ describe("asking about lines from files and diffs", () => {
           ? diff
           : url.startsWith("api/diff")
             ? changes
-            : file;
+            : new URLSearchParams(url.split("?")[1]).get("path") === "/w"
+              ? {
+                  kind: "dir",
+                  path: "/w",
+                  entries: [{ name: "lex.cpp", dir: false, size: 30 }],
+                  truncated: false,
+                }
+              : file;
         return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
       }),
     );
@@ -124,16 +130,6 @@ describe("asking about lines from files and diffs", () => {
       document.dispatchEvent(new Event("selectionchange"));
     });
 
-  const panel = (onAsk: (q: CodeQuote) => void) =>
-    render(
-      <FilesPanel
-        wsId="w1"
-        target={{ path: "src/lex.cpp" }}
-        roots={[{ label: "w", path: "/w" }]}
-        onAsk={onAsk}
-      />,
-    );
-
   it("offers the lines selected in a file, and hands them over with its path", async () => {
     const asked: CodeQuote[] = [];
     const { container, queryByTitle, getByTitle } = render(
@@ -178,11 +174,13 @@ describe("asking about lines from files and diffs", () => {
 
   it("offers the rows selected in a diff, as a diff", async () => {
     const asked: CodeQuote[] = [];
-    const { container, getByTitle } = panel((q) => asked.push(q));
+    const { container, getByTitle } = render(<WorkspaceExplorer onAsk={(q) => asked.push(q)} />);
+    await waitFor(() => expect(container.querySelector(".explorer-file-row")).not.toBeNull());
+    fireEvent.click(container.querySelector(".explorer-file-row")!);
     await waitFor(() => expect(container.querySelector(".code-text")).not.toBeNull());
-    fireEvent.click(getByTitle("Changes against the base branch"));
-    await waitFor(() => expect(container.querySelector(".change-entry")).not.toBeNull());
-    fireEvent.click(container.querySelector(".change-entry")!);
+    fireEvent.click(getByTitle("Show changed files only"));
+    await waitFor(() => expect(container.querySelector(".changes-head")).not.toBeNull());
+    fireEvent.click(container.querySelector(".explorer-file-row")!);
     await waitFor(() => expect(container.querySelector(".diff-row")).not.toBeNull());
     await act(async () => {});
 
@@ -191,7 +189,14 @@ describe("asking about lines from files and diffs", () => {
     select(rows[2], 1, rows[3], 2);
     fireEvent.click(getByTitle("Ask about these lines in the chat"));
     expect(asked).toEqual([
-      { path: "/w/src/lex.cpp", lang: "diff", from: 2, to: 2, text: "-int b;\n+int b2;" },
+      {
+        path: "/w/src/lex.cpp",
+        rootLabel: "w",
+        lang: "diff",
+        from: 2,
+        to: 2,
+        text: "-int b;\n+int b2;",
+      },
     ]);
 
     // A triple-click ends at the start of the next row's code; a drag can
@@ -210,9 +215,9 @@ describe("asking about lines from files and diffs", () => {
     // Leaving the diff drops what was picked in it.
     select(rows[1], 0, rows[4], 3);
     expect(getByTitle("Ask about these lines in the chat").textContent).toBe("Ask · L1–3");
-    fireEvent.click(getByTitle("All changes"));
-    await waitFor(() => expect(container.querySelector(".changes")).not.toBeNull());
-    fireEvent.click(container.querySelector(".change-entry")!);
+    fireEvent.click(container.querySelector(".wb-tab-close")!);
+    expect(container.querySelector(".diff-row")).toBeNull();
+    fireEvent.click(container.querySelector(".explorer-file-row")!);
     await waitFor(() => expect(container.querySelector(".diff-row")).not.toBeNull());
     expect(container.querySelector(".fp-ask")).toBeNull();
   });

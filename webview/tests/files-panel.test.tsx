@@ -1,13 +1,18 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, fireEvent, waitFor, act } from "@testing-library/react";
-import { FilesPanel, type FileRoot } from "../src/panels/FilesPanel";
 import { languageFor, type FileView } from "../src/panels/CodeView";
-import { fallbackRootsFromWorkspaces, type CodeQuote } from "../src/workbench/model";
+import {
+  computeLayout,
+  fallbackRootsFromWorkspaces,
+  type CodeQuote,
+  type FileRootDescriptor,
+} from "../src/workbench/model";
 import { WorkspaceEditor } from "./helpers/WorkspaceEditor";
-import { autoPanelWidth } from "../src/panels/SidePanel";
 import { FileOpenContext, parseFileRef } from "../src/chat/fileRef";
 import { MdBlock } from "../src/chat/markdown";
 import type { Workspace } from "../src/state/useServer";
+
+type FileRoot = Pick<FileRootDescriptor, "path" | "label">;
 
 describe("parseFileRef", () => {
   it("reads paths with lines and ranges", () => {
@@ -96,7 +101,7 @@ describe("file browser and workspace editor", () => {
   });
 
   const browse = (path: string, roots: FileRoot[] = []) =>
-    render(<FilesPanel wsId="w1" target={{ path }} roots={roots} />);
+    render(<WorkspaceEditor target={{ path }} roots={roots} />);
   const open = (path: string, line?: number) => render(<WorkspaceEditor target={{ path, line }} />);
 
   it("shows code with line numbers, highlighted, marking the referenced lines", async () => {
@@ -110,14 +115,35 @@ describe("file browser and workspace editor", () => {
       },
     };
     const { container } = render(
-      <FilesPanel wsId="w1" target={{ path: "src/a.ts", line: 2, endLine: 3 }} roots={[]} />,
+      <WorkspaceEditor target={{ path: "src/a.ts", line: 2, endLine: 3 }} />,
     );
     await waitFor(() => expect(container.querySelector(".code-view")).not.toBeNull());
     expect(container.querySelector(".code-gutter")!.textContent).toBe("1\n2\n3");
     expect(container.querySelector(".code-text .hljs-keyword")).not.toBeNull();
     const mark = container.querySelector(".code-mark") as HTMLElement;
     expect([mark.style.top, mark.style.height]).toEqual(["18px", "36px"]);
-    expect(container.querySelector(".fp-path")!.textContent).toBe("/w/src/a.ts");
+    expect(container.querySelector(".wb-crumb-path")!.textContent).toBe("/w/src/a.ts");
+  });
+
+  it("keeps the visible file during a failed refresh and replaces it on retry", async () => {
+    const file = {
+      kind: "text",
+      path: "/w/a.txt",
+      size: 3,
+      content: "old",
+      truncated: false,
+    } as const;
+    views = { "a.txt": file };
+    const { container, findByText, getByTitle } = open("a.txt");
+    await findByText("old");
+    views["a.txt"] = { error: "No longer readable", status: 403 };
+    fireEvent.click(getByTitle("Refresh"));
+    await findByText("No longer readable");
+    expect(container.querySelector(".code-text")!.textContent).toBe("old");
+    views["a.txt"] = { ...file, content: "new" };
+    fireEvent.click(getByTitle("Refresh"));
+    await findByText("new");
+    expect(container.querySelector(".file-error")).toBeNull();
   });
 
   it("lists a folder and opens what is clicked", async () => {
@@ -139,6 +165,8 @@ describe("file browser and workspace editor", () => {
       [...container.querySelectorAll(".dir-entry")].find((e) => e.textContent === "src/")!,
     );
     await waitFor(() => expect(requested.at(-1)).toBe("/w/src"));
+    fireEvent.click(container.querySelector("[title='Parent folder']")!);
+    await waitFor(() => expect(requested.at(-1)).toBe("/w"));
   });
 
   it("renders markdown, with its source a click away and relative links resolved", async () => {
@@ -380,7 +408,7 @@ describe("file browser and workspace editor", () => {
     };
     const { container } = browse("src/a.ts", [{ label: "w", path: "/w" }]);
     await waitFor(() => expect(container.querySelector(".code-view")).not.toBeNull());
-    const shown = container.querySelector(".fp-path")!;
+    const shown = container.querySelector(".wb-breadcrumb")!;
     expect(shown.textContent).toBe("w/src/a.ts");
     expect(shown.getAttribute("title")).toBe("/w/src/a.ts");
   });
@@ -395,12 +423,20 @@ describe("file browser and workspace editor", () => {
 
 describe("automatic panel widths", () => {
   it("give code more room than lists, and grow with the window within bounds", () => {
-    expect([1000, 1440, 2560, 3840].map((w) => autoPanelWidth("list", w))).toEqual([
-      380, 380, 560, 560,
-    ]);
-    expect([1000, 1440, 2560, 3840].map((w) => autoPanelWidth("wide", w))).toEqual([
-      560, 605, 1075, 1100,
-    ]);
+    const layouts = [1000, 1440, 2560, 3840].map((viewportWidth) =>
+      computeLayout({
+        viewportWidth,
+        viewportHeight: 900,
+        layoutMode: "split",
+        hasActiveTab: true,
+        sidebarCollapsed: false,
+        sidebarWidth: 260,
+        chatWidth: null,
+      }),
+    );
+    expect(layouts.map((l) => l.editorWidth)).toEqual([560, 700, 1700, 2980]);
+    expect(layouts.map((l) => l.chatWidth)).toEqual([440, 480, 600, 600]);
+    for (const layout of layouts) expect(layout.editorWidth).toBeGreaterThan(layout.sidebarWidth);
   });
 });
 
@@ -504,7 +540,7 @@ describe("file references in replies", () => {
   });
 });
 
-describe("the Files panel's bar and listing", () => {
+describe("the editor's breadcrumb and listing", () => {
   let views: Record<string, FileView>;
   beforeEach(() => {
     vi.stubGlobal(
@@ -527,7 +563,7 @@ describe("the Files panel's bar and listing", () => {
     { label: "fix · fix/crash", path: "/repo/.worktrees/fix" },
   ];
   const open = (path: string, roots: FileRoot[]) =>
-    render(<FilesPanel wsId="w1" target={{ path }} roots={roots} />);
+    render(<WorkspaceEditor target={{ path }} roots={roots} />);
   const text = (path: string): FileView => ({
     kind: "text",
     path,
@@ -552,12 +588,10 @@ describe("the Files panel's bar and listing", () => {
     await waitFor(() => expect(container.querySelector(".dir-view")).not.toBeNull());
     const names = [...container.querySelectorAll(".dir-entry-name")].map((n) => n.textContent);
     expect(names).toEqual(["a.ts", "lib/"]);
-    const bar = container.querySelector(".fp-bar")!;
-    expect([...bar.children].slice(0, 3).map((c) => c.className)).toEqual([
-      "fp-btn fp-up",
-      "fp-roots",
-      "fp-path",
-    ]);
+    const bar = container.querySelector(".wb-breadcrumb")!;
+    expect(bar.children[0].getAttribute("title")).toBe("Parent folder");
+    expect(bar.children[1].getAttribute("aria-label")).toBe("Folder");
+    expect(bar.children[2].textContent).toBe("src");
   });
 
   it("shows a path from the deepest folder holding it, '/' at a folder's top", async () => {
@@ -568,16 +602,16 @@ describe("the Files panel's bar and listing", () => {
     };
     const inTree = open("/repo/.worktrees/fix/src/a.ts", repoRoots);
     await waitFor(() => expect(inTree.container.querySelector(".code-view")).not.toBeNull());
-    expect(inTree.container.querySelector(".fp-path")!.textContent).toBe("src/a.ts");
+    expect(inTree.container.querySelector(".wb-crumb-path")!.textContent).toBe("src/a.ts");
     inTree.unmount();
     const top = open("/repo", repoRoots);
     await waitFor(() => expect(top.container.querySelector(".dir-view")).not.toBeNull());
-    expect(top.container.querySelector(".fp-path")!.textContent).toBe("/");
+    expect(top.container.querySelector(".wb-crumb-path")!.textContent).toBe("/");
     top.unmount();
     const single = open(".", [{ label: "w", path: "/w" }]);
     await waitFor(() => expect(single.container.querySelector(".dir-view")).not.toBeNull());
-    expect(single.container.querySelector(".fp-path")!.textContent).toBe("w");
-    expect(single.container.querySelector(".fp-path")!.getAttribute("title")).toBe("/w");
+    expect(single.container.querySelector(".wb-crumb-path")!.textContent).toBe("w");
+    expect(single.container.querySelector(".wb-breadcrumb")!.getAttribute("title")).toBe("/w");
   });
 
   it("counts a path under the root folder '/' as in it", async () => {
@@ -588,6 +622,6 @@ describe("the Files panel's bar and listing", () => {
     ]);
     await waitFor(() => expect(container.querySelector(".code-view")).not.toBeNull());
     expect((getByLabelText("Folder") as HTMLSelectElement).value).toBe("/");
-    expect(container.querySelector(".fp-path")!.textContent).toBe("etc/hosts");
+    expect(container.querySelector(".wb-crumb-path")!.textContent).toBe("etc/hosts");
   });
 });
