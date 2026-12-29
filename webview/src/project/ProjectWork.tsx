@@ -3,12 +3,15 @@ import { Icon } from "../panels/Icon";
 import type { Objective, Workspace } from "../state/useServer";
 import { isBroken, relations, compareObjectives } from "./board";
 import { TaskBoard } from "./TaskBoard";
+import { ExecutionPlanner } from "./ExecutionPlanner";
+import type { StartedPlan } from "./usePlanDraft";
 import { AgentStatus } from "./AgentStatus";
 import type { WorkProps } from "./work";
 
 const views = [
   { key: "overview", label: "项目概览", icon: "layers" },
   { key: "tasks", label: "任务看板", icon: "board" },
+  { key: "plan", label: "执行计划", icon: "network" },
   { key: "agents", label: "Agent 状态", icon: "activity" },
 ] as const;
 
@@ -18,6 +21,7 @@ export function ProjectWork({
   ...props
 }: WorkProps & { archived: Workspace[]; children: ReactNode }) {
   const [view, setView] = useState<(typeof views)[number]["key"]>("overview");
+  const [filter, setFilter] = useState<StartedPlan>();
   const { objectives, items } = useMemo(() => {
     const all = props.project.objectives.filter((o): o is Objective => !isBroken(o));
     const links = relations(all);
@@ -39,7 +43,15 @@ export function ProjectWork({
     <>
       <nav className="work-views" aria-label="项目视图">
         {views.map(({ key, icon, label }) => (
-          <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}>
+          <button
+            key={key}
+            type="button"
+            aria-pressed={view === key}
+            onClick={() => {
+              setView(key);
+              setFilter(undefined);
+            }}
+          >
             <Icon name={icon} />
             {label}
           </button>
@@ -47,9 +59,20 @@ export function ProjectWork({
       </nav>
       {view === "overview" ? (
         children
+      ) : view === "plan" ? (
+        <ExecutionPlanner
+          {...props}
+          objectives={objectives}
+          onStarted={(value) => {
+            setFilter(value);
+            setView("tasks");
+          }}
+        />
       ) : view === "tasks" ? (
         <TaskBoard
           {...props}
+          filter={filter}
+          clearFilter={() => setFilter(undefined)}
           team={[...props.team, ...archived]}
           objectives={objectives}
           items={items}

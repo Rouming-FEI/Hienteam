@@ -1,0 +1,371 @@
+import { useState } from "react";
+import {
+  planLayers,
+  planLimits,
+  type ExecutionPlan,
+  type PlanStep,
+} from "../../../shared/execution-plan";
+import { Icon } from "../panels/Icon";
+import type { Objective } from "../state/useServer";
+import { usePlanDraft, type StartedPlan } from "./usePlanDraft";
+import type { WorkProps } from "./work";
+
+function StepList({
+  plan,
+  onChange,
+}: {
+  plan: ExecutionPlan;
+  onChange: (plan: ExecutionPlan) => void;
+}) {
+  const [expanded, setExpanded] = useState("");
+  const { steps } = plan;
+  const replace = (next: PlanStep[]) => onChange({ ...plan, steps: next });
+  const patch = (id: string, values: Partial<PlanStep>) =>
+    replace(steps.map((t) => (t.id === id ? { ...t, ...values } : t)));
+  function remove(id: string) {
+    replace(
+      steps
+        .filter((t) => t.id !== id)
+        .map((t) => ({ ...t, dependsOn: t.dependsOn.filter((d) => d !== id) })),
+    );
+    setExpanded("");
+  }
+  function add() {
+    const id = "t" + (1 + Math.max(...steps.map((s) => Number(s.id.slice(1)))));
+    setExpanded("");
+    replace([...steps, { id, text: "", role: "开发", dependsOn: [] }]);
+  }
+  return (
+    <div className="plan-editor">
+      <div className="plan-head">
+        <input
+          aria-label="计划名称"
+          value={plan.title}
+          placeholder="计划名称"
+          maxLength={planLimits.title}
+          onChange={(e) => onChange({ ...plan, title: e.target.value })}
+        />
+        <button
+          type="button"
+          className="work-link"
+          disabled={steps.length >= planLimits.steps}
+          onClick={add}
+        >
+          <Icon name="plus" />
+          添加任务
+        </button>
+      </div>
+      <div className="plan-row plan-labels" aria-hidden="true">
+        <span>#</span>
+        <span>任务</span>
+        <span>建议角色</span>
+        <span>前置任务</span>
+      </div>
+      {steps.map((t, i) => {
+        const number = i + 1;
+        const dependencies = steps.flatMap((other, index) =>
+          t.dependsOn.includes(other.id) ? [index + 1] : [],
+        );
+        return (
+          <div key={t.id} className="plan-entry">
+            <div className="plan-row">
+              <span className="plan-index">{number}</span>
+              <input
+                aria-label={"任务 " + number}
+                value={t.text}
+                placeholder="描述交付结果"
+                title={t.text}
+                maxLength={planLimits.text}
+                onChange={(e) => patch(t.id, { text: e.target.value })}
+              />
+              <input
+                aria-label={"角色 " + number}
+                value={t.role}
+                placeholder="建议角色"
+                maxLength={planLimits.role}
+                onChange={(e) => patch(t.id, { role: e.target.value })}
+              />
+              <button
+                type="button"
+                aria-label={"前置任务 " + number}
+                className="plan-deps"
+                disabled={steps.length === 1}
+                aria-expanded={expanded === t.id}
+                onClick={() => setExpanded(expanded === t.id ? "" : t.id)}
+              >
+                <span>{dependencies.length ? dependencies.join("、") : "无依赖"}</span>
+                <Icon name="chevronDown" />
+              </button>
+              <button
+                type="button"
+                className="plan-delete"
+                disabled={steps.length === 1}
+                aria-label={"删除任务 " + number}
+                onClick={() => remove(t.id)}
+              >
+                <Icon name="trash" />
+              </button>
+            </div>
+            {expanded === t.id && (
+              <div className="plan-options">
+                <strong>选择需要先完成的任务</strong>
+                {steps.map((other, n) =>
+                  other.id === t.id ? null : (
+                    <label key={other.id}>
+                      <input
+                        type="checkbox"
+                        aria-label={`任务 ${number} 依赖 ${n + 1}`}
+                        checked={t.dependsOn.includes(other.id)}
+                        onChange={(e) =>
+                          patch(t.id, {
+                            dependsOn: e.target.checked
+                              ? [...t.dependsOn, other.id]
+                              : t.dependsOn.filter((id) => id !== other.id),
+                          })
+                        }
+                      />
+                      {n + 1} · {other.text || "未命名任务"}
+                    </label>
+                  ),
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function Sequence({ layers, steps }: { layers: PlanStep[][] | null; steps: PlanStep[] }) {
+  return (
+    <section className="plan-sequence" aria-label="执行顺序">
+      <h2>
+        <Icon name="network" />
+        执行顺序
+      </h2>
+      {!layers ? (
+        <p role="alert">存在循环依赖，请调整前置任务。</p>
+      ) : (
+        layers.map((batch, i) => (
+          <div className="plan-stage" key={i}>
+            <strong>
+              第 {i + 1} 步 {batch.length > 1 && <span>可并行</span>}
+            </strong>
+            {batch.map((t) => (
+              <div className="plan-node" key={t.id}>
+                <span>{steps.indexOf(t) + 1}</span>
+                <div>
+                  {t.text || "未命名任务"}
+                  <small>
+                    {t.role || "待定角色"}
+                    {t.dependsOn.length > 0 &&
+                      " · 等待 " +
+                        steps
+                          .flatMap((d, n) => (t.dependsOn.includes(d.id) ? [n + 1] : []))
+                          .join("、")}
+                  </small>
+                </div>
+              </div>
+            ))}
+          </div>
+        ))
+      )}
+    </section>
+  );
+}
+
+function PreviousPlans({
+  objectives,
+  open,
+}: {
+  objectives: Objective[];
+  open: (plan: StartedPlan) => void;
+}) {
+  const groups = new Map<string, Objective[]>();
+  for (const o of objectives) {
+    if (!/^plan-[a-z0-9]{8,32}$/.test(o.area)) continue;
+    const list = groups.get(o.area) ?? [];
+    list.push(o);
+    groups.set(o.area, list);
+  }
+  if (!groups.size) return null;
+  return (
+    <section className="plan-history">
+      <h2>已启动的计划</h2>
+      {[...groups].map(([area, group]) => {
+        const title = group[0].title.split(" · ").slice(0, -1).join(" · ") || group[0].title;
+        const tasks = group.flatMap((o) => o.tasks.filter((t) => t.state !== "dropped"));
+        return (
+          <button type="button" key={area} onClick={() => open({ area, title })}>
+            <Icon name="layers" />
+            <strong>{title}</strong>
+            <span>
+              {tasks.filter((t) => t.state === "done").length} / {tasks.length} 已完成
+            </span>
+            <Icon name="chevron" />
+          </button>
+        );
+      })}
+    </section>
+  );
+}
+
+export function ExecutionPlanner({
+  project,
+  ready,
+  fixture,
+  objectives,
+  onStarted,
+  onSession,
+}: WorkProps & { objectives: Objective[]; onStarted: (value: StartedPlan) => void }) {
+  const enabled = ready && !fixture;
+  const { requirement, plan, waiting, sending, error, update, manual, generate, start } =
+    usePlanDraft(project.id, enabled, onStarted);
+  const layers = plan && planLayers(plan.steps);
+  const busy = !!waiting || sending;
+  const valid = !!(
+    plan?.title.trim() &&
+    requirement.trim() &&
+    layers &&
+    plan.steps.every((t) => t.text.trim() && t.role.trim())
+  );
+  const lead = project.leadWorkspaceId;
+  const [confirm, setConfirm] = useState(false);
+  return (
+    <section className="planner" aria-label="需求与执行计划">
+      <div className={"plan-wrap" + (plan ? "" : " plan-empty")}>
+        <div className="plan-main">
+          <h2>需求描述</h2>
+          <textarea
+            aria-label="需求描述"
+            rows={plan ? 2 : 5}
+            value={requirement}
+            maxLength={planLimits.requirement}
+            disabled={busy}
+            placeholder="例如，给项目增加用户登录功能，支持邮箱登录、记住密码和退出登录。"
+            onChange={(e) => update({ requirement: e.target.value })}
+          />
+          <div className="plan-actions">
+            {fixture ? (
+              <span>静态预览仅支持手动拆解。</span>
+            ) : waiting ? (
+              <span role="status">正在等待 Lead 拆解需求…</span>
+            ) : (
+              <span>
+                {requirement.length} / {planLimits.requirement}
+              </span>
+            )}
+            {waiting ? (
+              <button
+                className="home-button"
+                type="button"
+                onClick={() => update({ waiting: false })}
+              >
+                停止等待
+              </button>
+            ) : (
+              <>
+                {!plan ? (
+                  <button
+                    type="button"
+                    className="home-button"
+                    disabled={busy || !requirement.trim()}
+                    onClick={manual}
+                  >
+                    手动拆解
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="work-link"
+                    disabled={busy}
+                    onClick={() => setConfirm(true)}
+                  >
+                    重新规划
+                  </button>
+                )}
+                {!plan && (
+                  <button
+                    type="button"
+                    className="home-button home-primary"
+                    disabled={busy || !enabled || !requirement.trim() || !lead}
+                    onClick={() => void generate()}
+                  >
+                    <Icon name="network" />
+                    生成计划
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+          {confirm && (
+            <div className="plan-replace">
+              保留需求并清空当前任务草稿？
+              <button type="button" className="home-button" onClick={() => setConfirm(false)}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="home-button"
+                onClick={() => {
+                  update({ plan: undefined, planId: "" });
+                  setConfirm(false);
+                }}
+              >
+                清空草稿
+              </button>
+            </div>
+          )}
+          {error && <p role="alert">{error}</p>}
+          {!plan && (
+            <div className="plan-help">
+              <Icon name="pen" />
+              <span>
+                {lead
+                  ? "Lead 会生成可编辑的任务、角色和前置关系。确认前不会派发任务。"
+                  : "项目暂无 Lead，可手动拆解需求。"}
+              </span>
+              {lead && (
+                <button
+                  type="button"
+                  className="work-link"
+                  disabled={!ready}
+                  onClick={() => onSession(lead)}
+                >
+                  查看 Lead 会话
+                </button>
+              )}
+            </div>
+          )}
+          {plan ? (
+            <fieldset disabled={busy}>
+              <StepList plan={plan} onChange={(next) => update({ plan: next })} />
+              <div className="plan-launch">
+                <span>
+                  {layers
+                    ? "将在项目目录新建 Worker，启动任务 " +
+                      (plan.steps.indexOf(layers[0][0]) + 1) +
+                      "。其余任务在看板手动派发。"
+                    : "请先解决依赖冲突。"}
+                </span>
+                <button
+                  type="button"
+                  className="home-button home-primary"
+                  onClick={() => void start()}
+                  disabled={busy || !enabled || !valid || confirm}
+                >
+                  <Icon name="play" />
+                  {sending ? "启动中…" : "开始执行"}
+                </button>
+              </div>
+            </fieldset>
+          ) : (
+            <PreviousPlans objectives={objectives} open={onStarted} />
+          )}
+        </div>
+        {plan && <Sequence layers={layers ?? null} steps={plan.steps} />}
+      </div>
+    </section>
+  );
+}

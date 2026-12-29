@@ -6,6 +6,7 @@ import { SessionAvatar } from "../shell/Identity";
 import type { Objective } from "../state/useServer";
 import { priorityLabel } from "./boardShared";
 import { lanes, useWorkTime, type WorkItem, type WorkProps } from "./work";
+import type { StartedPlan } from "./usePlanDraft";
 import { TaskEditor, type EditTask } from "./TaskEditor";
 
 export function TaskBoard({
@@ -16,12 +17,17 @@ export function TaskBoard({
   onSession,
   onBoard,
   items,
-  objectives,
+  filter,
+  clearFilter,
+  objectives: allObjectives,
 }: WorkProps & {
   items: WorkItem[];
+  filter?: StartedPlan;
+  clearFilter: () => void;
   objectives: Objective[];
 }) {
   const now = useWorkTime();
+  const objectives = filter ? allObjectives.filter((o) => o.area === filter.area) : allObjectives;
   const [query, setQuery] = useState("");
   const [mobileLane, setMobileLane] = useState("");
   const [goal, setGoal] = useState("");
@@ -38,6 +44,7 @@ export function TaskBoard({
   const selected = objectives.find((o) => o.id === goal);
   const search = query.trim().toLowerCase();
   const visible = items.filter(({ objective: o, task: t }) => {
+    if (filter && o.area !== filter.area) return false;
     if (selected && o !== selected) return false;
     if (owner === "none" ? t.session : owner && sessions.has(owner) && t.session !== owner)
       return false;
@@ -57,6 +64,26 @@ export function TaskBoard({
   const disabled = !ready || fixture;
   return (
     <section className="task-board" aria-label="项目任务">
+      {filter && (
+        <div className="plan-current" role="status">
+          <Icon name="network" />
+          <strong>{filter.title}</strong>
+          {filter.warning && <span>{filter.warning}</span>}
+          <button
+            type="button"
+            className="work-link"
+            onClick={() => {
+              clearFilter();
+              setGoal("");
+              setQuery("");
+              setOwner("");
+              setMobileLane("");
+            }}
+          >
+            查看全部任务
+          </button>
+        </div>
+      )}
       <div className="task-tools">
         <label className="work-search">
           <Icon name="search" />

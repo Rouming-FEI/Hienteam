@@ -23,6 +23,7 @@ const init = {
 };
 
 beforeEach(() => {
+  sessionStorage.clear();
   FakeSocket.instances = [];
   vi.stubGlobal("WebSocket", FakeSocket);
   Element.prototype.scrollIntoView = vi.fn();
@@ -45,6 +46,96 @@ function boot(url = "/") {
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const home = () => screen.getByRole("main", { name: "项目工作台" });
 const click = (name: string | RegExp) => fireEvent.click(button(name));
+
+const planned = {
+  title: "账号登录",
+  steps: [
+    { id: "t1", text: "设计登录流程", role: "架构师", dependsOn: [] },
+    { id: "t2", text: "登录界面", role: "前端", dependsOn: ["t1"] },
+    { id: "t3", text: "认证接口", role: "后端", dependsOn: ["t1"] },
+  ],
+};
+function planApi() {
+  const requests: Record<string, unknown>[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string, options: RequestInit) => {
+      if (url !== "./api/tasks") return Promise.resolve(new Response("{}"));
+      if (typeof options.body !== "string") throw Error("Expected JSON");
+      const body = JSON.parse(options.body) as Record<string, unknown>;
+      requests.push(body);
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            action: body.action,
+            ...(body.action === "readPlan" && { plan: planned }),
+          }),
+        ),
+      );
+    }),
+  );
+  return requests;
+}
+
+it("edits a Lead draft, shows parallel tasks and submits only after approval", async () => {
+  const requests = planApi();
+  boot();
+  click("执行计划");
+  fireEvent.change(screen.getByLabelText("需求描述"), { target: { value: "支持邮箱登录" } });
+  click("生成计划");
+  const input = await screen.findByLabelText("任务 2");
+  expect(requests.map((r) => r.action)).toEqual(["generatePlan", "readPlan"]);
+  expect(screen.getByLabelText("执行顺序").textContent).toContain("可并行");
+  fireEvent.change(input, { target: { value: "实现手机登录页" } });
+  fireEvent.change(screen.getByLabelText("角色 2"), { target: { value: "移动端" } });
+  click("前置任务 1");
+  fireEvent.click(screen.getByLabelText("任务 1 依赖 2"));
+  expect(button("开始执行").hasAttribute("disabled")).toBe(true);
+  expect(screen.getByRole("alert").textContent).toContain("循环");
+  fireEvent.click(screen.getByLabelText("任务 1 依赖 2"));
+  click("项目概览");
+  click("执行计划");
+  expect(screen.getByDisplayValue("实现手机登录页")).toBeTruthy();
+  click("开始执行");
+  await waitFor(() =>
+    expect(requests[2]).toMatchObject({
+      action: "startPlan",
+      projectId: project.id,
+      planId: requests[0].planId,
+      plan: {
+        ...planned,
+        steps: [
+          planned.steps[0],
+          { ...planned.steps[1], text: "实现手机登录页", role: "移动端" },
+          planned.steps[2],
+        ],
+      },
+    }),
+  );
+  expect(await screen.findByRole("region", { name: "项目任务" })).toBeTruthy();
+});
+
+it("supports manual planning, removes dependencies with a deleted task and keeps edits after a failed start", async () => {
+  const post = vi
+    .fn()
+    .mockResolvedValue(new Response(JSON.stringify({ error: "请稍后再试" }), { status: 409 }));
+  vi.stubGlobal("fetch", post);
+  boot();
+  click("执行计划");
+  fireEvent.change(screen.getByLabelText("需求描述"), { target: { value: "编辑器补全" } });
+  click("手动拆解");
+  click("添加任务");
+  fireEvent.change(screen.getByLabelText("任务 2"), { target: { value: "编辑器验收" } });
+  click("前置任务 2");
+  fireEvent.click(screen.getByLabelText("任务 2 依赖 1"));
+  click("删除任务 1");
+  expect(screen.getByLabelText<HTMLInputElement>("任务 1").value).toBe("编辑器验收");
+  expect(post).not.toHaveBeenCalled();
+  click("开始执行");
+  expect((await screen.findByRole("alert")).textContent).toContain("请稍后再试");
+  expect(screen.getByDisplayValue("编辑器验收")).toBeTruthy();
+  expect(button("开始执行").hasAttribute("disabled")).toBe(false);
+});
 
 it("filters individual tasks and goes straight to the submitted task without opening a chat", async () => {
   const requests = fakeReview(() => evidence);
