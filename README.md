@@ -69,7 +69,7 @@ them.
   browser tab across reloads. 开始执行 saves the plan to the project's
   board. By default only the first ready task starts. Assign the rest
   manually or enable 自动调度. Reopen a plan from 已启动的计划 to change
-  its dispatch mode.
+  its dispatch mode or [manage the remaining work](#change-a-running-plan).
 - **Team settings (团队配置)** — start with a Web, UE or refactoring team.
   Configure each role's model, effort, instructions and Hienteam tools.
   Tool scope applies to the project panel only. 保存为模板 makes a copy
@@ -79,9 +79,9 @@ them.
   and collaboration tools.
 - **Automatic dispatch (自动调度)** — independent tasks run up to a shared
   limit of 1–4 across automatic plans. The dispatcher reuses idle Workers
-  with matching profiles or starts new ones in the same project directory.
-  Existing start spacing still applies. Downstream tasks wait for acceptance
-  of every prerequisite. A failure holds that task for manual recovery while
+  with matching profiles for shared tasks. Independent code steps start in
+  their own worktrees. Existing start spacing still applies. Downstream tasks
+  wait for every prerequisite to be delivered. A failure holds that task for manual recovery while
   unrelated branches can proceed. 暂停调度 stops new dispatches across the
   project and leaves assigned work running. Use 继续调度 to resume.
 - **Agent status (Agent 状态)** — see each agent's runtime state, activity and
@@ -356,6 +356,33 @@ task is done or dropped, and all decisions have outcomes. A completed
 objective stays on the board under **已完成** and releases its dependents.
 Adding work or a new question reopens it. Only plans with automatic
 dispatch enabled start eligible dependents automatically.
+
+### Change a running plan
+
+Choose a plan in **执行计划 → 已启动的计划** to see its board.
+
+- **暂停计划** suspends new assignments and automatic returns for this plan.
+  Current Workers can keep reporting and the developer can still review and
+  merge. **恢复计划** restores the previous dispatch mode. Project-wide
+  suspension and the project concurrency limit still apply.
+- **管理计划** lets you revise the requirement, add or remove unstarted steps,
+  change their roles, set prerequisites and move them in the dispatch queue.
+  Prerequisites take precedence over queue position. A task added to a plan
+  objective with **新建任务** becomes a new step after that objective, with
+  the same role. Plans support up to 16 steps.
+- **重新规划** sends the revised requirement, failure context and current
+  step list to the Lead. Suggested steps start after retained work. Inspect
+  their dependencies and roles, or undo the suggestion. **预览调整** shows
+  edits before **确认保存**. If the plan changed on another client or a
+  Worker started in the meantime, reload the latest plan. Pause first to
+  keep the dispatcher from picking up tasks while you edit.
+- **可能受影响的交付** lists completed prerequisites of changed steps. A
+  changed requirement also flags other completed steps for human review.
+  **追加复查** adds a follow-up and makes unfinished consumers wait for it.
+  Existing submissions, branches and completed work retain their identity.
+- **取消计划** asks for confirmation, cancels pending work and stops further
+  dispatch. Cancellation is final. Running work can finish and tasks in
+  review can still be accepted and merged. Branches are retained.
 
 ### Task branches and delivery
 

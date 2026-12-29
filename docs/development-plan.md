@@ -141,6 +141,11 @@ Acceptance criteria
   merging one leaves the dependent blocked, merging both releases it with both commits, and a
   direct report needs no merge. Restart with a pending merge, return a changed revision for
   review, and verify that reclaiming an idle checkout preserves its branch and accepted patch.
+- **Plan changes.** Pause just one of two automatic plans. Reorder its queue, replace a role
+  and add a prerequisite from the board. Check that a second client cannot apply an older
+  draft. Replan after a failed dispatch and inspect the proposed edits before applying them.
+  Review an already delivered dependency through a new task. The old receipt must still be
+  readable. Resume the plan and confirm that only ready steps run, including after restart.
 - **Automatic review.** A project can run configured tests and independent AI review on submission.
   The original Worker can receive up to three automatic returns. Developers can take over a review
   and retain the final decision. Recheck the checkout before acting on review feedback.
