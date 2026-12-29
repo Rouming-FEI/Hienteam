@@ -128,9 +128,10 @@ it("discovers scripts, trials and persists project checks, runs automatic ones a
     JSON.stringify({ scripts: { verify: 'node -p "42"', optional: 'node -e "process.exit(2)"' } }),
   );
   const catalog = h.send({ action: "qualityCatalog" });
-  expect(catalog).toMatchObject({
-    sources: expect.arrayContaining([expect.objectContaining({ id: "script:verify" })]),
-  });
+  expect(catalog).toHaveProperty(
+    "sources",
+    expect.arrayContaining([expect.objectContaining({ id: "script:verify" })]),
+  );
   const checks = [
     { source: "script:verify", name: "登录测试", automatic: true, timeout: 15 },
     { source: "script:optional", name: "浏览器回归", automatic: false, timeout: 10 },
@@ -140,10 +141,11 @@ it("discovers scripts, trials and persists project checks, runs automatic ones a
   expect(() => h.send({ action: "tryCheck", source: "script:missing", version: 1 })).toThrow();
   h.send({ action: "tryCheck", source: "script:verify", version: 1 });
   await vi.waitFor(
-    () =>
-      expect(h.send({ action: "qualityCatalog" })).toMatchObject({
-        trial: { state: "passed", output: expect.stringContaining("42") },
-      }),
+    () => {
+      const status = h.send({ action: "qualityCatalog" });
+      expect(status).toHaveProperty("trial.state", "passed");
+      expect(status).toHaveProperty("trial.output", expect.stringContaining("42"));
+    },
     { timeout: 8500 },
   );
   await submit(h);
@@ -239,10 +241,10 @@ it("keeps autonomous plan sign-off for the last task with a summary of earlier d
   expect(data.gate?.final).toMatchObject({
     title: "账户功能",
     requirement: "登录与退出",
-    steps: expect.arrayContaining([
-      expect.objectContaining({ text: "登录", report: "实现了登录" }),
-    ]),
   });
+  expect(data.gate?.final?.steps).toContainEqual(
+    expect.objectContaining({ text: "登录", report: "实现了登录" }),
+  );
   await h.manager.reviews.handle({ ...location, action: "accept", version: data.version! });
   expect(h.objectives().every((o) => o.status === "done")).toBe(true);
 }, 35000);

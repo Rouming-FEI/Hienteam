@@ -103,7 +103,17 @@ class DemoSession extends EventEmitter implements HostSessionHandle {
         const summary = changes
           ? "本地演示请求返工 · 未覆盖失败场景。"
           : "本地演示 · 模拟提交审查，未运行模型或修改代码。";
-        const result = await finish.handler({ summary, all_tasks: true });
+        const result = await finish.handler({
+          summary,
+          all_tasks: true,
+          delivery: {
+            criteria: [
+              { text: "已提交本地演示报告", passed: true },
+              { text: "正常流程与失败场景（模拟）", passed: !changes },
+            ],
+            issues: changes ? ["演示未覆盖失败场景。"] : [],
+          },
+        });
         this.emit("event", {
           kind: "tool_use",
           content: summary,
