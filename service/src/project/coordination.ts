@@ -160,7 +160,7 @@ export class Coordination {
     const role = team.config.roles.find((r) => r.name === name && r.tools !== "isolated");
     if (!role || role.name === team.workers[w.id]?.name)
       throw Error("请选择团队中的其他可协作角色。");
-    if (this.activeHelp(team, o.id) || team.recovery?.[o.id]?.requested)
+    if (this.activeHelp(team, o.id) || this.record(team, o, w).requested)
       throw Error("当前任务正在协调中。");
     if (dispatchedCount(team, this.registry.objectives(pid)) >= team.config.concurrency)
       throw Error("项目并发已满，请稍后重试或向 Lead 汇报。");
@@ -236,9 +236,10 @@ export class Coordination {
 
   private record(team: ProjectTeam, o: Objective, w: Workspace): Recovery {
     const prev = team.recovery?.[o.id];
-    return prev?.session === w.id
-      ? prev
-      : { session: w.id, retries: 0, at: Date.now(), message: "" };
+    if (prev?.session !== w.id) return { session: w.id, retries: 0, at: Date.now(), message: "" };
+    if (prev.requested && prev.requestTurn !== w.lastTurns()[0]?.input.id)
+      return { ...prev, requested: undefined, requestTurn: undefined };
+    return prev;
   }
   private save(pid: string, o: Objective, record: Recovery) {
     this.teams.update(pid, (t) => {
@@ -282,7 +283,16 @@ export class Coordination {
       return true;
     const record = this.record(team, o, w);
     const turn = w.lastTurns()[0];
-    const explicit = record.requestTurn === turn?.input.id ? record.requested : undefined;
+    const explicit = record.requested;
+    if (team.recovery?.[o.id]?.requested && (!explicit || turn?.stopped === "user")) {
+      this.save(pid, o, {
+        ...record,
+        requested: undefined,
+        requestTurn: undefined,
+        message: "原回合已中止或有新消息，交接已取消。",
+        at: Date.now(),
+      });
+    }
     if (
       !turn ||
       turn.stopped === "user" ||
@@ -355,6 +365,10 @@ export class Coordination {
         const next = owner(this.registry.objective(pid, o.id))!;
         if (pending) w.dropLeadRetries();
         if (last) w.markAnswered(last.input.id);
+        if (explicit) {
+          link.handedOffTurn = turn.input.id;
+          this.scheduler.showAwaiting(w);
+        }
         this.host.persistWorkspace(w);
         this.save(pid, o, {
           session: next,
@@ -467,7 +481,7 @@ export class Coordination {
             this.hooks.hold(pid, o, "原 Worker 不可用，请检查后重新分配。");
             continue;
           }
-          if (!w.messagesLoaded || w.projectLink?.unreported) continue;
+          if (w.isDisposed || !w.messagesLoaded || w.projectLink?.unreported) continue;
           if (w.isQuiet || w.resolveAgent()?.retryPending) {
             this.idle(w);
             continue;

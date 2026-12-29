@@ -128,8 +128,10 @@ export class ProjectManager {
           .objectivesOf(pid, w.id)
           .some(
             (o) =>
+              !o.archived &&
+              o.status === "active" &&
               team.runs[o.area]?.automatic &&
-              o.tasks.some((t) => t.id === "t1" && t.session === w.id),
+              o.tasks.some((t) => t.id === "t1" && t.session === w.id && t.state === "doing"),
           )
       );
     });
@@ -665,6 +667,7 @@ export class ProjectManager {
   }
 
   workerIdle(w: Workspace): void {
+    if (w.isDisposed) return;
     this.scheduler.workerIdle(w);
     if (w.projectLink?.role !== "worker") return;
     if (this.coordination.idle(w)) return;

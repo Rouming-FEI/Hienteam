@@ -285,6 +285,7 @@ export function awaitsUser(w: Workspace): boolean {
   const task = taskOf(messages);
   if (!task) return false;
   return w.lastTurns().some(({ input, replies, stopped }) => {
+    if (input.id === link.handedOffTurn) return false;
     const from = asked(messages, input);
     if (from.from && from.id !== task.id) return false;
     const last = replies[replies.length - 1];

@@ -125,6 +125,8 @@ export interface ProjectLink {
   // the user switched off): it reads the project, the lead neither hears
   // from it nor sends it work.
   unreported?: boolean;
+  // A completed handoff settles this turn only. A later question may still need the user.
+  handedOffTurn?: string;
 }
 
 // Who sent a message the user did not type: the project's lead, one of its
@@ -403,6 +405,10 @@ export class Workspace {
 
   get isArchived(): boolean {
     return this.archivedAt !== null;
+  }
+
+  get isDisposed(): boolean {
+    return this.disposed;
   }
 
   get isIdle(): boolean {

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { setupProjects, tick } from "./projectHarness";
+import { setupProjects, tick, withTask } from "./projectHarness";
 import { taskRequest } from "../../src/project/task-board";
 import { WorkerScheduler } from "../../src/project/worker-scheduler";
 import { ProjectManager } from "../../src/project/manager";
@@ -92,6 +92,7 @@ it("waits for an explicit handoff turn to end, keeps its notes and checks assign
   const h = await scenario();
   await h.call(h.worker, "request_handoff", { summary: "已完成表单，剩余验证码接入" });
   expect(h.workers()).toHaveLength(1);
+  h.session(h.worker).emit("event", { kind: "text_delta", content: "已交接" });
   h.endTurn(h.worker);
   await tick();
   expect(h.workers()).toHaveLength(2);
@@ -99,6 +100,13 @@ it("waits for an explicit handoff turn to end, keeps its notes and checks assign
   expect(h.objective().tasks[0].session).toBe(h.workers()[1].id);
   h.manager.workerIdle(h.worker);
   expect(h.workers()).toHaveLength(2);
+  expect(h.manager.awaitsUser(h.worker)).toBe(false);
+  const back = h.restart(h.worker);
+  expect(h.manager.awaitsUser(back)).toBe(false);
+  await back.sendMessage("再检查一下");
+  h.session(back).emit("event", { kind: "text_delta", content: "检查哪个文件？" });
+  h.endTurn(back);
+  expect(h.manager.awaitsUser(back)).toBe(true);
 });
 
 it("uses a free role for a consultation and returns its answer without transferring the task", async () => {
@@ -193,13 +201,9 @@ it("does not let the generic restart timer bypass an exhausted recovery policy",
 });
 it("retries a failed start on a later scan only while dispatch is enabled", async () => {
   const h = await scenario();
-  const original = h.host.addAgent;
-  const launch = vi
-    .spyOn(h.host, "addAgent")
-    .mockImplementationOnce(() => {
-      throw Error("offline");
-    })
-    .mockImplementation(original);
+  const launch = vi.spyOn(h.host, "addAgent").mockImplementationOnce(() => {
+    throw Error("offline");
+  });
   h.send({
     action: "startPlan",
     planId: "otherjob",
@@ -224,6 +228,79 @@ it("retries a failed start on a later scan only while dispatch is enabled", asyn
   expect(launch).toHaveBeenCalledTimes(2);
   expect(h.team().runs["plan-otherjob"].held[oid]).toBeUndefined();
   expect(h.objectives().find((o) => o.id === oid)?.tasks[0].state).toBe("doing");
+});
+
+it("recovers an ordinary assignment after a completed automatic step on the same worker", async () => {
+  const h = await scenario();
+  await h.call(h.worker, "finish_task", { summary: "完成", objective_id: h.oid, task_id: "t1" });
+  h.endTurn(h.worker);
+  const location = {
+    projectId: h.project.id,
+    objectiveId: h.oid,
+    taskId: "t1",
+    updatedAt: h.objective().updatedAt,
+  };
+  const { version } = await h.manager.reviews.handle({ ...location, action: "inspect" });
+  await h.manager.reviews.handle({
+    ...location,
+    action: "accept",
+    version: version!,
+    manual: true,
+  });
+  await tick();
+  expect(h.objective().tasks[0].state).toBe("done");
+  await withTask(h.call, h.lead);
+  const ordinary = h.objectives().find((o) => o.id === "core/modules")!;
+  h.send({
+    action: "assign",
+    objectiveId: ordinary.id,
+    taskId: "t1",
+    sessionId: h.worker.id,
+    updatedAt: ordinary.updatedAt,
+  });
+  const back = h.restart(h.worker);
+  vi.useFakeTimers();
+  try {
+    h.manager.recheckWorkers();
+    await vi.advanceTimersByTimeAsync(45000);
+    expect(h.session(back).sent).toHaveLength(1);
+    expect(h.session(back).sent[0]).toContain("Carry on");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("waits for the next process before consuming a restart retry", async () => {
+  const h = await scenario({ retries: 1, reassign: false });
+  const old = h.session(h.worker);
+  vi.spyOn(old, "abort").mockImplementation(() => {
+    old.isRunning = false;
+  });
+  h.worker.abortAll("restart");
+  await tick();
+  expect(old.sent).toHaveLength(1);
+  expect(h.team().recovery?.[h.oid]).toBeUndefined();
+  const back = h.restart(h.worker);
+  h.manager.recheckWorkers();
+  await tick();
+  expect(h.session(back).sent).toHaveLength(1);
+  expect(h.team().recovery?.[h.oid]?.retries).toBe(1);
+});
+
+it("discards a stopped handoff so the next turn can ask again", async () => {
+  const h = await scenario();
+  await h.call(h.worker, "request_handoff", { summary: "旧交接" });
+  vi.spyOn(h.session(h.worker), "abort").mockImplementation(() => {
+    h.session(h.worker).isRunning = false;
+  });
+  h.worker.abortAll();
+  await tick();
+  expect(h.workers()).toHaveLength(1);
+  await h.worker.sendMessage("按新要求交接");
+  await h.call(h.worker, "request_handoff", { summary: "新交接" });
+  h.endTurn(h.worker);
+  await tick();
+  expect(h.session(h.workers()[1]).sent[0]).toContain("新交接");
 });
 
 it("preserves a user question and never retries a failed user follow-up", async () => {
