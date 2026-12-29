@@ -738,7 +738,7 @@ it("keeps automated reviews visible on the board and out of the human inbox unti
           config: builtInTeams[0],
           workers: {},
           runs: {},
-          paused: false,
+          paused: phase === "waiting",
           reviews: {
             "cli/edits/t1": {
               phase,
@@ -754,6 +754,8 @@ it("keeps automated reviews visible on the board and out of the human inbox unti
   expect(screen.queryByRole("button", { name: /原子落盘.*全项目改写/ })).toBeNull();
   click("任务看板");
   expect(screen.getByText("独立审查进行中")).toBeTruthy();
+  update("waiting");
+  expect(button("继续调度")).toBeTruthy();
   update("ready");
   click("项目概览");
   expect(button(/原子落盘.*全项目改写/)).toBeTruthy();

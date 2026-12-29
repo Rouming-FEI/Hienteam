@@ -92,7 +92,7 @@ export function TaskBoard({
           {error}
         </span>
       )}
-      {(filter || automatic) && (
+      {(filter || automatic || settings?.paused) && (
         <div className="plan-current" role="status">
           <Icon name="network" />
           <strong>{filter?.title ?? "项目调度"}</strong>
@@ -109,7 +109,7 @@ export function TaskBoard({
               {current?.automatic ? "转为手动派发" : "开启自动调度"}
             </button>
           )}
-          {automatic && settings && (
+          {settings && (automatic || settings.paused) && (
             <>
               <span className={settings.paused ? undefined : "dispatch-active"}>
                 {settings.paused ? "项目调度已暂停" : "自动调度中"} · {count} /{" "}
