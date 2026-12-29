@@ -370,20 +370,14 @@ describe("HttpHandler POST /api/transcribe", () => {
     const contexts: Record<string, VoiceContext> = {
       "ws-1": { project: "Bangumi", workspace: "番剧列表", branch: "main" },
     };
-    const handler = new HttpHandler(
-      new Auth(() => authConfig),
-      web,
-      uploads,
+    const handler = new HttpHandler({
+      auth: new Auth(() => authConfig),
+      webDir: web,
+      uploadsDir: uploads,
       baseDir,
-      () => undefined,
-      () => undefined,
-      () => undefined,
-      undefined,
-      () => undefined,
-      undefined,
-      () => voiceConfig,
-      (wsId) => contexts[wsId],
-    );
+      voiceConfigOf: () => voiceConfig,
+      voiceContextOf: (wsId) => contexts[wsId],
+    });
     server = http.createServer((req, res) => handler.handle(req, res));
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     port = (server.address() as net.AddressInfo).port;

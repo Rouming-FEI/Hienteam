@@ -985,14 +985,16 @@ describe("codex session races", () => {
 
 describe("codex steering through the workspace", () => {
   const removed: string[] = [];
-  function makeWorkspace() {
+  function makeWorkspace(returned?: string[]) {
     removed.length = 0;
     const registry = new HostRegistry();
     registry.register(new LocalHost("local", "Local"));
     const ws = new Workspace("ws", "t", "p", "local", "/tmp", registry, {
       onNewMessage: () => {},
       onStreamEvent: () => {},
-      onMessageDone: () => {},
+      onMessageDone: (_ws, id, status) => {
+        if (status === "queued") returned?.push(id);
+      },
       onMessageRemoved: (_ws, id) => removed.push(id),
     });
     ws.addAgent("A", "gpt-6-astra", "🤖", "#888", { backend: "codex" });
@@ -1062,6 +1064,23 @@ describe("codex steering through the workspace", () => {
     expect(server.sent("turn/steer")).toEqual([]);
     expect(ws.cancelQueued(waiting.id)).toBe(true);
     ws.agents.values().next().value!.session.abort();
+  });
+
+  it.each(["refused", "unread"])("returns a %s steer to the visible queue", async (outcome) => {
+    const returned: string[] = [];
+    const ws = makeWorkspace(returned);
+    await ws.sendMessage("first");
+    server.startTurn();
+    await ws.sendMessage(outcome === "refused" ? "/compact" : "second");
+    const queued = ws.messages.at(-1)!;
+    if (outcome === "unread") {
+      expect(ws.cancelQueued(queued.id)).toBe(false);
+      ws.takeChanged();
+      server.completeTurn("interrupted");
+    }
+    expect(returned).toEqual([queued.id]);
+    expect(ws.takeChanged().has(queued.id)).toBe(true);
+    expect(ws.cancelQueued(queued.id)).toBe(true);
   });
 
   it("queues a message the turn would not take, and runs it when the turn ends", async () => {
@@ -1169,6 +1188,34 @@ describe("codex steering through the workspace", () => {
       "first",
       "[From the panel] A usage limit cut your turn off. Carry on where you left off.",
     ]);
+  });
+
+  it("runs queued work in fresh context when clearing an idle rate-limit pause", async () => {
+    const ws = makeWorkspace();
+    const [id] = ws.agents.keys();
+    await ws.sendMessage("first");
+    server.startTurn();
+    await ws.sendMessage("second");
+    ws.pauseAgent(id, Date.now() + 60_000, true);
+    server.completeTurn("failed", {
+      message: "You've hit your usage limit.",
+      codexErrorInfo: "usageLimitExceeded",
+      additionalDetails: null,
+    });
+    await flush();
+    expect(server.turns()).toBe(1);
+    expect(ws.clearContext(id)).toBe(true);
+    await flush();
+    expect(server.sent("thread/start")).toHaveLength(2);
+    expect(server.sent("turn/start")[1]).toMatchObject({ input: [{ text: "second" }] });
+
+    server.startTurn();
+    server.completeTurn();
+    await flush();
+    await ws.sendMessage("third");
+    expect(
+      server.sent("turn/start").map((p) => (p.input as Array<{ text: string }>)[0].text),
+    ).toEqual(["first", "second", "third"]);
   });
 
   it("closes a call the earlier reply made when its result comes after a steered message", async () => {

@@ -5,13 +5,12 @@ import { panelRequest, type PanelRequest } from "../project/task-board";
 import { requestSchema, type ReviewService } from "../project/review";
 import type { VoiceConfig } from "../config/config";
 import { MediaPreviewCache } from "./media";
-import { openInVSCode } from "../repo/vscode";
 import type { VoiceContext } from "./voice";
 import { Assets } from "./http/assets";
-import { Files, type ProjectPaths } from "./http/files";
+import { readJsonBody } from "./http/body";
+import { Files, type FileSources } from "./http/files";
 import { HtmlPreviews } from "./http/html-previews";
 import { hasUiRequestHeader, isTrustedRequestOrigin } from "./http/request-policy";
-import type { WorkspaceRootSource } from "../repo/file-roots";
 import { handleSnapshot } from "./http/snapshots";
 import { handleTranscribe } from "./http/transcription";
 import { handleUpload, serveUpload } from "./http/uploads";
@@ -24,7 +23,20 @@ import {
 } from "./http/previews";
 import { json, writeError } from "./http/response";
 
-export type { ProjectPaths } from "./http/files";
+interface HttpOptions extends FileSources {
+  auth: Auth;
+  webDir: string;
+  uploadsDir: string;
+  baseDir: string;
+  mediaCache?: MediaPreviewCache;
+  voiceConfigOf?: () => VoiceConfig | null;
+  voiceContextOf?: (workspaceId: string) => VoiceContext | undefined;
+  previews?: Previews;
+  workspacesOf?: () => WorkspaceMatchInfo[];
+  demo?: boolean;
+  reviews?: ReviewService;
+  changeTask?: (request: PanelRequest) => { action: string } | Promise<{ action: string }>;
+}
 
 function directLoopback(req: http.IncomingMessage): boolean {
   return (
@@ -43,44 +55,16 @@ export class HttpHandler {
   private htmlPreviews: HtmlPreviews;
   private mediaCache: MediaPreviewCache;
 
-  constructor(
-    private auth: Auth,
-    webDir: string,
-    private uploadsDir: string,
-    private baseDir: string,
-    // A workspace's folder, for file paths relative to it.
-    cwdOf: (workspaceId: string) => string | undefined = () => undefined,
-    // The base branch of the workspace's pull request, if it has one.
-    prBaseOf: (workspaceId: string) => string | null | undefined = () => undefined,
-    projectOf: (projectId: string) => ProjectPaths | undefined = () => undefined,
-    openFile: (file: string, line: number | undefined) => Promise<void> = openInVSCode,
-    // The notes of the project a workspace belongs to.
-    notesOf: (workspaceId: string) => string | undefined = () => undefined,
-    mediaCache?: MediaPreviewCache,
-    private voiceConfigOf: () => VoiceConfig | null = () => null,
-    private voiceContextOf: (workspaceId: string) => VoiceContext | undefined = () => undefined,
-    private previews = new Previews(),
-    private workspacesOf: () => WorkspaceMatchInfo[] = () => [],
-    rootsOf?: (workspaceId: string) => WorkspaceRootSource[],
-    private readonly demo = false,
-    private readonly reviews?: ReviewService,
-    private readonly changeTask?: (
-      request: PanelRequest,
-    ) => { action: string } | Promise<{ action: string }>,
-  ) {
-    this.mediaCache = mediaCache ?? new MediaPreviewCache();
-    this.assets = new Assets(webDir);
-    this.files = new Files(
-      this.mediaCache,
-      cwdOf,
-      prBaseOf,
-      projectOf,
-      openFile,
-      notesOf,
-      rootsOf,
-      demo,
-    );
-    this.htmlPreviews = new HtmlPreviews(cwdOf, projectOf, notesOf);
+  private readonly previews: Previews;
+  private readonly auth: Auth;
+
+  constructor(private readonly options: HttpOptions) {
+    this.auth = options.auth;
+    this.mediaCache = options.mediaCache ?? new MediaPreviewCache();
+    this.assets = new Assets(options.webDir);
+    this.previews = options.previews ?? new Previews();
+    this.files = new Files(this.mediaCache, options, options.demo);
+    this.htmlPreviews = new HtmlPreviews(options);
   }
 
   buildId(): string {
@@ -98,7 +82,7 @@ export class HttpHandler {
       decodeURIComponent(new URL(req.url ?? "/", "http://localhost").pathname),
     );
     if (pathname !== "/ws" && pathname !== "/") return false;
-    if (this.demo && id !== null) return false;
+    if (this.options.demo && id !== null) return false;
     const target =
       id === null
         ? this.assets
@@ -129,6 +113,7 @@ export class HttpHandler {
   }
 
   private async route(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    const { demo, workspacesOf, changeTask, reviews, baseDir, uploadsDir } = this.options;
     const url = new URL(req.url ?? "/", "http://localhost");
     // Normalised before the auth check: "/icons/..%2findex.html" must not
     // count as a public icon.
@@ -136,7 +121,7 @@ export class HttpHandler {
     const full = path.posix.normalize(decoded);
     const { id, pathname } = parseUiRoute(full);
     if (
-      this.demo &&
+      demo &&
       (id !== null ||
         !localRequest(req) ||
         (!["GET", "HEAD"].includes(req.method ?? "") &&
@@ -206,7 +191,7 @@ export class HttpHandler {
         return json(res, 401, { error: "Unauthorized" });
       return redirect(id === null ? "login" : "../".repeat(full.split("/").length - 2) + "login");
     }
-    const targets = !this.demo && (id !== null || ui) ? await this.previews.list() : [];
+    const targets = !demo && (id !== null || ui) ? await this.previews.list() : [];
     const preview = targets.find((t) => t.info.id === id);
     if (id !== null) {
       if (!preview) {
@@ -218,7 +203,7 @@ export class HttpHandler {
     }
     if (req.method === "GET" && ui) {
       const productionBuildId = this.buildId();
-      const workspaceMatches = matchWorkspacesToPreviews(targets, this.workspacesOf());
+      const workspaceMatches = matchWorkspacesToPreviews(targets, workspacesOf?.() ?? []);
       const enriched = targets.map((t) => ({
         ...t.info,
         workspaceIds: workspaceMatches.get(t.info.id) ?? [],
@@ -243,38 +228,27 @@ export class HttpHandler {
 
     if (req.method === "POST" && (pathname === "/api/review" || pathname === "/api/tasks")) {
       if (!hasUiRequestHeader(req)) return json(res, 403, { error: "Missing UI header" });
-      const parts: Buffer[] = [];
-      let bytes = 0;
-      for await (const chunk of req.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
-        bytes += chunk.length;
-        if (bytes > (pathname === "/api/tasks" ? 65536 : 16384)) {
-          req.resume();
-          return json(res, 413, { error: "请求过长" });
-        }
-        parts.push(chunk);
-      }
-      let body: unknown;
-      try {
-        body = JSON.parse(Buffer.concat(parts).toString());
-      } catch {
-        return json(res, 400, { error: "无效的请求" });
-      }
+      const body = await readJsonBody(req, res, pathname === "/api/tasks" ? 65536 : 16384, {
+        tooLarge: "请求过长",
+        invalid: "无效的请求",
+      });
+      if (body === undefined) return;
 
       const authorized = () => !res.destroyed && this.auth.isAuthenticated(req);
       if (!authorized()) return json(res, 401, { error: "请重新登录" });
       try {
         if (pathname === "/api/tasks") {
-          if (!this.changeTask) return json(res, 404, { error: "任务看板暂不可用。" });
+          if (!changeTask) return json(res, 404, { error: "任务看板暂不可用。" });
           const parsed = panelRequest.safeParse(body);
           if (!parsed.success) return json(res, 400, { error: "请检查任务内容、角色和依赖关系。" });
-          const result = await this.changeTask(parsed.data);
+          const result = await changeTask(parsed.data);
           if (!authorized()) return json(res, 401, { error: "请重新登录" });
           return json(res, 200, result);
         }
-        if (!this.reviews) return json(res, 404, { error: "任务验收暂不可用。" });
+        if (!reviews) return json(res, 404, { error: "任务验收暂不可用。" });
         const parsed = requestSchema.safeParse(body);
         if (!parsed.success) return json(res, 400, { error: "请检查任务、决策内容或修改意见。" });
-        const result = await this.reviews.handle(parsed.data, authorized);
+        const result = await reviews.handle(parsed.data, authorized);
         if (!authorized()) return json(res, 401, { error: "请重新登录" });
         return json(res, 200, result);
       } catch (error) {
@@ -286,33 +260,29 @@ export class HttpHandler {
       }
     }
 
+    const onError = (error: unknown) => writeError(req, res, error);
     if (req.method === "POST" && pathname === "/debug/snapshot") {
-      await handleSnapshot(this.baseDir, req, res).catch((e: unknown) => writeError(req, res, e));
-      return;
+      return handleSnapshot(baseDir, req, res).catch(onError);
     }
 
     if (req.method === "GET" && pathname === "/api/files/roots") {
-      this.files.handleRoots(url, res);
-      return;
+      return this.files.handleRoots(url, res).catch(onError);
     }
 
     if (req.method === "GET" && pathname === "/api/files/list") {
-      this.files.handleList(url, res);
-      return;
+      return this.files.handleList(url, res).catch(onError);
     }
 
     if (
       (req.method === "GET" && (pathname === "/api/file" || pathname === "/api/file/raw")) ||
       (req.method === "HEAD" && pathname === "/api/file/raw")
     ) {
-      this.files.handleFile(req, url, pathname === "/api/file/raw", res);
-      return;
+      return this.files.handleFile(req, url, pathname === "/api/file/raw", res).catch(onError);
     }
 
     if (req.method === "POST" && pathname === "/api/html-previews") {
       if (!hasUiRequestHeader(req)) return json(res, 403, { error: "Missing UI header" });
-      this.htmlPreviews.handleCreate(req, res);
-      return;
+      return this.htmlPreviews.handleCreate(req, res).catch(onError);
     }
 
     const revokeHtmlMatch =
@@ -324,27 +294,25 @@ export class HttpHandler {
     }
 
     if (req.method === "POST" && pathname === "/api/open") {
-      this.files.handleOpen(req, res);
-      return;
+      return this.files.handleOpen(req, res).catch(onError);
     }
 
     if (req.method === "POST" && pathname === "/api/transcribe") {
-      handleTranscribe(this.voiceConfigOf(), this.voiceContextOf, req, url, res);
+      const { voiceConfigOf, voiceContextOf = () => undefined } = this.options;
+      handleTranscribe(voiceConfigOf?.() ?? null, voiceContextOf, req, url, res);
       return;
     }
 
     if (req.method === "GET" && (pathname === "/api/diff" || pathname === "/api/diff/file")) {
-      this.files.handleDiff(url, pathname === "/api/diff/file", res);
-      return;
+      return this.files.handleDiff(url, pathname === "/api/diff/file", res);
     }
 
     if (req.method === "POST" && pathname === "/upload") {
-      await handleUpload(this.uploadsDir, req, res).catch((e: unknown) => writeError(req, res, e));
-      return;
+      return handleUpload(uploadsDir, req, res).catch(onError);
     }
 
     if ((req.method === "GET" || req.method === "HEAD") && pathname.startsWith("/uploads/")) {
-      return serveUpload(req, res, url, pathname, this.uploadsDir, this.mediaCache);
+      return serveUpload(req, res, url, pathname, uploadsDir, this.mediaCache);
     }
     if (preview) return preview.assets.serve(req, res, pathname, preview.release);
     await this.assets.serve(req, res, pathname);

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { recipientMention } from "../../../../shared/mention";
 import type { AgentInfo, Message, StreamEvent } from "../../state/useServer";
 import { formatTokens } from "../../format";
 import { MdBlock } from "../markdown";
@@ -7,20 +8,15 @@ export const CALL_SHOWN_AFTER_S = 3;
 const WAIT_SHOWN_AFTER_MS = 5000;
 
 export function renderMentionContent(content: string, agents: AgentInfo[]) {
-  const match = content.match(/^@(\S+)(\s+|$)/);
-  if (!match) {
-    return <MdBlock>{content}</MdBlock>;
-  }
-  const mentionName = match[1];
-  const rest = content.slice(match[0].length);
-  const mentioned = agents.find((a) => a.name === mentionName);
+  const mention = content.startsWith("@")
+    ? recipientMention(content, (token) => agents.find((a) => a.name === token || a.id === token))
+    : undefined;
+  if (!mention?.agent || mention.start !== 0) return <MdBlock>{content}</MdBlock>;
+  const rest = content.slice(mention.end).trimStart();
   return (
     <>
-      <span
-        className="mention-pill"
-        style={mentioned ? { background: mentioned.color } : undefined}
-      >
-        @{mentionName}
+      <span className="mention-pill" style={{ background: mention.agent.color }}>
+        @{mention.token}
       </span>
       {rest && <MdBlock>{rest}</MdBlock>}
     </>

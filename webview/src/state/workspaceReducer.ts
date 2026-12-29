@@ -227,6 +227,7 @@ function updateWorkspace(w: Workspace, msg: Record<string, unknown>): Workspace 
           ...withoutLiveThinking(m),
           status,
           content,
+          ...(m.steering && { steering: undefined }),
           ...(merged ? { events: merged } : {}),
           ...(context ? { context } : {}),
           ...(effort ? { effort } : {}),

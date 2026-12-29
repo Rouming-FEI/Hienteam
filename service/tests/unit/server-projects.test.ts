@@ -544,6 +544,12 @@ describe("offline demo", () => {
   });
 });
 
+const result = (text: string) => ({
+  type: "result",
+  subtype: "success",
+  result: text,
+  session_id: "s",
+});
 describe("server restart with projects", () => {
   it("keeps links to projects whose metadata can be repaired", async () => {
     const { base, web } = seed();
@@ -614,6 +620,75 @@ describe("server restart with projects", () => {
       }
     },
   );
+
+  it("restores interrupted work once when a reporting worker's history becomes readable", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const { base, web } = seed();
+    const state = readState(base, "ws-live");
+    const queued: Message = {
+      ...HISTORY[0],
+      id: "next",
+      status: "queued",
+      queuedFor: "a-live",
+      queuedPrompt: "surviving prompt",
+      steering: true,
+    };
+    state.agents[0].delivered = { id: "h1", replies: ["h2"] };
+    state.messages = [
+      { ...HISTORY[0], from: { workspaceId: "ws-lead", name: "Lead", role: "lead" } },
+      { ...HISTORY[1], agentId: "a-live", status: "streaming" },
+      { ...queued, id: "gone", queuedFor: "removed" },
+      queued,
+    ];
+    saveWorkspace(base, state);
+    const archived = readState(base, "ws-w");
+    archived.messages!.push({ ...queued, queuedFor: "a-w", queuedPrompt: "archived prompt" });
+    saveWorkspace(base, archived);
+    closeHistory(base);
+    const db = historyOf(base);
+    const load = db.load.bind(db);
+    const offline = vi.spyOn(db, "load").mockImplementation((id) => {
+      if (id === state.id) throw new Error("temporarily offline");
+      return load(id);
+    });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { frames, send, stop } = await start(base, web);
+    try {
+      offline.mockRestore();
+      for (const workspaceId of [archived.id, state.id, state.id]) {
+        send({ type: "load_messages", workspaceId });
+      }
+      await until(
+        () => frames.filter((f) => f.type === "workspace_messages").length === 3,
+        "recovered history",
+      );
+      const messages = frames.find(
+        (f) => f.type === "workspace_messages" && f.workspaceId === state.id,
+      )!.messages as Message[];
+      expect(messages.map((m) => m.id)).toEqual(["h1", "h2", "next"]);
+      expect(messages[1]).toMatchObject({
+        status: "done",
+        content: "old reply\n\n*\\[interrupted\\]*",
+      });
+      expect(messages[2].steering).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(999);
+      expect(launches).toHaveLength(0);
+      const saved = db.load(state.id);
+      expect(saved[1].status).toBe("done");
+      expect(saved[2].steering).toBeUndefined();
+      const meta = path.join(base, ".agent-team/cache/workspaces/ws-live.json");
+      const owner = (JSON.parse(fs.readFileSync(meta, "utf8")) as WorkspaceState).agents[0];
+      expect(owner.delivered?.stopped).toBe("restart");
+      await vi.advanceTimersByTimeAsync(1);
+      await until(() => launches[0]?.prompts.length > 0, "surviving prompt");
+      await vi.advanceTimersByTimeAsync(32_000);
+      expect(launches.flatMap((l) => l.prompts)).toEqual(["surviving prompt"]);
+    } finally {
+      stop();
+      log.mockRestore();
+      await removeFixture(base);
+    }
+  });
 
   it.each(["delayed history", "future retry", "reporting switch"])(
     "runs the orphan's queued user prompt without retrying obsolete work with a %s",
@@ -1114,16 +1189,39 @@ describe("server restart with projects", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     const { base, web } = seed({ liveQueued: true, orphanPaused: -1000 });
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
-    const { stop } = await start(base, web);
+    const { stop, frames, send } = await start(base, web);
     try {
+      send({ type: "send_message", workspaceId: "ws-live", content: "later" });
+      send({
+        type: "forward_message",
+        workspaceId: "ws-live",
+        messageId: "q1",
+        targetAgentId: "a-live",
+      });
+      await until(
+        () =>
+          frames.filter((f) => f.type === "new_message" && (f.message as Message).kind === "user")
+            .length === 2,
+        "both follow-ups",
+      );
+      expect(launches).toHaveLength(0);
       await vi.advanceTimersByTimeAsync(1000);
       await until(() => launches.length === 1, "the first start");
+      await until(() => launches[0].prompts.length > 0, "oldest queued prompt");
+      expect(launches[0].prompts).toEqual(["go on"]);
       await vi.advanceTimersByTimeAsync(14_999);
       expect(launches).toHaveLength(1);
       await vi.advanceTimersByTimeAsync(1);
       await until(() => launches.length === 2, "the second start");
       expect(launches[0].panel).toBeDefined();
       expect(launches[1].panel).toBeUndefined();
+      vi.useRealTimers();
+      const live = launches[0];
+      live.emit(result("first done"));
+      await until(() => live.prompts.length === 2, "newer send");
+      live.emit(result("second done"));
+      await until(() => live.prompts.length === 3, "forwarded message");
+      expect(live.prompts).toEqual(["go on", "later", "[Forwarded message from User]:\n\ngo on"]);
     } finally {
       stop();
       log.mockRestore();
@@ -1296,12 +1394,6 @@ describe("rate limits on the server", () => {
   const limit = (rateLimitType: string) => ({
     type: "rate_limit_event",
     rate_limit_info: { status: "rejected", rateLimitType },
-    session_id: "s",
-  });
-  const result = (text: string) => ({
-    type: "result",
-    subtype: "success",
-    result: text,
     session_id: "s",
   });
   // The API-error message the CLI ends each refused turn with (snap

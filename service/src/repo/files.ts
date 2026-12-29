@@ -41,6 +41,14 @@ export function resolveFilePath(cwd: string, input: string): string {
   return path.resolve(cwd, p);
 }
 
+export function resolveWorkspaceFile(cwd: string, input: string, notes?: string): string {
+  const own = resolveFilePath(cwd, input || ".");
+  const p = input.trim();
+  return notes && /^notes(\/|$)/.test(p) && !fs.existsSync(own)
+    ? path.resolve(notes, p.slice("notes".length).replace(/^\/+/, "") || ".")
+    : own;
+}
+
 function looksBinary(head: Buffer): boolean {
   if (head.includes(0)) return true;
   // Mostly control bytes (other than whitespace) is not text either.

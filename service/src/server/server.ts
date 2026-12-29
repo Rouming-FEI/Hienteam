@@ -101,7 +101,7 @@ export class Server {
   private hostRegistry: HostRegistry;
   private quotaTimer: ReturnType<typeof setInterval> | null = null;
   private defaultAccount: string | null = null;
-  private retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private startTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private lastAccountSwitchAt = 0;
   private archiveTimer: ReturnType<typeof setInterval> | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
@@ -168,34 +168,31 @@ export class Server {
       this.watchConfig();
     }
 
-    this.http = new HttpHandler(
-      this.auth,
+    this.http = new HttpHandler({
+      auth: this.auth,
       webDir,
-      this.uploadsDir,
+      uploadsDir: this.uploadsDir,
       baseDir,
-      (id) => this.workspaces.get(id)?.cwd,
-      (id) => this.workspaces.get(id)?.pr?.base,
-      (id) => this.projects.paths(id),
-      undefined,
-      (id) => {
+      cwdOf: (id) => this.workspaces.get(id)?.cwd,
+      prBaseOf: (id) => this.workspaces.get(id)?.pr?.base,
+      projectOf: (id) => this.projects.paths(id),
+      notesOf: (id) => {
         const project = this.workspaces.get(id)?.projectLink?.projectId;
         return project && this.projects.paths(project)?.notesDir;
       },
-      undefined,
-      () => this.config.voice,
-      (id) => {
+      voiceConfigOf: () => this.config.voice,
+      voiceContextOf: (id) => {
         const ws = this.workspaces.get(id);
         return ws ? buildWorkspaceVoiceContext(ws) : undefined;
       },
-      undefined,
-      () =>
+      workspacesOf: () =>
         [...this.workspaces.values()].map((w) => ({
           id: w.id,
           cwd: w.cwd,
           hostId: w.hostId,
           archived: w.isArchived,
         })),
-      (id) => {
+      rootsOf: (id) => {
         const ws = this.workspaces.get(id);
         if (!ws) return [];
         const projectId = ws.projectLink?.projectId;
@@ -219,16 +216,16 @@ export class Server {
           isPrimary: w.id === ws.id,
         }));
       },
-      options.demo,
-      this.projects.reviews,
-      async (request) =>
+      demo: options.demo,
+      reviews: this.projects.reviews,
+      changeTask: async (request) =>
         request.action === "collaboration"
           ? {
               action: request.action,
               ...(await this.projects.collaborate(request.projectId, request.request)),
             }
           : this.projects.changeTask(request),
-    );
+    });
     this.httpServer = http.createServer((req, res) => this.http.handle(req, res));
     this.wss = new WebSocketServer({
       server: this.httpServer,
@@ -544,31 +541,17 @@ export class Server {
           : undefined;
         const quote = msg.quote as
           { messageId: string; agentId: string | null; content: string } | undefined;
-        const send = () =>
-          this.sendMessage(
-            msg.workspaceId as string,
-            msg.content as string,
-            msg.target as string | undefined,
-            images,
-            quote,
-          );
-        // Sends keep their order even when one waits on an image download.
-        const wsId = msg.workspaceId as string;
-        const missing = images?.filter((img) => !fs.existsSync(img.path)) ?? [];
-        const prev = this.sendOrder.get(wsId);
-        if (!prev && missing.length === 0) {
-          void send();
-          return;
-        }
-        const next = (prev ?? Promise.resolve())
-          .then(() => (missing.length ? this.fetchRemoteImages(missing) : undefined))
-          .then(() => {
-            void send();
-          });
-        this.sendOrder.set(wsId, next);
-        void next.finally(() => {
-          if (this.sendOrder.get(wsId) === next) this.sendOrder.delete(wsId);
-        });
+        this.submitInput(
+          msg.workspaceId as string,
+          (workspace) =>
+            workspace.sendMessage(
+              msg.content as string,
+              msg.target as string | undefined,
+              images,
+              quote,
+            ),
+          images?.filter((img) => !fs.existsSync(img.path)),
+        );
         return;
       }
 
@@ -706,10 +689,8 @@ export class Server {
       }
 
       case "forward_message":
-        void this.forwardMessage(
-          msg.workspaceId as string,
-          msg.messageId as string,
-          msg.targetAgentId as string,
+        this.submitInput(msg.workspaceId as string, (workspace) =>
+          workspace.forwardMessage(msg.messageId as string, msg.targetAgentId as string),
         );
         return;
 
@@ -808,6 +789,7 @@ export class Server {
   private removeWorkspace(workspaceId: string): void {
     const ws = this.workspaces.get(workspaceId);
     if (!ws) return;
+    for (const id of ws.agents.keys()) this.cancelStart(workspaceId, id);
     ws.dispose();
     const timer = this.persistTimers.get(workspaceId);
     if (timer) clearTimeout(timer);
@@ -1014,6 +996,7 @@ export class Server {
 
     const dropped = workspace.removeAgent(agentId);
     if (!dropped) return;
+    this.cancelStart(workspaceId, agentId);
     this.persistWorkspaceNow(workspaceId);
     for (const messageId of dropped) {
       this.broadcastUI({ type: "message_removed", workspaceId, messageId });
@@ -1045,45 +1028,38 @@ export class Server {
     );
   }
 
-  private async sendMessage(
+  private submitInput(
     workspaceId: string,
-    content: string,
-    target?: string,
-    images?: Array<{ name: string; url: string; path: string }>,
-    quote?: { messageId: string; agentId: string | null; content: string },
-  ): Promise<void> {
-    const workspace = this.workspaces.get(workspaceId);
-    if (!workspace) {
-      this.broadcastUI({ type: "error", message: "Workspace not found" });
-      return;
-    }
-    if (!this.unarchiveWorkspace(workspace)) return;
-
-    try {
-      await workspace.sendMessage(content, target, images, quote);
-    } catch (e) {
-      this.broadcastUI({
-        type: "error",
-        message: `${e instanceof Error ? e.message : String(e)}`,
-      });
-    }
-
-    this.persistWorkspace(workspaceId);
-  }
-
-  private async forwardMessage(
-    workspaceId: string,
-    messageId: string,
-    targetAgentId: string,
-  ): Promise<void> {
-    const workspace = this.workspaces.get(workspaceId);
-    if (!workspace || !this.unarchiveWorkspace(workspace)) return;
-    try {
-      await workspace.forwardMessage(messageId, targetAgentId);
-    } catch (e) {
-      this.broadcastUI({ type: "error", message: `${e instanceof Error ? e.message : String(e)}` });
-    }
-    this.persistWorkspace(workspaceId);
+    submit: (workspace: Workspace) => Promise<void>,
+    missing?: Array<{ name: string; url: string; path: string }>,
+  ): void {
+    const post = () => {
+      const workspace = this.workspaces.get(workspaceId);
+      if (!workspace) {
+        this.broadcastUI({ type: "error", message: "Workspace not found" });
+        return;
+      }
+      if (!this.unarchiveWorkspace(workspace)) return;
+      // Serialize downloads and admission, never the model turn itself.
+      void submit(workspace)
+        .catch((error: unknown) => {
+          this.broadcastUI({
+            type: "error",
+            message: error instanceof Error ? error.message : String(error),
+          });
+        })
+        .then(() => this.persistWorkspace(workspaceId));
+    };
+    const previous = this.sendOrder.get(workspaceId);
+    if (!previous && !missing?.length) return post();
+    const next = (previous ?? Promise.resolve()).then(async () => {
+      if (missing?.length) await this.fetchRemoteImages(missing);
+      post();
+    });
+    this.sendOrder.set(workspaceId, next);
+    void next.finally(() => {
+      if (this.sendOrder.get(workspaceId) === next) this.sendOrder.delete(workspaceId);
+    });
   }
 
   private abortAgent(workspaceId: string, agentId?: string): void {
@@ -1213,18 +1189,7 @@ systemctl --user restart agent-team-server
     // Messages still queued when the server went down, and retries of turns
     // a rate limit paused; spaced out so a restart does not start many CLI
     // sessions at once.
-    for (const workspace of this.workspaces.values()) {
-      if (workspace.isArchived) continue;
-      for (const [agentId, entry] of workspace.agents) {
-        if (entry.retryPending) {
-          this.scheduleRetry(workspace.id, agentId, (entry.pausedUntil ?? 0) - Date.now());
-        } else if (
-          workspace.messages.some((m) => m.status === "queued" && m.queuedFor === agentId)
-        ) {
-          setTimeout(() => workspace.dequeueNext(agentId), this.projects.takeStartSlot(1000));
-        }
-      }
-    }
+    for (const workspace of this.workspaces.values()) this.resumeQueues(workspace, true);
 
     try {
       this.projects.adoptAll();
@@ -1304,9 +1269,14 @@ systemctl --user restart agent-team-server
   // unloaded so nothing saves an empty history over it.
   private ensureLoaded(ws: Workspace): boolean {
     if (ws.messagesLoaded) return true;
+    let recovered = false;
     try {
-      ws.setMessages(loadWorkspaceMessages(this.baseDir, ws.id));
-      return true;
+      const messages = loadWorkspaceMessages(this.baseDir, ws.id);
+      // Project recovery may already have reconciled and scheduled this history.
+      if (!ws.messagesLoaded) {
+        ws.setMessages(messages);
+        recovered = true;
+      }
     } catch (e) {
       console.error(`[state] ${ws.id}: history unreadable`, e);
       this.broadcastUI({
@@ -1315,6 +1285,12 @@ systemctl --user restart agent-team-server
       });
       return false;
     }
+    if (ws.hasChanges()) this.persistWorkspace(ws.id);
+    if (recovered && !ws.isArchived) {
+      this.resumeQueues(ws, false);
+      if (ws.isQuiet) this.projects.workerIdle(ws);
+    }
+    return true;
   }
 
   private archiveWorkspace(workspaceId: string, auto: boolean): void {
@@ -1339,6 +1315,7 @@ systemctl --user restart agent-team-server
   private archive(ws: Workspace): void {
     ws.abortAll();
     ws.settleForArchive();
+    for (const id of ws.agents.keys()) this.cancelStart(ws.id, id);
     ws.archivedAt = Date.now();
     this.unload(ws);
     this.broadcastUI({ type: "workspace_archived", workspaceId: ws.id, archivedAt: ws.archivedAt });
@@ -1355,6 +1332,7 @@ systemctl --user restart agent-team-server
     } catch (e) {
       console.error(`[projects] ${ws.id} stays outside a project`, e);
     }
+    this.resumeQueues(ws, true);
     this.projects.showAwaiting(ws);
     return true;
   }
@@ -1375,6 +1353,42 @@ systemctl --user restart agent-team-server
     }
   }
 
+  private resumeQueues(ws: Workspace, restoreRetries: boolean): void {
+    if (ws.isArchived) return;
+    for (const [agentId, entry] of ws.agents) {
+      if (entry.retryPending) {
+        if (restoreRetries) {
+          this.scheduleRetry(ws.id, agentId, (entry.pausedUntil ?? 0) - Date.now());
+        }
+      } else if (ws.hasQueuedMessage(agentId)) {
+        const slot = this.projects.takeStartSlot(1000);
+        this.scheduleStart(ws.id, agentId, slot, (w) => w.dequeueNext(agentId));
+      }
+    }
+  }
+
+  private cancelStart(wsId: string, agentId: string): void {
+    const key = `${wsId}:${agentId}`;
+    clearTimeout(this.startTimers.get(key));
+    this.startTimers.delete(key);
+  }
+
+  private scheduleStart(
+    wsId: string,
+    agentId: string,
+    delay: number,
+    start: (w: Workspace) => void,
+  ): void {
+    const key = `${wsId}:${agentId}`;
+    clearTimeout(this.startTimers.get(key));
+    const timer = setTimeout(() => {
+      this.startTimers.delete(key);
+      const w = this.workspaces.get(wsId);
+      if (w && !w.isArchived && w.agents.has(agentId)) start(w);
+    }, delay);
+    this.startTimers.set(key, timer);
+  }
+
   // Rate-limit recovery policy:
   //  - five_hour: hold the agent's queue and auto-retry the failed prompt
   //    shortly after the window resets ("wait it out"); a turn the CLI
@@ -1387,27 +1401,17 @@ systemctl --user restart agent-team-server
   // start slots like any start. The pause is saved with the agent, so a
   // restart schedules the retry again.
   private scheduleRetry(wsId: string, agentId: string, delay: number): void {
-    const key = `${wsId}:${agentId}`;
-    clearTimeout(this.retryTimers.get(key));
-    this.retryTimers.set(
-      key,
-      setTimeout(
-        () => {
-          this.retryTimers.delete(key);
-          const w = this.workspaces.get(wsId);
-          if (!w || !w.agents.has(agentId) || w.isArchived) return;
-          // A turn whose output could not be saved does not run; try later.
-          if (!this.ensureLoaded(w)) {
-            this.scheduleRetry(wsId, agentId, 60_000);
-            return;
-          }
-          if (!w.retryLast(agentId)) w.dequeueNext(agentId);
-          this.persistWorkspace(wsId);
-          this.projects.workerIdle(w);
-        },
-        this.projects.takeStartSlot(Math.max(delay, 1000)),
-      ),
-    );
+    const slot = this.projects.takeStartSlot(Math.max(delay, 1000));
+    this.scheduleStart(wsId, agentId, slot, (w) => {
+      // A turn whose output could not be saved does not run; try later.
+      if (!this.ensureLoaded(w)) {
+        this.scheduleRetry(wsId, agentId, 60_000);
+        return;
+      }
+      if (!w.retryLast(agentId)) w.dequeueNext(agentId);
+      this.persistWorkspace(wsId);
+      this.projects.workerIdle(w);
+    });
   }
 
   private handleRateLimit(
@@ -1475,9 +1479,7 @@ systemctl --user restart agent-team-server
       `🔁 ${info.rateLimitType.replace(/_/g, "-")} limit on \`${current ?? "local"}\` — switched the default account to \`${next ?? "local"}\` and retrying.`,
     );
     ws.pauseAgent(agentId, Date.now() + 1000, true);
-    setTimeout(() => {
-      const w = this.workspaces.get(wsId);
-      if (!w) return;
+    this.scheduleStart(wsId, agentId, 1000, (w) => {
       // The old query was started with the previous account's credentials
       // (setProviderEnv couldn't abort it because the turn was still
       // processing). Kill it so the retry starts a fresh query; unless the
@@ -1486,7 +1488,7 @@ systemctl --user restart agent-team-server
       if (!e?.retryPending) return;
       e.session.abort();
       if (!w.retryLast(agentId)) w.dequeueNext(agentId);
-    }, 1000);
+    });
   }
 
   private makeCallbacks(): WorkspaceCallbacks {
@@ -1575,7 +1577,7 @@ systemctl --user restart agent-team-server
     this.browser?.close();
     this.projects.close();
     if (!this.options.demo) fs.unwatchFile(path.join(this.baseDir, "config.toml"));
-    for (const t of this.retryTimers.values()) clearTimeout(t);
+    for (const t of this.startTimers.values()) clearTimeout(t);
     if (this.statusTimer) clearInterval(this.statusTimer);
     if (this.branchTimer) clearInterval(this.branchTimer);
     if (this.archiveTimer) clearInterval(this.archiveTimer);

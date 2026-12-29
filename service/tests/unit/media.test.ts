@@ -189,18 +189,14 @@ describe("HTTP media serving (Range, ETag, MIME, preview, poster)", () => {
     });
     const cache = new MediaPreviewCache(runner);
     const auth = new Auth(() => null);
-    const handler = new HttpHandler(
+    const handler = new HttpHandler({
       auth,
-      web,
-      uploads,
-      base,
-      () => mediaDir,
-      () => undefined,
-      () => undefined,
-      undefined,
-      () => undefined,
-      cache,
-    );
+      webDir: web,
+      uploadsDir: uploads,
+      baseDir: base,
+      cwdOf: () => mediaDir,
+      mediaCache: cache,
+    });
     server = http.createServer((req, res) => handler.handle(req, res));
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     port = (server.address() as net.AddressInfo).port;

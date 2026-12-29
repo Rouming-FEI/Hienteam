@@ -149,6 +149,7 @@ type = "local"
   };
   const app = path.join(base, "app");
   fs.cpSync(path.join(ROOT, "service/src"), path.join(app, "service/src"), { recursive: true });
+  fs.cpSync(path.join(ROOT, "shared"), path.join(app, "shared"), { recursive: true });
   fs.symlinkSync(path.join(ROOT, "node_modules"), path.join(app, "node_modules"), "dir");
   execFileSync("git", ["init", "-q", app]);
   const preview = path.join(app, "dist/webview-preview");
@@ -402,10 +403,23 @@ describe("server websocket", () => {
     const send = (content: string, images?: Array<{ name: string; url: string }>) =>
       ws.send(JSON.stringify({ type: "send_message", workspaceId: "ws-h", content, images }));
     send("@first look at this", [{ name: "s", url: "uploads/slow.png" }]);
+    ws.send(
+      JSON.stringify({
+        type: "forward_message",
+        workspaceId: "ws-h",
+        messageId: HISTORY[0].id,
+        targetAgentId: "missing",
+      }),
+    );
     send("@second then fix it");
-    const errors = [(await next("error")).message, (await next("error")).message];
+    const errors = [];
+    for (let i = 0; i < 3; i++) errors.push((await next("error")).message);
     ws.close();
-    expect(errors).toEqual(["Agent not found: first", "Agent not found: second"]);
+    expect(errors).toEqual([
+      "Agent not found: first",
+      "Target agent not found",
+      "Agent not found: second",
+    ]);
   });
 
   it("reads a session on every client once one of them shows it", async () => {

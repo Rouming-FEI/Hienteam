@@ -6,6 +6,7 @@ import {
   applyTextHighlight,
   formatPicksMessage,
   movePick,
+  recipientFor,
   recolorPick,
   type PickItem,
 } from "../src/chat/multiSelect";
@@ -192,6 +193,26 @@ describe("highlighter pure helpers", () => {
     expect(formatPicksMessage([cssPick], "@Bob 看看这个媒体查询", "Alice")).toMatch(/^@Bob\n\n/);
   });
 
+  it("routes annotations past package names without promoting a package to the header", () => {
+    const agents = [AGENT, AGENT_B];
+    const note = "@scope/pkg review @Bob";
+    const recipient = recipientFor(agents, note);
+    expect(recipient.agent).toBe(AGENT_B);
+    const sent = formatPicksMessage([mk(1, "Ask @Alice")], note, recipient.token);
+    expect(sent).toMatch(/^@Bob\n\n/);
+    expect(sent).toContain("### 补充说明\n@scope/pkg review");
+    expect(sent.match(/@Bob/g)).toHaveLength(1);
+    expect(recipientFor(agents, "@typo ask @Bob").agent).toBeUndefined();
+    expect(formatPicksMessage([mk(1, "example")], "@scope/pkg", "Alice")).not.toMatch(/^@/);
+    const reviewer = { ...AGENT_B, name: "review.bot" };
+    expect(recipientFor([AGENT, reviewer], "@scope/pkg @review.bot").agent).toBe(reviewer);
+    const typo = recipientFor([AGENT, reviewer], "@reveiw.bot ask @Alice");
+    expect(typo.agent).toBeUndefined();
+    expect(formatPicksMessage([mk(1, "Ask @Alice")], "@reveiw.bot ask @Alice", typo.token)).toMatch(
+      /^@reveiw\.bot\n\n/,
+    );
+  });
+
   it("merges same-intent overlaps and splits/replaces different-intent over-paints cleanly", () => {
     const full = "alpha beta gamma delta";
     const first = mkAnchorPick(0, 10, full, "ask"); // "alpha beta"
@@ -238,6 +259,23 @@ describe("Highlight & Ask (Highlighter Pen & 52px Floating Dock)", () => {
     vi.restoreAllMocks();
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it("shows a recipient pill for an agent ID but not a package or unknown address", () => {
+    const { container } = boot({
+      w1: ["@scope/pkg review", "@typo review", "@a1 review"].map<Message>((content, i) => ({
+        id: `m${i}`,
+        agentId: null,
+        kind: "user",
+        status: "done",
+        timestamp: i + 1,
+        content,
+      })),
+    });
+    expect(container.querySelector("#msg-m0")?.textContent).toContain("@scope/pkg review");
+    expect([...container.querySelectorAll(".mention-pill")].map((el) => el.textContent)).toEqual([
+      "@a1",
+    ]);
   });
 
   it("enters highlighter mode cleanly with isolated .ink-layer, zero message pills/badges, and exits via Escape without opening keyboard", () => {

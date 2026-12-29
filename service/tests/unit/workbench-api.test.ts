@@ -265,29 +265,20 @@ describe("workbench HTTP endpoints", () => {
     fs.writeFileSync(externalFile, "# External Report\n");
     fs.writeFileSync(path.join(wtDir, "untracked.txt"), "hello\n");
 
-    const handler = new HttpHandler(
-      new Auth(() => null),
-      tmp,
-      tmp,
-      tmp,
-      (id) => (id === "w-main" ? mainDir : id === "w-wt" ? wtDir : undefined),
-      () => undefined,
-      () => undefined,
-      undefined,
-      () => undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      (id) =>
+    const handler = new HttpHandler({
+      auth: new Auth(() => null),
+      webDir: tmp,
+      uploadsDir: tmp,
+      baseDir: tmp,
+      cwdOf: (id) => (id === "w-main" ? mainDir : id === "w-wt" ? wtDir : undefined),
+      rootsOf: (id) =>
         id === "w-main" || id === "w-wt"
           ? [
               { workspaceId: "w-main", cwd: mainDir, isPrimary: id === "w-main" },
               { workspaceId: "w-wt", cwd: wtDir, isPrimary: id === "w-wt" },
             ]
           : [],
-    );
+    });
 
     const server = http.createServer((req, res) => handler.handle(req, res));
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));

@@ -93,21 +93,13 @@ beforeAll(async () => {
   const auth = new Auth(() => authConfig);
   const repo = path.join(base, previewName);
   execFileSync("git", ["init", "-q", repo]);
-  handler = new HttpHandler(
+  handler = new HttpHandler({
     auth,
-    web,
-    uploads,
-    base,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    new Previews(repo),
-  );
+    webDir: web,
+    uploadsDir: uploads,
+    baseDir: base,
+    previews: new Previews(repo),
+  });
   server = http.createServer((req, res) => handler.handle(req, res));
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   port = (server.address() as net.AddressInfo).port;

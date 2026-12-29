@@ -481,6 +481,32 @@ describe("message_done status patch", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it("makes a returned steer cancellable without counting it as another message", () => {
+    const { result, ws } = connected();
+    const message = liveMessage({
+      kind: "user",
+      agentId: null,
+      content: "/compact",
+      status: "queued",
+      queuedFor: "a",
+      steering: true,
+    });
+    ws.receive({ type: "new_message", workspaceId: "w", message });
+    expect(result.current.workspaces[0].messages[0].steering).toBe(true);
+    ws.receive({
+      type: "message_done",
+      workspaceId: "w",
+      messageId: message.id,
+      content: message.content,
+      status: "queued",
+    });
+    const workspace = result.current.workspaces[0];
+    expect(workspace.messages).toHaveLength(1);
+    expect(workspace.messages[0]).toMatchObject({ status: "queued", queuedFor: "a" });
+    expect(workspace.messages[0].steering).toBeFalsy();
+    expect(workspace.unread).toBe(1);
+  });
+
   it("applies the effort and context reported at the end of the turn", () => {
     const { result } = renderHook(() => useServer());
     const ws = FakeSocket.instances[0];

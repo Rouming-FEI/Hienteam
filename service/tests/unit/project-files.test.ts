@@ -130,20 +130,18 @@ describe("api/file and api/open for a project", () => {
   let fail: Error | null = null;
 
   beforeAll(async () => {
-    const handler = new HttpHandler(
-      new Auth(() => null),
-      base,
-      base,
-      base,
-      () => undefined,
-      () => undefined,
-      (id) => (id === "p1" ? { root, notesDir: notes } : undefined),
-      (file, line) => {
+    const handler = new HttpHandler({
+      auth: new Auth(() => null),
+      webDir: base,
+      uploadsDir: base,
+      baseDir: base,
+      projectOf: (id) => (id === "p1" ? { root, notesDir: notes } : undefined),
+      openFile: (file, line) => {
         if (fail) return Promise.reject(fail);
         opened.push([file, line]);
         return Promise.resolve();
       },
-    );
+    });
     server = http.createServer((req, res) => handler.handle(req, res));
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     port = (server.address() as net.AddressInfo).port;
@@ -197,8 +195,12 @@ describe("api/file and api/open for a project", () => {
     expect((await open({ project: "p1", path: "../secret.txt" })).status).toBe(403);
     expect((await open({ project: "p1", path: "src/a.cpp" }, "text/plain")).status).toBe(415);
     expect((await open({ path: "src/a.cpp" })).status).toBe(400);
-    // Neither null nor a folder (VS Code would open a window for it) nor a flood.
-    expect((await open(null)).status).toBe(400);
+    for (const invalid of [null, false, 0, ""]) {
+      expect(await open(invalid)).toEqual({
+        status: 400,
+        body: { error: "Give the project and the path" },
+      });
+    }
     expect((await open({ project: "p1", path: "src" })).status).toBe(400);
     expect((await open({ project: "p1", path: "src/nope.cpp" })).status).toBe(404);
     expect((await open({ project: "p1", path: "x".repeat(70_000) })).status).toBe(413);
@@ -216,15 +218,13 @@ describe("api/file for a project whose folder is gone", () => {
   it("answers, and the server stays up", async () => {
     const file = path.join(base, "not-a-dir");
     fs.writeFileSync(file, "");
-    const handler = new HttpHandler(
-      new Auth(() => null),
-      base,
-      base,
-      base,
-      () => undefined,
-      () => undefined,
-      () => ({ root: file, notesDir: path.join(file, "notes") }),
-    );
+    const handler = new HttpHandler({
+      auth: new Auth(() => null),
+      webDir: base,
+      uploadsDir: base,
+      baseDir: base,
+      projectOf: () => ({ root: file, notesDir: path.join(file, "notes") }),
+    });
     const server = http.createServer((req, res) => handler.handle(req, res));
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     const { port } = server.address() as net.AddressInfo;
@@ -381,17 +381,14 @@ describe("api/file for a session of a project", () => {
     worktree = path.join(base, "worktree");
     fs.mkdirSync(path.join(worktree, "own", "notes"), { recursive: true });
     fs.writeFileSync(path.join(worktree, "own", "notes", "todo.md"), "mine\n");
-    const handler = new HttpHandler(
-      new Auth(() => null),
-      base,
-      base,
-      base,
-      (id) => ({ w1: worktree, w2: path.join(worktree, "own") })[id],
-      () => undefined,
-      () => undefined,
-      undefined,
-      (id) => (id === "w1" || id === "w2" ? notes : undefined),
-    );
+    const handler = new HttpHandler({
+      auth: new Auth(() => null),
+      webDir: base,
+      uploadsDir: base,
+      baseDir: base,
+      cwdOf: (id) => ({ w1: worktree, w2: path.join(worktree, "own") })[id],
+      notesOf: (id) => (id === "w1" || id === "w2" ? notes : undefined),
+    });
     server = http.createServer((req, res) => handler.handle(req, res));
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     port = (server.address() as net.AddressInfo).port;

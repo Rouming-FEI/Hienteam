@@ -232,6 +232,49 @@ describe("message queue", () => {
     expect(agentMsgs()).toHaveLength(1);
   });
 
+  it("keeps package names and literal @ tokens in a prompt to the default agent", async () => {
+    const { ws, session } = makeWorkspace();
+    await ws.sendMessage("Review @scope/package and @decorator");
+    expect(session.sent).toEqual(["Review @scope/package and @decorator"]);
+  });
+
+  it("strips only the mention that selects a recipient, even after a literal @ token", async () => {
+    const { ws, session, host, agentInfo } = makeWorkspace();
+    ws.addAgent("B", "claude-fable-5", "b", "#888", {});
+    await ws.sendMessage("Review @scope/package @B with @A");
+    expect(host.lastSession!.sent).toEqual(["Review @scope/package with @A"]);
+    await ws.sendMessage("@B review @scope/package", agentInfo.id);
+    expect(session.sent).toEqual(["@B review @scope/package"]);
+    await expect(ws.sendMessage("@B review", "missing")).rejects.toThrow(
+      "Agent not found: missing",
+    );
+  });
+
+  it("recognizes registered names with punctuation", async () => {
+    const { ws, host } = makeWorkspace();
+    ws.addAgent("review.bot", "claude-fable-5", "b", "#888", {});
+    await ws.sendMessage("@review.bot check @scope/pkg");
+    expect(host.lastSession!.sent).toEqual(["check @scope/pkg"]);
+  });
+
+  it("rejects unknown leading addresses rather than routing to another agent", async () => {
+    const { ws, session } = makeWorkspace();
+    await expect(ws.sendMessage("  @missing ask @A")).rejects.toThrow("Agent not found: missing");
+    await expect(ws.sendMessage("@reveiw.bot ask @A")).rejects.toThrow(
+      "Agent not found: reveiw.bot",
+    );
+    expect(session.sent).toEqual([]);
+  });
+
+  it("resumes the oldest queued prompt when a user send supersedes a carry-on", async () => {
+    const { ws, session, agentInfo } = makeWorkspace();
+    ws.pauseAgent(agentInfo.id, Date.now() + 60_000, true);
+    ws.deliver("older", { role: "lead", workspaceId: "lead", name: "Lead" }, "older prompt");
+    await ws.sendMessage("newer");
+    expect(session.sent).toEqual(["older prompt"]);
+    expect(ws.messages.find((m) => m.content === "newer")?.status).toBe("queued");
+  });
+
   it("queues messages for a busy agent and drains FIFO on idle", async () => {
     const { ws, emit, session, agentMsgs } = makeWorkspace();
     session.isRunning = true;

@@ -80,9 +80,13 @@ describe("HTML preview isolation and security boundaries", () => {
     );
 
     const auth = new Auth(() => null);
-    handler = new HttpHandler(auth, tmpDir, path.join(tmpDir, "uploads"), tmpDir, (id) =>
-      id === "w1" ? wsDir : undefined,
-    );
+    handler = new HttpHandler({
+      auth,
+      webDir: tmpDir,
+      uploadsDir: path.join(tmpDir, "uploads"),
+      baseDir: tmpDir,
+      cwdOf: (id) => (id === "w1" ? wsDir : undefined),
+    });
     server = http.createServer((req, res) => handler.handle(req, res));
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   });
@@ -109,6 +113,27 @@ describe("HTML preview isolation and security boundaries", () => {
     const snap = await buildHtmlPreviewSnapshot(path.join(outsideDir, "standalone.html"), [wsDir]);
     expect(snap.singleFile).toBe(true);
     expect([...snap.assets.keys()]).toEqual(["standalone.html"]);
+  });
+
+  it("accepts a 32 KiB JSON request but rejects an extra byte before snapshotting", async () => {
+    const create = (body: string, type = "application/json") =>
+      request(server, {
+        method: "POST",
+        path: "/api/html-previews",
+        headers: { "Content-Type": type, "X-Agent-Team-UI": "1" },
+        body,
+      });
+    const body = JSON.stringify({ ws: "w1", path: "demo/index.html" }).padEnd(32 * 1024);
+    expect((await create(body)).status).toBe(200);
+    expect((await create(body + " ")).status).toBe(413);
+    expect((await create("{")).status).toBe(400);
+    for (const invalid of ["null", "false", "0", '""']) {
+      expect(await create(invalid)).toMatchObject({
+        status: 400,
+        body: JSON.stringify({ error: "Missing path" }),
+      });
+    }
+    expect((await create(body, "text/plain")).status).toBe(415);
   });
 
   it("serves capability-scoped HTML with sandbox CSP without allow-same-origin and revokes cleanly", async () => {

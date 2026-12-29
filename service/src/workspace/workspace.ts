@@ -21,6 +21,7 @@ import {
   effortLevelsForModel,
   supportsFastMode,
 } from "../config/presets";
+import { recipientMention, withoutMention } from "../../../shared/mention";
 
 export type MessageStatus = "streaming" | "done" | "error" | "queued";
 export type MessageKind = "user" | "agent" | "system";
@@ -567,7 +568,31 @@ export class Workspace {
   }
 
   setMessages(messages: Message[]): void {
-    for (const m of messages) if (m.events) normalizeEvents(m.events);
+    let kept = 0;
+    for (const m of messages) {
+      if (!this.messagesLoaded) {
+        if (m.status === "queued" && m.queuedFor && !this.agents.has(m.queuedFor)) {
+          this.changed.add(m.id);
+          continue;
+        }
+        m.kind ??= m.agentId === null ? "user" : "agent";
+        if (m.steering) {
+          delete m.steering;
+          this.changed.add(m.id);
+        }
+        if (m.status === "streaming") {
+          m.status = "done";
+          m.content = withInterrupted(m.content);
+          this.changed.add(m.id);
+          for (const { delivered } of this.agents.values()) {
+            if (delivered && delivered.replies.at(-1) === m.id) delivered.stopped = "restart";
+          }
+        }
+      }
+      if (m.events) normalizeEvents(m.events);
+      messages[kept++] = m;
+    }
+    messages.length = kept;
     this.messages = messages;
     this.messagesLoaded = true;
     const last = messages[messages.length - 1];
@@ -1078,16 +1103,6 @@ export class Workspace {
     this.agents.clear();
   }
 
-  setDefaultAgent(agentId: string): boolean {
-    const entry = this.agents.get(agentId);
-    if (!entry) return false;
-
-    for (const a of this.agents.values()) {
-      a.info.isDefault = a.info.id === agentId;
-    }
-    return true;
-  }
-
   resolveAgent(target?: string): AgentEntry | null {
     if (target) {
       for (const entry of this.agents.values()) {
@@ -1106,16 +1121,10 @@ export class Workspace {
 
   // A slash command handled here answers locally (string), rewrites the
   // prompt that goes to the agent ({ forward }), or is not ours (null).
-  private async tryHandleCommand(text: string, agent: AgentEntry): Promise<CommandOutcome> {
-    if (text === "/usage" || text === "/cost") {
-      const data = await agent.session.getUsageInfo?.();
-      if (!data) return "No active session — send a message first to start a session.";
-      return formatUsageInfo(data);
-    }
-    if (text === "/context") {
-      const data = await agent.session.getContextUsage?.();
-      if (!data) return "No active session — send a message first to start a session.";
-      return formatContextUsage(data);
+  private tryHandleCommand(text: string, agent: AgentEntry): CommandOutcome | Promise<string> {
+    if (!text.startsWith("/")) return null;
+    if (text === "/usage" || text === "/cost" || text === "/context") {
+      return this.sessionInfo(text, agent);
     }
     if (text === "/effort" || text.startsWith("/effort ")) {
       return this.handleEffortCommand(text.slice("/effort".length).trim(), agent);
@@ -1132,6 +1141,15 @@ export class Workspace {
       return this.handleGoalCommand(text.slice("/goal".length).trim(), agent);
     }
     return null;
+  }
+
+  private async sessionInfo(command: string, agent: AgentEntry): Promise<string> {
+    const context = command === "/context";
+    const data = context
+      ? await agent.session.getContextUsage?.()
+      : await agent.session.getUsageInfo?.();
+    if (!data) return "No active session — send a message first to start a session.";
+    return context ? formatContextUsage(data) : formatUsageInfo(data);
   }
 
   private handleFastCommand(arg: string, agent: AgentEntry): string {
@@ -1292,24 +1310,18 @@ export class Workspace {
     images?: Array<{ name: string; url: string; path: string }>,
     quote?: { messageId: string; agentId: string | null; content: string },
   ): Promise<void> {
-    let resolvedTarget = target;
-    let cleanContent = content;
-    const mentionMatch = content.match(/(?:^|\s)@(\S+)/);
-    if (mentionMatch) {
-      if (!resolvedTarget) resolvedTarget = mentionMatch[1];
-      cleanContent = content.replace(/(?:^|\s)@\S+\s*/, " ").trim();
+    const mention = recipientMention(content, (token) => this.resolveAgent(token));
+    const agent = target || !mention ? this.resolveAgent(target) : mention.agent;
+    if (!agent) {
+      const name = target || mention?.token;
+      throw new Error(name ? `Agent not found: ${name}` : "No default agent");
     }
+    let cleanContent = mention?.agent === agent ? withoutMention(content, mention) : content;
 
-    const agent = this.resolveAgent(resolvedTarget);
-    if (!agent)
-      throw new Error(resolvedTarget ? `Agent not found: ${resolvedTarget}` : "No default agent");
-
-    let cmdResult = await this.tryHandleCommand(cleanContent.trim(), agent);
-    if (cmdResult !== null && typeof cmdResult !== "string") {
-      cleanContent = cmdResult.forward;
-      cmdResult = null;
-    }
-    if (cmdResult !== null) {
+    // Admit prompts synchronously so a following forward cannot overtake this input.
+    const outcome = this.tryHandleCommand(cleanContent.trim(), agent);
+    const cmdResult = outcome instanceof Promise ? await outcome : outcome;
+    if (typeof cmdResult === "string") {
       const userMsg: Message = {
         id: genId("msg"),
         kind: "user",
@@ -1327,6 +1339,7 @@ export class Workspace {
       this.finished(agentMsg.id, "done", cmdResult);
       return;
     }
+    if (cmdResult) cleanContent = cmdResult.forward;
 
     const msgImages = images?.map(({ name, url }) => ({ name, url }));
 
@@ -1354,50 +1367,50 @@ export class Workspace {
       prompt = `[User attached image(s). Use the Read tool to view:\n${refs}]\n\n${prompt || "Please look at the attached image(s)."}`;
     }
 
-    // A busy agent queues the message instead of rejecting it; the queue
-    // drains in order whenever the agent becomes idle. A pending rate-limit
-    // retry goes first: the user writing is the cue to try now. A carry-on
-    // would only hold their message up: it goes in its place.
-    if (!agent.lastPrompt || agent.retryTaskIds) this.dropRetry(agent);
-    const retried = agent.retryPending && !agent.session.isRunning && this.retryLast(agent.info.id);
-    const busy = retried || agent.session.isRunning;
-    const steering = busy && !retried && this.steerable(agent);
-    const userMsg: Message = {
+    const msg = this.postInput(agent, prompt, {
+      content,
+      images: msgImages?.length ? msgImages : undefined,
+      forwardRef,
+    });
+    if (msg.steering) await this.steer(agent, msg);
+    else if (msg.status !== "queued") await this.dispatchPrompt(agent, prompt, msg);
+  }
+
+  private postInput(
+    agent: AgentEntry,
+    prompt: string,
+    input: Pick<Message, "content" | "images" | "forwardRef" | "from">,
+    allowSteer = true,
+  ): Message {
+    // A user writing prompts an immediate retry of a refused prompt, but
+    // supersedes a carry-on or a background health check.
+    let retried = false;
+    const resume = !input.from && agent.retryPending;
+    if (resume) {
+      if (!agent.lastPrompt || agent.retryTaskIds) this.dropRetry(agent);
+      else retried = this.retryLast(agent.info.id);
+    }
+    const { session } = agent;
+    const waiting = retried || this.held(agent) || this.hasQueuedMessage(agent.info.id);
+    const queued = session.isRunning || waiting;
+    const steering =
+      allowSteer && !waiting && session.isRunning && session.steer && session.canSteer !== false;
+    const msg: Message = {
       id: genId("msg"),
       kind: "user",
       agentId: null,
-      content,
+      ...input,
       timestamp: Date.now(),
-      status: busy ? "queued" : "done",
-      images: msgImages?.length ? msgImages : undefined,
-      forwardRef,
-      ...(busy && { queuedFor: agent.info.id, queuedPrompt: prompt }),
+      status: queued ? "queued" : "done",
+      ...(queued && { queuedFor: agent.info.id, queuedPrompt: prompt }),
       ...(steering && { steering: true }),
     };
-    this.pushMessage(userMsg);
-    if (steering) await this.steer(agent, userMsg);
-    if (busy) {
-      this.syncTaskWatchdog(agent.info.id);
-      return;
+    this.pushMessage(msg);
+    if (queued) {
+      if (resume && !retried && !session.isRunning) this.dequeueNext(agent.info.id);
+      else this.syncTaskWatchdog(agent.info.id);
     }
-
-    await this.dispatchPrompt(agent, prompt, userMsg);
-  }
-
-  // Whether a message for the agent now goes into its running turn: the
-  // backend takes one mid-turn (Codex), and neither messages waiting ahead
-  // nor a rate limit hold the queue. Decided before the message is shown,
-  // so clients know it from the start (no cancelling it).
-  private steerable(agent: AgentEntry): boolean {
-    return (
-      !!agent.session.steer &&
-      agent.session.isRunning &&
-      agent.session.canSteer !== false &&
-      !this.held(agent) &&
-      !this.messages.some(
-        (m) => m.status === "queued" && m.queuedFor === agent.info.id && !m.steering,
-      )
-    );
+    return msg;
   }
 
   // A message handed to the running turn stays queued until the model reads
@@ -1408,7 +1421,7 @@ export class Workspace {
     );
     // Given back meanwhile (unread) when the turn ended under the request.
     if (taken || !msg.steering) return;
-    delete msg.steering;
+    this.unread([msg.id]);
     this.dequeueNext(agent.info.id);
   }
 
@@ -1455,6 +1468,8 @@ export class Workspace {
       if (this.projectLink?.unreported && (m.from?.role === "lead" || m.from?.role === "panel")) {
         this.messages.splice(this.messages.indexOf(m), 1);
         this.cb?.onMessageRemoved?.(this.id, m.id);
+      } else {
+        this.finished(m.id, "queued", m.content);
       }
     }
   }
@@ -1474,30 +1489,12 @@ export class Workspace {
   deliver(text: string, from: MessageOrigin, prompt: string): "sent" | "queued" | "steered" {
     const agent = this.resolveAgent();
     if (!agent) throw new Error(`"${this.name}" has no agent to take the message`);
-    const paused = this.held(agent);
-    const waiting = this.messages.some(
-      (m) => m.status === "queued" && m.queuedFor === agent.info.id && !m.steering,
-    );
-    const queued = agent.session.isRunning || paused || waiting;
-    const steering = queued && this.steerable(agent);
-    const msg: Message = {
-      id: genId("msg"),
-      kind: "user",
-      agentId: null,
-      content: text,
-      timestamp: Date.now(),
-      status: queued ? "queued" : "done",
-      from,
-      ...(queued && { queuedFor: agent.info.id, queuedPrompt: prompt }),
-      ...(steering && { steering: true }),
-    };
-    this.pushMessage(msg);
-    if (!queued) {
+    const msg = this.postInput(agent, prompt, { content: text, from });
+    if (msg.status !== "queued") {
       void this.dispatchPrompt(agent, prompt, msg);
       return "sent";
     }
-    this.syncTaskWatchdog(agent.info.id);
-    if (!steering) return "queued";
+    if (!msg.steering) return "queued";
     void this.steer(agent, msg);
     return "steered";
   }
@@ -1551,7 +1548,8 @@ export class Workspace {
   // for that agent and dispatch its stored prompt.
   dequeueNext(agentId: string): void {
     const entry = this.agents.get(agentId);
-    if (this.disposed || !entry || entry.session.isRunning) return;
+    if (this.disposed || this.isArchived || !this.messagesLoaded) return;
+    if (!entry || entry.session.isRunning) return;
     if (this.held(entry)) {
       this.syncTaskWatchdog(agentId);
       return;
@@ -1633,7 +1631,7 @@ export class Workspace {
     return out;
   }
 
-  private hasQueuedMessage(agentId: string): boolean {
+  hasQueuedMessage(agentId: string): boolean {
     return this.messages.some(
       (m) => m.status === "queued" && m.queuedFor === agentId && !m.steering,
     );
@@ -1903,23 +1901,8 @@ export class Workspace {
     };
 
     const prompt = `[Forwarded message from ${author.name}]:\n\n${original.content}`;
-    if (!agent.lastPrompt || agent.retryTaskIds) this.dropRetry(agent);
-    const retried = agent.retryPending && !agent.session.isRunning && this.retryLast(agent.info.id);
-    const busy = retried || agent.session.isRunning;
-    const userMsg: Message = {
-      id: genId("msg"),
-      kind: "user",
-      agentId: null,
-      content: "",
-      timestamp: Date.now(),
-      status: busy ? "queued" : "done",
-      forwardRef,
-      ...(busy && { queuedFor: agent.info.id, queuedPrompt: prompt }),
-    };
-    this.pushMessage(userMsg);
-    if (busy) return;
-
-    await this.dispatchPrompt(agent, prompt, userMsg);
+    const msg = this.postInput(agent, prompt, { content: "", forwardRef }, false);
+    if (msg.status !== "queued") await this.dispatchPrompt(agent, prompt, msg);
   }
 
   cancelSubagent(agentId: string, taskId: string): void {
@@ -2015,6 +1998,7 @@ export class Workspace {
     if (entry.session.isRunning) return false;
     this.clearTaskWatchdog(entry, true);
     if (this.hasWork(entry) && entry.input) entry.input.stopped = "user";
+    const resumeQueue = entry.retryPending && this.hasQueuedMessage(agentId);
     this.dropRetry(entry);
     entry.session.abort();
     entry.session.sessionId = null;
@@ -2032,6 +2016,7 @@ export class Workspace {
     };
     this.settleStale(entry);
     this.pushSystemMessage(`${entry.info.avatar} **${entry.info.name}** context cleared`);
+    if (resumeQueue) this.dequeueNext(agentId);
     return true;
   }
 
@@ -2143,36 +2128,8 @@ export class Workspace {
     ws.unseen = state.unread ?? 0;
     // No messages: the history could not be read, and a save must not
     // write an empty one over it.
-    ws.messagesLoaded = state.messages !== undefined;
-    const cut = new Set<string>();
-    ws.messages = (state.messages ?? []).map((m) => {
-      const msg = {
-        ...m,
-        kind: m.kind ?? (m.agentId === null ? "user" : "agent"),
-        status: m.status === "streaming" ? ("done" as MessageStatus) : m.status,
-      };
-      // The turn it was steered into went with the process.
-      delete msg.steering;
-      // Cut off by a server restart or crash mid-turn.
-      if (m.status === "streaming") {
-        msg.content = m.content ? `${m.content}\n\n*\\[interrupted\\]*` : "*\\[interrupted\\]*";
-        ws.changed.add(m.id);
-        cut.add(m.id);
-      }
-      if (msg.events) normalizeEvents(msg.events);
-      return msg;
-    });
-    // Queued for an agent that no longer exists: nothing will ever run it.
-    const agentIds = new Set(state.agents.map((a) => a.id));
-    ws.messages = ws.messages.filter(
-      (m) => m.status !== "queued" || !m.queuedFor || agentIds.has(m.queuedFor),
-    );
-    const lastMsg = ws.messages[ws.messages.length - 1];
-    ws.lastActivityAt = Math.max(
-      state.lastActivityAt ?? 0,
-      lastMsg?.timestamp ?? 0,
-      state.createdAt,
-    );
+    ws.messagesLoaded = false;
+    ws.lastActivityAt = Math.max(state.lastActivityAt ?? 0, state.createdAt);
 
     const host = hostRegistry.get(hostId) ?? hostRegistry.getDefault()!;
     for (const agentState of state.agents) {
@@ -2197,14 +2154,13 @@ export class Workspace {
       });
       if (agentState.delivered) {
         const { since, waiting, ...delivered } = agentState.delivered;
-        if (waiting || cut.has(delivered.replies[delivered.replies.length - 1])) {
-          delivered.stopped = "restart";
-        }
+        if (waiting) delivered.stopped = "restart";
         const entry = ws.agents.get(agentState.id)!;
         entry.delivered = delivered;
         if (!since) entry.input = delivered;
       }
     }
+    if (state.messages) ws.setMessages(state.messages.map((m) => ({ ...m })));
 
     return ws;
   }

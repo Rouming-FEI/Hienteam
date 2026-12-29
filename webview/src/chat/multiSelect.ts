@@ -1,3 +1,4 @@
+import { MENTION, recipientMention, withoutMention } from "../../../shared/mention";
 import type { AgentInfo, Message } from "../state/useServer";
 import { MARKDOWN_CHROME, codeText, fencedCode, selectionToMarkdown } from "./clipboard";
 import { originLabel } from "./messages";
@@ -110,11 +111,11 @@ export function recipientFor(
   agents: AgentInfo[],
   explicitText = "",
 ): { agent: AgentInfo | undefined; token: string | undefined } {
-  const mentionTarget = explicitText.match(/(?:^|\s)@(\S+)/)?.[1];
-  const agent =
-    agents.find((a) => a.name === mentionTarget || a.id === mentionTarget) ??
-    agents.find((a) => a.isDefault) ??
-    agents[0];
+  const mention = recipientMention(explicitText, (token) =>
+    agents.find((a) => a.name === token || a.id === token),
+  );
+  if (mention) return { agent: mention.agent ?? undefined, token: mention.token };
+  const agent = agents.find((a) => a.isDefault) ?? agents[0];
   if (!agent) return { agent: undefined, token: undefined };
   const token = /\s/.test(agent.name) ? agent.id : agent.name;
   return { agent, token };
@@ -661,10 +662,6 @@ function quoteLines(markdown: string, indent = ""): string {
     .join("\n");
 }
 
-function hasMentionToken(text: string): boolean {
-  return /(?:^|\s)@\S+/.test(text);
-}
-
 export function formatPicksMessage(
   picks: PickItem[],
   note = "",
@@ -676,10 +673,10 @@ export function formatPicksMessage(
 
   let mentionHeader = "";
   let bodyNote = trimmedNote;
-  const leadingMention = trimmedNote.match(/^(@\S+)(?:\s+([\s\S]*))?$/);
-  if (leadingMention) {
-    mentionHeader = leadingMention[1];
-    bodyNote = (leadingMention[2] ?? "").trim();
+  const mention = recipientMention(trimmedNote, (name) => (name === recipientToken ? name : null));
+  if (mention) {
+    mentionHeader = `@${mention.token}`;
+    bodyNote = withoutMention(trimmedNote, mention);
   }
 
   let body: string;
@@ -712,7 +709,11 @@ export function formatPicksMessage(
     body = sections.join("\n\n");
   }
 
-  if (!mentionHeader && recipientToken && hasMentionToken(body)) {
+  if (
+    !mentionHeader &&
+    recipientToken &&
+    picks.some((pick) => (pick.markdown.trim() || pick.preview).search(MENTION) !== -1)
+  ) {
     mentionHeader = `@${recipientToken}`;
   }
   return mentionHeader ? `${mentionHeader}\n\n${body}` : body;
