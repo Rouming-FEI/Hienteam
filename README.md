@@ -214,6 +214,13 @@ proposal. Enable 自动调度 and start the plan. Open the first Worker's
 session and send 提交审查. On the board, pause dispatch, accept the work
 and resume dispatch to see the independent steps start.
 
+To try an automatic review, enable 提交后自动验收 in 团队配置, select the
+code reviewer, allow at least one rework and choose 应用到项目. Send 模拟返工
+in a Worker session with a running task. Watch the board while the independent
+demo reviewer requests changes. After the Worker receives its feedback,
+send 提交审查 to see the successful review and the earlier feedback together.
+Demo reviews use simulated model replies and the actual Git whitespace check.
+
 Type `r` and Enter in the terminal to restart on the same port with the same
 history and board. Type `q` and Enter to stop and remove this run's temporary
 directory. A fresh launch starts over. A forced termination can leave the
@@ -363,6 +370,25 @@ in the panel accepts a submitted task. **退回修改** requires feedback and
 sends it to the original reporting worker, moving the task back to doing.
 **验收通过** requires confirmation. Missing, failing, cancelled, interrupted
 and stale checks require explicit manual acceptance. No merge or push occurs.
+
+**Automatic checks and independent review** are opt-in in 团队配置. Apply
+the team to start automation on future submissions, or use 启动自动验收
+on an existing review. The service runs all checks registered for the
+project sequentially, queuing submissions that share a checkout. With an
+AI role selected, a separate session receives the task, Worker report,
+check summaries and worktree diff after checks pass. 仅运行检查 skips AI.
+The review session uses the role's model, effort and instructions, and
+is archived when it finishes. The service waits for a developer to accept
+the task before releasing dependent work.
+
+自动返工上限 allows 0–3 automatic returns per task. Failed checks or a
+reviewer's change request send the relevant log or findings to the
+original Worker for another submission. Project dispatch pauses and
+capacity limits also apply to automatic rework. The task board shows
+progress while the inbox surfaces items needing a person. Use 接管验收 to
+stop automation for that submission. Changed code, an invalid verdict,
+a service interruption or exhausted retries leave the task for manual
+review. Open the review panel to read feedback history or rerun automation.
 
 Workers can still call `finish_task` with just a summary for a single
 assignment. Use `objective_id` when working on several objectives and

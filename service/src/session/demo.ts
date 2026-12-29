@@ -2,6 +2,7 @@ import { EventEmitter } from "events";
 import type { Host, HostSessionHandle, HostInfo } from "./host";
 import type { SessionConfig, SessionState } from "./claude";
 import type { PanelToolset } from "../project/tools";
+import { REVIEW_PROMPT } from "../project/review-automation";
 import { PLAN_PROMPT } from "../project/plans";
 import type { ExecutionPlan } from "../../../shared/execution-plan";
 
@@ -71,10 +72,26 @@ class DemoSession extends EventEmitter implements HostSessionHandle {
 
   async send(message: string): Promise<void> {
     const finish = this.tools?.tools.find((t) => t.name === "finish_task");
-    const report = finish && message.trim() === "提交审查";
+    const changes = message.trim() === "模拟返工";
+    const report = finish && (message.trim() === "提交审查" || changes);
     let content = finish
-      ? "本地演示 · 发送 **提交审查**，模拟向 Lead 汇报并将进行中的任务移入待审查。"
+      ? "本地演示 · 发送 **提交审查**，模拟向 Lead 汇报并将进行中的任务移入待审查。开启自动验收与 AI 审查后，可发送 **模拟返工** 体验修改流程。"
       : "本地演示 · 打开待办中心的 **mobile panels** 会话，发送 **提交审查** 体验任务流转。";
+    if (message.startsWith(REVIEW_PROMPT + "\n")) {
+      content = JSON.stringify(
+        message.includes("演示请求返工")
+          ? {
+              verdict: "changes",
+              summary: "本地演示 · 需要补充失败场景。",
+              issues: ["补充失败时的提示与重试步骤，并在汇报中说明验证结果。"],
+            }
+          : {
+              verdict: "pass",
+              summary: "本地演示 · 模拟独立审查通过，未调用真实模型。",
+              issues: [],
+            },
+      );
+    }
     if (!finish && message.startsWith(PLAN_PROMPT + "\n"))
       content = JSON.stringify(examplePlan(message));
     if (message.startsWith("[From session ")) {
@@ -83,7 +100,9 @@ class DemoSession extends EventEmitter implements HostSessionHandle {
     this.isRunning = true;
     try {
       if (report) {
-        const summary = "本地演示 · 模拟提交审查，未运行模型或修改代码。";
+        const summary = changes
+          ? "本地演示请求返工 · 未覆盖失败场景。"
+          : "本地演示 · 模拟提交审查，未运行模型或修改代码。";
         const result = await finish.handler({ summary, all_tasks: true });
         this.emit("event", {
           kind: "tool_use",

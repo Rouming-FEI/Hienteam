@@ -136,8 +136,11 @@ Acceptance criteria
   and reconnects for double counting before adding budgets or model routing.
 - **Scheduling and Git.** Plans can opt into dependency-based dispatch with a project-wide
   concurrency limit, existing start spacing and manual acceptance. Team templates configure the
-  Worker profiles for new plans. New Workers share the project directory. Check overlapping edits,
-  ownership, cancellation and retry limits before adding automatic review or rework.
+  Worker profiles for new plans. New Workers share the project directory. Account for overlapping
+  edits when reviewing the whole checkout.
+- **Automatic review.** A project can run configured tests and independent AI review on submission.
+  The original Worker can receive up to three automatic returns. Developers can take over a review
+  and retain the final decision. Recheck the checkout before acting on review feedback.
 - **Project memory.** Start with existing notes, context timestamps, commit references and searchable
   history. Measure retrieval on real past decisions and check stale references before adding another
   index. Defer direct worker messaging, a team graph and desktop packaging until a trial shows need.
