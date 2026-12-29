@@ -12,6 +12,7 @@ import { checkWorkspaceMembership, onHistoryRecovery } from "../workspace/state"
 import type { Workspace } from "../workspace/workspace";
 import { ProjectStore, type Project } from "./store";
 import { dependencies, type Stamp } from "./objectives";
+import { planPrompt, readProposal, writePlan } from "./plans";
 import type { TaskRequest } from "./task-board";
 import { locate, type IssueModule, type ModuleEntry } from "./issues";
 import {
@@ -130,11 +131,54 @@ export class ProjectManager {
   }
 
   changeTask(request: TaskRequest) {
-    const { projectId, objectiveId, updatedAt } = request;
+    const { projectId } = request;
     const project = this.require(projectId);
+    if (project.archivedAt != null) throw new Error("项目已归档。");
+    if (request.action === "generatePlan" || request.action === "readPlan") {
+      const lead = this.sessions.leadOf(projectId);
+      if (!lead || lead.isArchived || !this.host.restoreWorkspace(lead))
+        throw new Error("项目 Lead 不可用，请先恢复会话。");
+      if (request.action === "readPlan")
+        return { action: request.action, ...readProposal(lead, request.planId) };
+      if (!lead.isQuiet) throw new Error("Lead 正在工作，请稍后重试或手动拆解。");
+      this.sessions.deliver(
+        lead,
+        "生成执行计划\n\n" + request.requirement,
+        { role: "panel", workspaceId: lead.id, name: "执行计划 " + request.planId },
+        planPrompt(request.requirement),
+      );
+      return { action: request.action };
+    }
+    if (request.action === "startPlan") {
+      const first = writePlan(this.registry, request);
+      const task = first.tasks[0];
+      const step = request.plan.steps.find((t) => !t.dependsOn.length)!;
+      const taskPrompt = [
+        first.title,
+        "需求：" + first.goal,
+        "你的角色：" + step.role,
+        "仅执行当前任务：" + task.text,
+        `完成后调用 finish_task，objective_id=${first.id}，task_id=${task.id}。其余任务由用户另行派发。`,
+      ].join("\n\n");
+      try {
+        this.startSession(projectId, {
+          title: first.title,
+          cwd: ".",
+          task: taskPrompt,
+          objectiveId: first.id,
+          taskId: task.id,
+        });
+      } catch {
+        return {
+          action: request.action,
+          warning: "计划已写入，首项启动失败。请在任务看板中手动分配。",
+        };
+      }
+      return { action: request.action };
+    }
+    const { objectiveId, updatedAt } = request;
     const o = this.registry.objective(projectId, objectiveId);
     if (
-      project.archivedAt != null ||
       o.archived ||
       o.updatedAt !== updatedAt ||
       (o.status !== "active" && !(request.action === "create" && o.status === "done"))
@@ -727,8 +771,15 @@ export class ProjectManager {
       this.host.removeWorkspace(w.id);
       throw e;
     }
-    const delay = this.scheduler.spaceStart(w);
-    this.sessions.deliver(w, a.task, ...this.sessions.fromLead(projectId, a.task));
+    let delay: number;
+    try {
+      delay = this.scheduler.spaceStart(w);
+      this.sessions.deliver(w, a.task, ...this.sessions.fromLead(projectId, a.task));
+    } catch (error) {
+      if (objective) this.objectives.saveObjective(projectId, objective);
+      this.host.removeWorkspace(w.id);
+      throw error;
+    }
     const started = `Started session ${w.id} ("${a.title}") in ${cwd} on ${model}.`;
     return delay === 0
       ? started

@@ -2,6 +2,48 @@ import { EventEmitter } from "events";
 import type { Host, HostSessionHandle, HostInfo } from "./host";
 import type { SessionConfig, SessionState } from "./claude";
 import type { PanelToolset } from "../project/tools";
+import { PLAN_PROMPT } from "../project/plans";
+import type { ExecutionPlan } from "../../../shared/execution-plan";
+
+function examplePlan(prompt: string): ExecutionPlan {
+  const requirement = prompt.split("\n需求：\n").at(-1)!.trim();
+  const [subject, ...features] = requirement
+    .split(/，?支持|，?包括|[、，,；;\n]|以及|和/)
+    .map((s) => s.replace(/[。.!！]$/, "").trim())
+    .filter(Boolean);
+  const title = (subject || requirement).slice(0, 32);
+  const parts = features.length
+    ? features.slice(0, 5)
+    : [title + "的核心逻辑", title + "的操作界面"];
+  const work = parts.map((part, i) => ({
+    id: "t" + (i + 2),
+    text: "实现" + part.slice(0, 80),
+    role: /页面|界面|样式|按钮|布局/.test(part)
+      ? "前端开发"
+      : /接口|服务|存储|认证/.test(part)
+        ? "后端开发"
+        : "全栈开发",
+    dependsOn: ["t1"],
+  }));
+  return {
+    title,
+    steps: [
+      {
+        id: "t1",
+        text: "明确「" + title + "」的交互流程和验收条件",
+        role: "架构师",
+        dependsOn: [],
+      },
+      ...work,
+      {
+        id: "t" + (work.length + 2),
+        text: "联调并验证「" + title + "」的主要场景",
+        role: "测试工程师",
+        dependsOn: work.map((t) => t.id),
+      },
+    ],
+  };
+}
 
 class DemoSession extends EventEmitter implements HostSessionHandle {
   isRunning = false;
@@ -33,6 +75,8 @@ class DemoSession extends EventEmitter implements HostSessionHandle {
     let content = finish
       ? "本地演示 · 发送 **提交审查**，模拟向 Lead 汇报并将进行中的任务移入待审查。"
       : "本地演示 · 打开待办中心的 **mobile panels** 会话，发送 **提交审查** 体验任务流转。";
+    if (!finish && message.startsWith(PLAN_PROMPT + "\n"))
+      content = JSON.stringify(examplePlan(message));
     if (message.startsWith("[From session ")) {
       content = "本地演示 · 已收到 Worker 汇报。可以在待办中心查看待审查的任务。";
     }

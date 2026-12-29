@@ -245,7 +245,7 @@ export class HttpHandler {
       let bytes = 0;
       for await (const chunk of req.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
         bytes += chunk.length;
-        if (bytes > 16384) {
+        if (bytes > (pathname === "/api/tasks" ? 65536 : 16384)) {
           req.resume();
           return json(res, 413, { error: "请求过长" });
         }
@@ -264,7 +264,7 @@ export class HttpHandler {
         if (pathname === "/api/tasks") {
           if (!this.changeTask) return json(res, 404, { error: "任务看板暂不可用。" });
           const parsed = taskRequest.safeParse(body);
-          if (!parsed.success) return json(res, 400, { error: "请检查任务名称、目标或负责人。" });
+          if (!parsed.success) return json(res, 400, { error: "请检查任务内容、角色和依赖关系。" });
           return json(res, 200, this.changeTask(parsed.data));
         }
         if (!this.reviews) return json(res, 404, { error: "任务验收暂不可用。" });
