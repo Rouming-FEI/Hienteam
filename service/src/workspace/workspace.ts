@@ -1535,7 +1535,6 @@ export class Workspace {
     if (!entry) return false;
     if (entry.session.isRunning) return false;
     if (hasWork(entry) && entry.input) entry.input.stopped = "user";
-    const resumeQueue = entry.retryPending && this.hasQueuedMessage(agentId);
     this.lifecycle.stop(entry, "reset");
     entry.session.abort();
     entry.session.sessionId = null;
@@ -1553,7 +1552,7 @@ export class Workspace {
     };
     this.settleStale(entry);
     this.pushSystemMessage(`${entry.info.avatar} **${entry.info.name}** context cleared`);
-    if (resumeQueue) this.dequeueNext(agentId);
+    if (this.hasQueuedMessage(agentId)) this.dequeueNext(agentId);
     return true;
   }
 

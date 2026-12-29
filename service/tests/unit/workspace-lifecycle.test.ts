@@ -107,6 +107,23 @@ function makeWorkspace(cb: Partial<WorkspaceCallbacks> = {}) {
 }
 
 describe("Workspace teardown", () => {
+  it("drains the queue exactly once when context is cleared immediately after abort", async () => {
+    vi.useFakeTimers();
+    const { ws, session, agent } = makeWorkspace();
+    try {
+      await ws.sendMessage("first");
+      await ws.sendMessage("second");
+      ws.abortAgent(agent.id);
+      expect(ws.clearContext(agent.id)).toBe(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(session.sent).toEqual(["first", "second"]);
+      expect(ws.hasQueuedMessage(agent.id)).toBe(false);
+    } finally {
+      ws.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it("can advance a preserved queue again if the restart save fails", async () => {
     const { ws, session, agent } = makeWorkspace();
     await ws.sendMessage("in progress");
