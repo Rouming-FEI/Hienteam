@@ -7,6 +7,7 @@ import {
   type WorkerRole,
 } from "../../../shared/teams";
 import { defaultReview, type ReviewPolicy } from "../../../shared/review";
+import { CoordinationFields } from "./Coordination";
 import { ReviewPolicyFields } from "./ReviewPolicyFields";
 import { Icon } from "../panels/Icon";
 import type { ModelOption } from "../state/useServer";
@@ -270,6 +271,7 @@ export function TeamSettings({ project, fixture, ready }: WorkProps) {
             <p>新计划的代码任务从项目当前提交创建独立分支，合并后才交付。可以在启动计划前调整。</p>
           </div>
         </div>
+        <CoordinationFields config={config} models={catalog.models} edit={edit} />
         <ReviewPolicyFields
           review={review}
           roles={config.roles}

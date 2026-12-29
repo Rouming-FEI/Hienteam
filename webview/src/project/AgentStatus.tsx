@@ -1,3 +1,4 @@
+import { CoordinationLog } from "./Coordination";
 import { useEffect, useState } from "react";
 import { formatRelative } from "../format";
 import { Icon } from "../panels/Icon";
@@ -79,6 +80,13 @@ export function AgentStatus({
         <span>{running} 个工作中</span>
         <span>{waiting} 个会话等你回复</span>
       </div>
+      <CoordinationLog
+        project={project}
+        team={team}
+        items={items}
+        ready={ready}
+        onSession={onSession}
+      />
       {!team.length && <p className="home-empty">当前项目暂无会话</p>}
       {team.map((w) => {
         const tasks = items.filter(({ task: t }) => t.session === w.id && t.state !== "done");

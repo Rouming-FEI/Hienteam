@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { livePlan } from "../../../shared/live-plan";
+import { TaskCoordination } from "./Coordination";
 import { AcceptedPreview } from "./DeliveryPreview";
 import { PlanManager } from "./PlanManager";
 import { dispatchedCount } from "../../../shared/teams";
@@ -398,6 +399,10 @@ export function TaskBoard({
                             )}
                           </div>
                         )}
+                      <TaskCoordination
+                        settings={settings}
+                        item={{ objective: o, task: t, blockedBy }}
+                      />
                       {planned && !code && <span className="task-delivery">直接交付</span>}
                       {tree && (
                         <span className="task-delivery">

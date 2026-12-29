@@ -305,6 +305,83 @@ function planApi() {
   return requests;
 }
 
+it("configures autonomous coordination and exposes the latest handoff and role response", async () => {
+  const calls: Record<string, unknown>[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((_: string, opts: RequestInit) => {
+      if (typeof opts.body !== "string") return Promise.resolve(new Response("{}"));
+      const body = JSON.parse(opts.body) as Record<string, unknown>;
+      calls.push(body);
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            action: body.action,
+            templates: [],
+            models: [{ id: "backup", label: "备用模型 A", effortLevels: [] }],
+          }),
+        ),
+      );
+    }),
+  );
+  const socket = boot();
+  click("团队配置");
+  await screen.findByRole("option", { name: "备用模型 A" });
+  fireEvent.click(screen.getByLabelText("Agent 自主协调"));
+  fireEvent.change(screen.getByLabelText("失败重试上限"), { target: { value: "2" } });
+  fireEvent.change(screen.getByLabelText("备用模型"), { target: { value: "backup" } });
+  fireEvent.change(screen.getByLabelText("提醒间隔（分钟）"), { target: { value: "15" } });
+  click("应用到项目");
+  const coordination = {
+    enabled: true,
+    reassign: true,
+    retries: 2,
+    fallbackModel: "backup",
+    stallMinutes: 15,
+  };
+  await waitFor(() =>
+    expect(calls.at(-1)).toMatchObject({ action: "configureTeam", config: { coordination } }),
+  );
+  const session = "ws-mock-w2";
+  socket.receive({
+    type: "project_updated",
+    project: {
+      ...project,
+      team: {
+        config: { ...builtInTeams[0], coordination },
+        runs: {},
+        workers: {},
+        recovery: {
+          "cli/edits": {
+            session,
+            previous: "ws-mock-w1",
+            message: "已切换备用模型",
+            handoff: "已完成前端表单",
+            at: Date.now(),
+            retries: 2,
+          },
+        },
+        assistance: {
+          "cli/edits": {
+            session,
+            helper: "ws-mock-helper",
+            role: "架构师",
+            question: "如何拆分？",
+            state: "answered",
+            answer: "拆成三个组件",
+            at: Date.now(),
+          },
+        },
+      },
+    },
+  });
+  click("Agent 状态");
+  expect(screen.getByText(/已切换备用模型/)).toBeTruthy();
+  expect(screen.getByText("已完成前端表单")).toBeTruthy();
+  expect(screen.getByText("拆成三个组件")).toBeTruthy();
+  click("任务看板");
+  expect(screen.getByText(/已切换备用模型/)).toBeTruthy();
+});
 it("configures a team, saves a reusable template and applies a role profile with model-specific effort", async () => {
   const requests: Record<string, unknown>[] = [];
   vi.stubGlobal(

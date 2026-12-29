@@ -119,6 +119,63 @@
   margin: 0;
   padding: 0;
 }
+.coordination-model {
+  grid-column: span 2;
+}
+.coordination-log {
+  padding: 14px 18px;
+  margin-bottom: 16px;
+  font-size: var(--fs-meta);
+  color: var(--text-secondary);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  overflow-wrap: anywhere;
+}
+.coordination-log header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.coordination-log header strong {
+  font-size: var(--fs-text);
+  color: var(--text-strong);
+}
+.coordination-entries {
+  margin-top: 10px;
+  max-height: 264px;
+  overflow: auto;
+}
+.coordination-log details {
+  border-top: 1px solid var(--divider);
+  padding-block: 9px;
+}
+.coordination-log summary,
+.task-automation summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.coordination-log p,
+.task-automation p {
+  white-space: pre-wrap;
+  margin: 7px 0;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+.coordination-log details div {
+  margin-top: 8px;
+}
+.coordination-log .work-link {
+  margin-right: 14px;
+}
+@media (max-width: 970px) {
+  .team-review.coordination-fields > div,
+  .coordination-fields .coordination-model {
+    grid-column: 1/-1;
+  }
+}
 .team-review select {
   background: var(--bg-primary);
 }

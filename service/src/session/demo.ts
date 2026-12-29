@@ -72,11 +72,17 @@ class DemoSession extends EventEmitter implements HostSessionHandle {
 
   async send(message: string): Promise<void> {
     const finish = this.tools?.tools.find((t) => t.name === "finish_task");
+    const assist = this.tools?.tools.find((t) => t.name === "request_role_help");
+    const handoff = this.tools?.tools.find((t) => t.name === "request_handoff");
     const changes = message.trim() === "模拟返工";
     const report = finish && (message.trim() === "提交审查" || changes);
     let content = finish
       ? "本地演示 · 发送 **提交审查**，模拟向 Lead 汇报并将进行中的任务移入待审查。开启自动验收与 AI 审查后，可发送 **模拟返工** 体验修改流程。"
       : "本地演示 · 打开待办中心的 **mobile panels** 会话，发送 **提交审查** 体验任务流转。";
+    if (assist && handoff)
+      content += " 发送 **模拟协助** 请测试工程师提供建议，发送 **模拟交接** 由新 Worker 继续。";
+    if (message.includes("仅提供分析建议，不修改文件、不接管任务。"))
+      content = "本地演示 · 测试建议：先验证正常提交，再覆盖重复操作和请求失败后的重试。";
     if (message.startsWith(REVIEW_PROMPT + "\n")) {
       content = JSON.stringify(
         message.includes("演示请求返工")
@@ -99,7 +105,15 @@ class DemoSession extends EventEmitter implements HostSessionHandle {
     }
     this.isRunning = true;
     try {
-      if (report) {
+      if (assist && message.trim() === "模拟协助") {
+        content = await assist
+          .handler({ role: "测试工程师", question: "请提供本任务的验收建议。" })
+          .catch((e: Error) => e.message);
+      } else if (handoff && message.trim() === "模拟交接") {
+        content = await handoff
+          .handler({ summary: "本地演示已梳理需求，请继续实现并核对验收标准。" })
+          .catch((e: Error) => e.message);
+      } else if (report) {
         const summary = changes
           ? "本地演示请求返工 · 未覆盖失败场景。"
           : "本地演示 · 模拟提交审查，未运行模型或修改代码。";
