@@ -19,6 +19,7 @@ function workerState(w: Workspace) {
 }
 
 export function TaskEditor({
+  runs,
   edit,
   projectId,
   objectives,
@@ -27,6 +28,7 @@ export function TaskEditor({
   onClose,
   onSaved,
 }: {
+  runs?: import("../../../shared/teams").ProjectTeam["runs"];
   edit: EditTask;
   projectId: string;
   objectives: Objective[];
@@ -86,7 +88,10 @@ export function TaskEditor({
     setError("");
     const fields =
       edit.action === "create"
-        ? { text: text.trim() }
+        ? {
+            text: text.trim(),
+            asStep: runs?.[objective.area]?.roles[objective.id] ? true : undefined,
+          }
         : { taskId: edit.task.id, ...(edit.action === "assign" && { sessionId }) };
     try {
       const response = await fetch("./api/tasks", {
@@ -149,7 +154,11 @@ export function TaskEditor({
                 ))}
               </select>
             </label>
-            {objective.status === "done" && <p>添加任务将重新开启这个目标。</p>}
+            {runs?.[objective.area]?.roles[objective.id] ? (
+              <p>将作为计划的新步骤，沿用所选任务的角色，在该目标交付后按计划调度。</p>
+            ) : (
+              objective.status === "done" && <p>添加任务将重新开启这个目标。</p>
+            )}
             <label>
               任务名称
               <input

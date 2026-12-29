@@ -504,7 +504,7 @@ it("opts into automatic dispatch and pauses only the selected project from the b
       },
     },
   });
-  click("暂停调度");
+  click("暂停项目调度");
   await waitFor(() =>
     expect(requests[1]).toMatchObject({
       action: "pauseDispatch",
@@ -512,6 +512,134 @@ it("opts into automatic dispatch and pauses only the selected project from the b
       paused: true,
     }),
   );
+});
+
+function runningPlan() {
+  const calls = planApi(),
+    socket = boot(),
+    area = "plan-abcdefgh";
+  const first = project.objectives.find((o) => o.id === "cli/edits")!;
+  if (!("tasks" in first)) throw Error();
+  const objectives = planned.steps.slice(0, 2).map((t, i) => ({
+    ...first,
+    area,
+    id: area + "/" + t.id,
+    status: i ? "active" : "done",
+    title: planned.title + " · " + (i + 1) + " " + t.role,
+    goal: "支持登录",
+    dependsOn: i ? [area + "/t1"] : [],
+    decisions: [],
+    sessions: [],
+    tasks: [{ id: "t1", text: t.text, state: i ? "todo" : "done" }],
+  }));
+  const roles = Object.fromEntries(objectives.map((o, i) => [o.id, planned.steps[i].role]));
+  const update = (state?: string, revision = 1) =>
+    socket.receive({
+      type: "project_updated",
+      project: {
+        ...project,
+        objectives,
+        team: {
+          config: builtInTeams[0],
+          workers: {},
+          paused: false,
+          runs: {
+            [area]: {
+              roles,
+              automatic: true,
+              state,
+              revision,
+              profiles: builtInTeams[0].roles,
+              held: { [area + "/t2"]: "上次启动失败" },
+            },
+          },
+        },
+      },
+    });
+  update();
+  click("执行计划");
+  click(/账号登录.*已完成/);
+  return { update, calls };
+}
+
+it("appends from the board as a scheduled step and keeps legacy objective creation distinct", async () => {
+  const { calls } = runningPlan();
+  click("新建任务");
+  fireEvent.change(screen.getByLabelText("任务名称"), { target: { value: "接口检查" } });
+  click("创建任务");
+  await waitFor(() =>
+    expect(calls[0]).toMatchObject({ action: "create", asStep: true, text: "接口检查" }),
+  );
+});
+it("pauses a single plan and requires confirmation before cancelling", async () => {
+  const { calls, update } = runningPlan();
+  click("暂停计划");
+  await waitFor(() =>
+    expect(calls[0]).toMatchObject({
+      action: "controlPlan",
+      operation: "pause",
+      area: "plan-abcdefgh",
+    }),
+  );
+  update("paused");
+  expect(button("恢复计划")).toBeTruthy();
+  click("管理计划");
+  click("取消计划");
+  expect(calls).toHaveLength(1);
+  click("确认取消计划");
+  await waitFor(() =>
+    expect(calls[1]).toMatchObject({ action: "controlPlan", operation: "cancel" }),
+  );
+  update("cancelled");
+  expect(screen.queryByRole("button", { name: "恢复计划" })).toBeNull();
+});
+
+it("edits the task graph, reviews downstream impact and saves only after preview", async () => {
+  const { calls } = runningPlan();
+  click("管理计划");
+  expect(screen.getByLabelText<HTMLInputElement>("任务 1").disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText("当前需求"), { target: { value: "新增短信登录" } });
+  click("追加复查");
+  click("上移任务 3");
+  fireEvent.change(screen.getByLabelText("角色 3"), { target: { value: "前端开发" } });
+  click("添加任务");
+  fireEvent.change(screen.getByLabelText("任务 4"), { target: { value: "验证短信登录" } });
+  click("前置任务 4");
+  fireEvent.click(screen.getByLabelText("任务 4 依赖 3"));
+  click("预览调整");
+  expect(calls).toHaveLength(0);
+  click("确认保存");
+  await waitFor(() =>
+    expect(calls[0]).toMatchObject({
+      action: "revisePlan",
+      requirement: "新增短信登录",
+      plan: {
+        steps: [
+          { id: "t1" },
+          { id: "t3", dependsOn: ["t1"] },
+          { id: "t2", role: "前端开发", dependsOn: ["t1", "t3"] },
+          { id: "t4", dependsOn: ["t2"] },
+        ],
+      },
+    }),
+  );
+});
+
+it("keeps Lead replanning as a draft and detects concurrent plan changes", async () => {
+  const { calls, update } = runningPlan();
+  click("管理计划");
+  click("重新规划");
+  fireEvent.change(screen.getByLabelText("调整原因"), { target: { value: "登录验证失败" } });
+  click("请 Lead 重新规划");
+  await screen.findByRole("button", { name: "撤销重新规划" });
+  expect(calls[0]).toMatchObject({ action: "generatePlan", replan: { reason: "登录验证失败" } });
+  expect(calls.map((r) => r.action)).toEqual(["generatePlan", "readPlan"]);
+  expect(screen.getByLabelText<HTMLInputElement>("任务 1").value).toBe("设计登录流程");
+  click("撤销重新规划");
+  expect(screen.getByLabelText<HTMLInputElement>("任务 2").value).toBe("登录界面");
+  update(undefined, 2);
+  expect(screen.getByRole("button", { name: "载入最新计划" })).toBeTruthy();
+  expect((button("预览调整") as HTMLButtonElement).disabled).toBe(true);
 });
 
 it("starts direct steps manually and shows missing prerequisites before dispatch", async () => {
@@ -565,7 +693,7 @@ it("starts direct steps manually and shows missing prerequisites before dispatch
   update(true);
   click("执行计划");
   click(/手动计划.*已完成/);
-  expect(screen.queryByRole("button", { name: "暂停调度" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /暂停(项目)?调度/ })).toBeNull();
   expect(screen.queryByRole("button", { name: "启动独立工作树" })).toBeNull();
   expect(screen.getByText(/absent\/t2（不可用）、旧版设计（已放弃）/)).toBeTruthy();
   update(false);

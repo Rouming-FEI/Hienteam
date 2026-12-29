@@ -262,6 +262,110 @@
   font-size: var(--fs-meta);
   margin-top: 5px;
 }
+.manage-plan .manage-head {
+  position: sticky;
+  z-index: 2;
+  top: calc(-1 * var(--section));
+  background: var(--bg-primary);
+  margin: 0 0 22px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+.manage-head strong {
+  font-size: var(--fs-name);
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+.manage-head .manage-danger,
+.manage-plan .manage-danger,
+.step-state span:not([data-locked="true"]) {
+  color: var(--warning);
+}
+.manage-plan .plan-replace {
+  margin: 0 0 18px;
+}
+.manage-plan .plan-entry {
+  padding: 10px 0 12px;
+  margin: 0;
+  border-top: 1px solid var(--border);
+}
+.manage-plan .plan-labels {
+  margin-bottom: 8px;
+}
+.step-state {
+  display: flex;
+  align-items: center;
+  min-height: 25px;
+  padding-left: 32px;
+  gap: 12px;
+  font-size: var(--fs-meta);
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+}
+.step-state span {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+.step-state button:enabled:hover {
+  color: var(--accent);
+}
+.step-state button:disabled,
+.manage-plan .plan-delete:disabled {
+  opacity: 0.35;
+}
+.manage-plan .plan-row input:disabled,
+.manage-plan .plan-row button:disabled {
+  color: var(--text-muted);
+  border-color: var(--border);
+}
+.manage-side {
+  min-width: 0;
+  display: grid;
+  gap: 16px;
+}
+.manage-replan,
+.manage-impact,
+.manage-preview {
+  padding: 18px;
+  border-radius: var(--radius-panel);
+  background: var(--bg-secondary);
+  margin-top: 14px;
+  overflow-wrap: anywhere;
+}
+.manage-replan textarea {
+  background: var(--bg-elevated);
+}
+.manage-preview {
+  margin-top: 0;
+}
+.manage-plan p,
+.manage-preview li {
+  color: var(--text-secondary);
+  line-height: 1.65;
+  margin: 6px 0;
+}
+.manage-preview ul {
+  padding-left: 20px;
+}
+.manage-preview .plan-actions {
+  margin-top: 20px;
+}
+.manage-impact {
+  margin-top: 0;
+  border: 1px solid var(--border-strong);
+}
+.manage-impact h2 {
+  font-size: var(--fs-name);
+  margin: 0;
+  color: var(--warning);
+}
+.manage-impact > div {
+  padding-top: 12px;
+  font-size: var(--fs-meta);
+}
+.manage-impact p {
+  margin: 5px 0;
+}
 @media (max-width: 1120px) {
   .plan-wrap {
     grid-template-columns: minmax(0, 1fr);

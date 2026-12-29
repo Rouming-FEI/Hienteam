@@ -35,7 +35,7 @@ export async function request<T = PlanReply>(
   return reply;
 }
 
-function nextId() {
+export function nextId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 }
 function restore(key: string): Draft {

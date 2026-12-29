@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { livePlan } from "../../../shared/live-plan";
+import { PlanManager } from "./PlanManager";
 import { dispatchedCount } from "../../../shared/teams";
 import { hasAssignment } from "../../../shared/progress";
 import { formatRelative } from "../format";
@@ -31,6 +33,7 @@ export function TaskBoard({
 }) {
   const now = useWorkTime();
   const objectives = filter ? allObjectives.filter((o) => o.area === filter.area) : allObjectives;
+  const [managing, manage] = useState(false);
   const [query, setQuery] = useState("");
   const [mobileLane, setMobileLane] = useState("");
   const [goal, setGoal] = useState("");
@@ -69,7 +72,12 @@ export function TaskBoard({
   const [error, setError] = useState("");
   const settings = project.team;
   const current = filter && settings?.runs[filter.area];
-  const automatic = !!settings && Object.values(settings.runs).some((run) => run.automatic);
+  const live =
+    filter && current && settings ? livePlan(filter.area, settings, dependencies) : undefined;
+  const cancelled = current?.state === "cancelled";
+  const automatic =
+    !!settings &&
+    Object.values(settings.runs).some((run) => run.automatic && run.state !== "cancelled");
   const count = settings ? dispatchedCount(settings, dependencies) : 0;
   const full = !!settings && count >= settings.config.concurrency;
   const parents = new Map(dependencies.map((o) => [o.id, o]));
@@ -85,6 +93,17 @@ export function TaskBoard({
       setPending(false);
     }
   }
+  if (managing && live && current && !cancelled)
+    return (
+      <PlanManager
+        projectId={project.id}
+        source={live}
+        run={current}
+        lead={!!project.leadWorkspaceId}
+        disabled={disabled}
+        close={() => manage(false)}
+      />
+    );
   return (
     <section className="task-board" aria-label="项目任务">
       {error && (
@@ -95,9 +114,40 @@ export function TaskBoard({
       {(filter || automatic || settings?.paused) && (
         <div className="plan-current" role="status">
           <Icon name="network" />
-          <strong>{filter?.title ?? "项目调度"}</strong>
+          <strong>{current?.title ?? filter?.title ?? "项目调度"}</strong>
+          {cancelled ? (
+            <span>计划已取消</span>
+          ) : (
+            live &&
+            current && (
+              <>
+                {current.state === "paused" && <span>计划已暂停</span>}
+                <button
+                  className="home-button"
+                  disabled={disabled || pending}
+                  onClick={() => manage(true)}
+                >
+                  管理计划
+                </button>
+                <button
+                  className="home-button"
+                  disabled={disabled || pending}
+                  title="仅控制本计划的新派发与自动返工，正在执行的任务继续运行"
+                  onClick={() =>
+                    void control("controlPlan", {
+                      area: live.area,
+                      basis: live.basis,
+                      operation: current.state === "paused" ? "resume" : "pause",
+                    })
+                  }
+                >
+                  {current.state === "paused" ? "恢复计划" : "暂停计划"}
+                </button>
+              </>
+            )
+          )}
           {filter?.warning && <span>{filter.warning}</span>}
-          {filter && (
+          {filter && !cancelled && (
             <button
               type="button"
               className="work-link"
@@ -109,23 +159,31 @@ export function TaskBoard({
               {current?.automatic ? "转为手动派发" : "开启自动调度"}
             </button>
           )}
-          {settings && (!filter || current?.automatic) && (automatic || settings.paused) && (
-            <>
-              <span className={settings.paused ? undefined : "dispatch-active"}>
-                {settings.paused ? "项目调度已暂停" : "自动调度中"} · {count} /{" "}
-                {settings.config.concurrency} 执行中
-              </span>
-              <button
-                type="button"
-                className="home-button"
-                disabled={disabled || pending}
-                title="暂停新任务派发，已派发的任务继续执行"
-                onClick={() => void control("pauseDispatch", { paused: !settings.paused })}
-              >
-                {settings.paused ? "继续调度" : "暂停调度"}
-              </button>
-            </>
-          )}
+          {settings &&
+            (!filter || (current?.automatic && !current.state)) &&
+            (automatic || settings.paused) && (
+              <>
+                <span className={settings.paused ? undefined : "dispatch-active"}>
+                  {settings.paused ? "项目调度已暂停" : "自动调度中"} · {count} /{" "}
+                  {settings.config.concurrency} 执行中
+                </span>
+                <button
+                  type="button"
+                  className="home-button"
+                  disabled={disabled || pending}
+                  title="暂停新任务派发，已派发的任务继续执行"
+                  onClick={() => void control("pauseDispatch", { paused: !settings.paused })}
+                >
+                  {filter
+                    ? settings.paused
+                      ? "继续项目调度"
+                      : "暂停项目调度"
+                    : settings.paused
+                      ? "继续调度"
+                      : "暂停调度"}
+                </button>
+              </>
+            )}
           {filter && (
             <button
               type="button"
@@ -206,8 +264,12 @@ export function TaskBoard({
         <button
           className="home-button home-primary"
           type="button"
-          disabled={disabled || !objectives.length}
-          onClick={() => setEdit({ action: "create", objective: selected ?? objectives[0] })}
+          disabled={disabled || !objectives.length || cancelled}
+          onClick={() => {
+            const objective =
+              selected ?? objectives.find((o) => settings?.runs[o.area]?.state !== "cancelled");
+            if (objective) setEdit({ action: "create", objective });
+          }}
         >
           <Icon name="plus" />
           新建任务
@@ -216,6 +278,7 @@ export function TaskBoard({
       {fixture ? (
         <p className="work-note">静态预览仅供浏览。</p>
       ) : (
+        !cancelled &&
         !objectives.length && <p className="work-note">请先联系 Lead 创建目标，再添加任务。</p>
       )}
       <nav className="task-switch" aria-label="任务状态">
@@ -336,7 +399,7 @@ export function TaskBoard({
                       {t.state === "todo" && held ? (
                         <div className="task-blocked">
                           {held}
-                          {scheduled && !paused && (
+                          {scheduled && !paused && !run?.state && (
                             <button
                               type="button"
                               className="work-link"
@@ -349,6 +412,7 @@ export function TaskBoard({
                         </div>
                       ) : (
                         scheduled &&
+                        !run?.state &&
                         t.state === "todo" &&
                         !blocked &&
                         !paused && (
@@ -388,7 +452,11 @@ export function TaskBoard({
                         <span title={new Date(o.updatedAt).toLocaleString()}>
                           目标更新 {formatRelative(o.updatedAt, now)}
                         </span>
-                        {dispatch && !blocked && (code || (planned && !scheduled)) && !paused ? (
+                        {dispatch && run?.state ? (
+                          <span className="task-paused">
+                            {run.state === "paused" ? "计划已暂停" : "计划已取消"}
+                          </span>
+                        ) : dispatch && !blocked && (code || (planned && !scheduled)) && !paused ? (
                           scheduled ? (
                             <span className="task-delivery">{held ? "等待重试" : "自动派发"}</span>
                           ) : (
@@ -456,7 +524,10 @@ export function TaskBoard({
         <TaskEditor
           edit={edit}
           projectId={project.id}
-          objectives={objectives}
+          runs={settings?.runs}
+          objectives={objectives.filter(
+            (o) => settings?.runs[o.area]?.state !== "cancelled" || edit.action !== "create",
+          )}
           workers={workers.filter((w) => {
             const key = edit.action === "assign" ? edit.objective.id + "/" + edit.task.id : "";
             const own = settings?.trees?.[key];

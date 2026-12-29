@@ -5,18 +5,21 @@ import {
   type ExecutionPlan,
   type PlanStep,
 } from "../../../shared/execution-plan";
-import { builtInTeams } from "../../../shared/teams";
+import { builtInTeams, type ProjectTeam } from "../../../shared/teams";
+import { nextStep, type LivePlan } from "../../../shared/live-plan";
 import { Icon } from "../panels/Icon";
 import type { Objective } from "../state/useServer";
 import type { usePlanDraft, StartedPlan } from "./usePlanDraft";
 import type { WorkProps } from "./work";
 
-function StepList({
+export function StepList({
+  live,
   worktrees,
   plan,
   defaultRole,
   onChange,
 }: {
+  live?: LivePlan;
   worktrees: boolean;
   plan: ExecutionPlan;
   defaultRole: string;
@@ -35,8 +38,21 @@ function StepList({
     );
     setExpanded("");
   }
+  function adjacent(i: number, direction: number) {
+    let j = i + direction;
+    while (steps[j] && live?.locked[steps[j].id]) j += direction;
+    return j;
+  }
+  function move(i: number, delta: number) {
+    const order = [...steps];
+    const j = adjacent(i, delta);
+    [order[i], order[j]] = [steps[j], steps[i]];
+    replace(order);
+  }
   function add() {
-    const id = "t" + (1 + Math.max(...steps.map((s) => Number(s.id.slice(1)))));
+    const id = live
+      ? nextStep(live, plan)
+      : "t" + (1 + Math.max(...steps.map((s) => Number(s.id.slice(1)))));
     setExpanded("");
     replace([...steps, { id, text: "", role: defaultRole, dependsOn: [] }]);
   }
@@ -68,14 +84,41 @@ function StepList({
       </div>
       {steps.map((t, i) => {
         const number = i + 1;
+        const fixed = live?.locked[t.id];
         const dependencies = steps.flatMap((other, index) =>
           t.dependsOn.includes(other.id) ? [index + 1] : [],
         );
         return (
           <div key={t.id} className="plan-entry">
+            {live && (
+              <div className="step-state">
+                <span data-locked={!!fixed}>{fixed || live.held[t.id] || "待派发"}</span>
+                {!fixed && (
+                  <>
+                    <button
+                      type="button"
+                      aria-label={"上移任务 " + number}
+                      onClick={() => move(i, -1)}
+                      disabled={adjacent(i, -1) < 0}
+                    >
+                      ↑ 上移
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={"下移任务 " + number}
+                      onClick={() => move(i, 1)}
+                      disabled={adjacent(i, 1) >= steps.length}
+                    >
+                      ↓ 下移
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
             <div className="plan-row">
               <span className="plan-index">{number}</span>
               <input
+                disabled={!!fixed}
                 aria-label={"任务 " + number}
                 value={t.text}
                 placeholder="描述交付结果"
@@ -84,6 +127,7 @@ function StepList({
                 onChange={(e) => patch(t.id, { text: e.target.value })}
               />
               <input
+                disabled={!!fixed}
                 list="plan-roles"
                 aria-label={"角色 " + number}
                 value={t.role}
@@ -95,7 +139,7 @@ function StepList({
                 type="button"
                 aria-label={"前置任务 " + number}
                 className="plan-deps"
-                disabled={steps.length === 1}
+                disabled={!!fixed || steps.length === 1}
                 aria-expanded={expanded === t.id}
                 onClick={() => setExpanded(expanded === t.id ? "" : t.id)}
               >
@@ -105,7 +149,11 @@ function StepList({
               <button
                 type="button"
                 className="plan-delete"
-                disabled={steps.length === 1}
+                disabled={
+                  !!fixed ||
+                  steps.length === 1 ||
+                  steps.some((other) => live?.locked[other.id] && other.dependsOn.includes(t.id))
+                }
                 aria-label={"删除任务 " + number}
                 onClick={() => remove(t.id)}
               >
@@ -118,6 +166,7 @@ function StepList({
                   <input
                     type="checkbox"
                     aria-label={"任务 " + number + " 直接交付"}
+                    disabled={!!fixed}
                     checked={!!t.direct}
                     onChange={(e) => patch(t.id, { direct: e.target.checked })}
                   />
@@ -157,7 +206,7 @@ function StepList({
   );
 }
 
-function Sequence({ layers, steps }: { layers: PlanStep[][] | null; steps: PlanStep[] }) {
+export function Sequence({ layers, steps }: { layers: PlanStep[][] | null; steps: PlanStep[] }) {
   return (
     <section className="plan-sequence" aria-label="执行顺序">
       <h2>
@@ -196,10 +245,12 @@ function Sequence({ layers, steps }: { layers: PlanStep[][] | null; steps: PlanS
 }
 
 function PreviousPlans({
+  runs,
   objectives,
   open,
 }: {
   objectives: Objective[];
+  runs?: ProjectTeam["runs"];
   open: (plan: StartedPlan) => void;
 }) {
   const groups = new Map<string, Objective[]>();
@@ -209,17 +260,23 @@ function PreviousPlans({
     list.push(o);
     groups.set(o.area, list);
   }
+  for (const [area, run] of Object.entries(runs ?? {})) {
+    if (run.state === "cancelled" && run.title && !groups.has(area)) groups.set(area, []);
+  }
   if (!groups.size) return null;
   return (
     <section className="plan-history">
       <h2>已启动的计划</h2>
       {[...groups].map(([area, group]) => {
-        const title = group[0].title.split(" · ").slice(0, -1).join(" · ") || group[0].title;
+        const run = runs?.[area];
+        const title =
+          run?.title || group[0].title.split(" · ").slice(0, -1).join(" · ") || group[0].title;
         const tasks = group.flatMap((o) => o.tasks.filter((t) => t.state !== "dropped"));
         return (
           <button type="button" key={area} onClick={() => open({ area, title })}>
             <Icon name="layers" />
             <strong>{title}</strong>
+            {run?.state && <span>{run.state === "paused" ? "已暂停" : "已取消"}</span>}
             <span>
               {tasks.filter((t) => t.state === "done").length} / {tasks.length} 已完成
             </span>
@@ -447,7 +504,7 @@ export function ExecutionPlanner({
               </div>
             </fieldset>
           ) : (
-            <PreviousPlans objectives={objectives} open={onStarted} />
+            <PreviousPlans runs={project.team?.runs} objectives={objectives} open={onStarted} />
           )}
         </div>
         {plan && <Sequence layers={layers ?? null} steps={plan.steps} />}
