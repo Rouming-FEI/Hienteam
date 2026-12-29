@@ -141,6 +141,12 @@ Acceptance criteria
   merging one leaves the dependent blocked, merging both releases it with both commits, and a
   direct report needs no merge. Restart with a pending merge, return a changed revision for
   review, and verify that reclaiming an idle checkout preserves its branch and accepted patch.
+- **Project activity.** Follow [the timeline](../README.md#project-activity)
+  while a second client starts a plan and returns a failed check for rework.
+  Leave the overview, complete an assignment, and return. Compare the catch-up
+  view with today's deliveries. Review the weekly Markdown handoff, reload and
+  confirm that a pending merge only counts after integration. A failed dispatch
+  should leave the previous review intact and add no execution event.
 - **Plan changes.** Pause just one of two automatic plans. Reorder its queue, replace a role
   and add a prerequisite from the board. Check that a second client cannot apply an older
   draft. Replan after a failed dispatch and inspect the proposed edits before applying them.

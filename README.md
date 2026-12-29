@@ -51,11 +51,14 @@ them.
 
 ## The panel
 
-- **Project home** — the web app opens on the last active project. Check
-  progress, filter active objectives by stage, see the team's agents and
-  open a session when needed. Phones show the team first. Select an
-  objective to inspect its tasks and dependencies on the board. Direct
-  links using `?ws=<id>` still open the conversation.
+- **Project home (项目概览)** — the web app opens on the last active project.
+  Each active plan shows progress, assignments, dependencies and the next
+  step. Expand its tasks, pause or resume dispatch, or use 查看详情 to open
+  the filtered task board. Independent objectives keep their stage filter.
+  Select a task to inspect it or open a team session. Direct links using
+  `?ws=<id>` still open the conversation.
+- **Project activity (项目动态)** — read the [work summary](#project-activity)
+  and open the tasks behind plan changes, reports, checks and deliveries.
 - **Task board (任务看板)** — search and filter individual tasks across
   active and completed objectives. Add a task to an objective and dispatch it
   to an idle Worker. Pausing a task stops its turn and keeps the workspace.
@@ -342,6 +345,27 @@ Operating-system enforcement depends on the installed sandbox. These settings
 do not restrict file reads to the workspace, control third-party MCP services,
 or sandbox the server, browser, Claude, Cursor or agy. Limit access to trusted
 users and keep sensitive files outside the service account's reach.
+
+### Project activity
+
+Open **项目概览 → 工作摘要** or **项目动态**. Select **离开期间**, **今天**,
+**本周** or **全部动态**. The timeline filter only affects the event list.
+Choose **复制日报** or **复制周报** to copy a Markdown handoff for the selected
+period. Days start at local midnight and weeks start on Monday.
+
+- The browser remembers the last loaded event for each project when you leave
+  the overview and activity views or hide the page. On return, **离开期间**
+  ends at the latest event at that point. New events arriving while you read
+  appear under **今天** and **全部动态**. First visits have no prior checkpoint.
+- A Worker submission, a failed check and a return for changes are separate
+  events. Acceptance that still requires a merge counts as **待合并**. The
+  delivery count increases on completion or successful integration. Current
+  blockers and next steps always reflect the live board, even on a weekly report.
+- The server retains the latest 1,200 events per project in `timeline.json`,
+  beginning with changes made after the feature was installed. Event text is
+  limited to 360 characters per field. The summary uses recorded events and
+  current tasks locally, without a model call. Older activity is not inferred
+  from file modification times. Earlier versions ignore the separate file.
 
 ### Project decisions
 
