@@ -1,0 +1,150 @@
+# Hienteam development plan
+
+**Draft for the fork at `70b32e5`.** The first user is one developer managing several projects from a
+Windows workstation. Keep the existing web and mobile clients. Use Codex for the first live trial and
+keep the other adapters working. Revisit these choices after the trial.
+
+The first release should answer three questions from one place. Which worker needs me? Which decision
+is open? What work is ready to inspect? The next release should show what was actually checked before
+the developer accepts a change.
+
+## 1. First milestone — project home and a cross-project inbox
+
+Open [project home](../webview/src/project/ProjectHome.tsx) on the last selected live project.
+Show active objectives with their task progress, team sessions with agent status and pending
+items scoped to the current project. On phones, show the team first. Keep cross-project items
+in the global inbox. Use the board's dependency and progress rules, excluding dropped tasks
+and showing a dash for objectives without tasks. The overview initially shows six objectives
+and three team sessions, with controls to expand each list.
+
+Use `?project=<id>` to link to a project and preserve `?ws=<id>` for direct session links.
+Opening the overview leaves unread counts and drafts intact. Independent sessions and archived
+conversations remain accessible through the session directory.
+
+Build this entirely in the webview. The [server](../service/src/server/server.ts) already sends
+workspaces and projects on connection. The [workspace reducer](../webview/src/state/workspaceReducer.ts)
+and [project reducer](../webview/src/state/projectReducer.ts) keep them current. Derive the inbox from
+these snapshots, including after reconnect. No new API, database, transcript scan or polling.
+
+### First three changes, in order
+
+1. **Derive the list.** Write failing tests for a pure selector, then implement it beside the
+   [board helpers](../webview/src/project/board.ts). Return three groups in the following order.
+   - **Reply** — one row per active worker workspace with `awaitsUser === true`. Show the project
+     and session name. The [scheduler](../service/src/project/worker-scheduler.ts) infers this from a
+     quiet worker that ended a turn without successfully finishing its task. A flag can be a false
+     positive. Avoid inventing a question or inferring one from unread counts or background activity.
+   - **Decide** — one row per objective decision without an outcome. Show the actual question.
+   - **Review** — one row per task in `review`. Show the task text and its worker when available.
+     [Worker reports](../service/src/project/worker-reports.ts) select one task or an explicit
+     batch in one objective. Count each review even if another task is still in progress.
+2. **Make each row actionable.** Add one count and entry in the [sidebar](../webview/src/sidebar/Sidebar.tsx),
+   available in its phone drawer too. Keep the existing session rows clean. Reply opens the original
+   [workspace](../webview/src/shell/useWorkspaceNavigation.ts). Decide and Review open the right
+   [board](../webview/src/project/BoardPage.tsx) with the objective selected. Pass an explicit target
+   through [AppOverlays](../webview/src/shell/AppOverlays.tsx) ahead of the current session's default.
+   Clear it on close and handle a second target in the same project. A decision opens its own
+   question and editable answer. Only confirmation records the outcome and notifies participants.
+3. **Exercise real state changes.** Test new snapshots, repeated updates, deletion, archive, reconnect
+   and two clients. Keep the last list visibly stale while disconnected. Distinguish initial loading,
+   an empty inbox and unreadable objectives. Recheck the target on click. If it vanished, refresh
+   the list and keep the current conversation open.
+
+Only include unarchived projects and workspaces. For board rows include readable, unarchived
+`active` objectives, even when a dependency blocks work. Exclude deferred objectives and the separate
+issue tracker for this release. Key replies by workspace ID and board rows by kind, project, objective
+and item ID. Sort newest activity first within a group, with a stable key to break ties.
+
+### Acceptance walkthrough
+
+- [x] Establish the Windows baseline on Node 26 with `npm ci`. On `70b32e5`, the build, type checks,
+      ESLint and 775 webview tests passed. Prettier flagged 433 files in the CRLF checkout.
+      The service suite had 121 failing tests, 734 passing and 45 skipped.
+- [ ] Record the same baseline on Ubuntu using the [CI workflow](../.github/workflows/ci.yml).
+- [x] Run `npm run dev:ui` and open `/?mock` on the printed local URL. The original
+      [fixture](../webview/src/dev/mockData.ts) yields **0 replies, 5 decisions and 1 review**.
+      The same decision ID occurs in several objectives. All five questions must remain distinct.
+- [x] Add a second project with a waiting worker in a test fixture. The count goes from 6 to 7.
+      Opening the worker leaves 7. A replacement `workspace_updated` without the flag restores 6.
+      Replaying the same update or reconnecting preserves 6. Resolving one decision brings it to 5.
+- [x] On desktop and at 390 px wide, reach any target from the open sidebar in two selections.
+      Verify keyboard navigation, Escape and focus return, preserved drafts, and a review whose worker
+      has disappeared. No background history loads or model calls are needed to assemble the list.
+
+## 2. Before the first live trial — local start and execution permissions
+
+These checks can proceed independently of the inbox. Keep the trial on a disposable repository until
+both the service and the agent have been tested. A separate data directory alone still allows
+[browser setup](../service/src/browser/setup.ts) and [quota checks](../service/src/server/quota.ts)
+against the user's profile.
+
+1. **Isolate development.** [Run the local demo](../README.md#local-demo-with-a-real-server)
+   with `npm run dev:demo`. It uses a fresh base directory, a disposable profile and an ephemeral
+   port on `127.0.0.1`. Simulated sessions exercise the actual server, worker reports and history.
+   On Windows, the two-client reply-to-review walkthrough passed with four worktrees under a
+   path containing spaces, brackets and Chinese characters. Restart restored the report and
+   review on the same port. Normal exit removed the temporary data. Keep real CLI cancellation,
+   Linux socket behavior and the live Codex trial separate from this check.
+2. **Protect remote access.** [Access and upgrades](../README.md#access-and-upgrades) describes
+   the new loopback default, explicit LAN binding and proxy configuration. HTTP and WebSocket tests
+   cover anonymous local access, missing or sample credentials, bad reloads, expiry and rotation.
+   An isolated Edge walkthrough verified sign-in and recovery after a password change. External
+   TLS termination and a real remote client still need a deployment check.
+3. **Constrain agent execution.** [Codex execution](../README.md#codex-execution) defaults to
+   workspace writes. The service checks the returned sandbox on start and resume, denies escalation
+   and limits panel actions. Tests include model changes, retries and legacy session state.
+   In a disposable profile with a local model stub, Codex 0.177.3 accepted the restricted turn
+   and returned the requested sandbox on start and resume. On Windows, a separate unelevated CLI
+   sandbox wrote within the temporary workspace and returned `EPERM` outside it. With no Windows
+   sandbox configured, Codex reported read-only. Verify the target deployment and network boundaries
+   before a live trial. Claude, Cursor and agy require separate checks.
+
+**Trial exit.** One lead and two workers handle a small task with a question and a code change.
+Confirm the inbox follows a reply and a report across a reconnect. Verify an out-of-scope write is
+denied in restricted mode. Record intervention count, elapsed time, missing or false inbox rows and
+reported usage. Keep acceptance and merging manual.
+
+## 3. Task review
+
+[Task review](../README.md#task-review) is available in the objective detail panel and the inbox.
+An isolated Edge walkthrough with a desktop and a mobile client covered a failing whitespace
+check, an edit without a commit, an expired result, a passing rerun, return to the original worker,
+resubmission and explicit acceptance. The demo uses simulated agents. A workspace with a real
+model account and an external CI system remains outside that walkthrough.
+
+Acceptance criteria
+
+1. **Run a check on demand.** Let the developer select a trusted check for a particular task and
+   worktree. Show the revision, working-tree fingerprint including uncommitted files, command,
+   exit status, duration and redacted output. Handle cancellation, timeout and missing tools.
+   Invalidate the result when the checkout changes, including during a run.
+2. **Keep the report independent.** Preserve `finish_task` and the existing `review` state. A report
+   can also mean work was called off. A missing, stale or failed check must remain visible. Give
+   the developer a way to send findings to the original worker for a fresh attempt. Only the
+   developer accepts the result. No automatic merge, push or deployment.
+3. **Validate recovery.** Try a failing test, repair, rerun, then edit the same file without changing
+   HEAD. The previous pass must become stale. A duplicate report or restart must never start a
+   second check. Handle removed objectives and reused worktrees without attaching old results to
+   new work. The [objective service](../service/src/project/objective-service.ts) now keeps
+   completed objectives and their dependency links. Active objectives with all tasks finished
+   wait for outstanding decisions before releasing downstream work.
+
+## 4. Expand automation only after measuring the trial
+
+- **Usage and limits.** Reconcile per-session counters against recorded turns. Separate token usage,
+  context occupancy and account quotas. Show unknown costs explicitly. Test retries, account changes
+  and reconnects for double counting before adding budgets or model routing.
+- **Scheduling and Git.** Surface dependency blockers and overlapping file edits before automating
+  dispatch. Keep the existing start spacing. Require explicit scope, a concurrency cap, bounded
+  retries and cancellation before allowing automatic review or rework. Pause on ambiguous ownership.
+- **Project memory.** Start with existing notes, context timestamps, commit references and searchable
+  history. Measure retrieval on real past decisions and check stale references before adding another
+  index. Defer direct worker messaging, a team graph and desktop packaging until a trial shows need.
+
+## Delivery and rollback
+
+Keep the inbox removable as a webview-only change. For later protocol or storage changes, review
+old-client behavior, backups, migration and rollback before implementation. Keep automation opt-in
+and retain the manual path. Test with fakes and recorded SDK fixtures first. Run targeted Vitest
+suites during development and the [CI checks](../.github/workflows/ci.yml) before integration.
+Record mock, live, Windows and Linux results separately.

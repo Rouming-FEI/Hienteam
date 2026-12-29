@@ -1,4 +1,4 @@
-# Agent Team
+# Hienteam
 
 A self-hosted panel for running a team of coding agents. Each project has a
 long-lived **lead** you plan the work with; when you decide on something, the
@@ -21,10 +21,9 @@ them.
   repository or one of a few worktrees it reuses rather than making one per
   session. It never starts work you did not ask for.
 - **Autonomous workers** — a worker decides what it can itself and asks you,
-  in its own session, what is yours to decide; the sidebar marks it
-  "your turn". When the task is done it reports to the lead with
-  `finish_task`; `report_progress` is only for news that changes the lead's
-  plans. The lead steps back: it does not relay, chase or poll.
+  in its own session, what is yours to decide. When the task is done it
+  reports to the lead with `finish_task`. Workers use `report_progress` only
+  for news that changes the lead's plans. The lead does not relay, chase or poll.
 - **Isolated workers** — for one self-contained task the lead can start a
   worker that sees its own task and nothing else of the project: only
   `report_progress`, `finish_task` and `current_task`, no board, notes,
@@ -52,6 +51,17 @@ them.
 
 ## The panel
 
+- **Project home** — the web app opens on the last active project. Check
+  progress, filter active objectives by stage, see the team's agents and
+  open a session when needed. Phones show the team first. Select an
+  objective to inspect its tasks and dependencies on the board. Direct
+  links using `?ws=<id>` still open the conversation.
+- **Inbox** — the project overview shows pending items for that project.
+  Open 待办中心 from the navigation or a session's sidebar to see
+  workers waiting for a reply, open decisions and tasks in review across
+  projects. Select a worker to join its conversation, or a decision or task
+  to inspect the objective on its board. Opening an item keeps it pending
+  until the session or board changes.
 - **Workspaces** — a folder plus the agents working in it, project or not.
   Each agent keeps a separate session, so two agents in the same repo do not
   share context.
@@ -149,14 +159,42 @@ uploads and the application socket to `127.0.0.1:${AGENT_TEAM_PORT:-9800}`.
 Use the same hostname for login and development. For remote work, forward
 the port over SSH. Use `?mock` or `?replay` for local fixtures.
 
-To try the UI without touching your own data, seed a demo — a project with a
-lead, workers, history and a board; no session is started — into a separate
-base directory and run a second instance on it:
+### Local demo with a real server
+
+With Node 26+, Git and the dependencies installed, run this from the checkout
+in PowerShell or a Unix shell.
+
+```bash
+npm run dev:demo
+```
+
+Open the printed `http://127.0.0.1:<port>` URL in two tabs. In 待办中心 open
+**mobile panels** and send **提交审查**. The simulated worker calls the panel's
+normal `finish_task` handler. Its reply item becomes a review item on both
+clients. The two open decisions stay put. Open **调整文件工具栏按钮和目录行高**
+and expand **代码变更**. Run **Git 空白检查**, then accept or return the task.
+After a return, send **提交审查** in the same worker session to try another
+round. Demo mode ignores custom checks and makes no model requests.
+
+Type `r` and Enter in the terminal to restart on the same port with the same
+history and board. Type `q` and Enter to stop and remove this run's temporary
+directory. A fresh launch starts over. A forced termination can leave the
+printed directory on disk.
+
+Each run builds the UI into a fresh temporary directory and seeds a local
+clone of the committed checkout with four worktrees and no remote. The
+server uses a separate profile, a system-assigned loopback port and simulated
+sessions. Browser integration, model and quota requests, PR lookups, uploads,
+configuration reloads and access to other workspace folders are disabled.
+This mode is for local testing. It does not sandbox arbitrary code.
+
+The older `npm run demo` command only seeds a directory. Running the normal
+server on that data enables the usual integrations and can start real agents.
 
 ```bash
 npm run demo -- .agent-team/dev
 cp config.example.toml .agent-team/dev/config.toml
-AGENT_TEAM_PORT=9801 AGENT_TEAM_BASE_DIR=$PWD/.agent-team/dev node dist/server.js
+AGENT_TEAM_HOST=127.0.0.1 AGENT_TEAM_PORT=9801 AGENT_TEAM_BASE_DIR=$PWD/.agent-team/dev node dist/server.js
 ```
 
 CI (`.github/workflows/ci.yml`) runs `check`, `test` and `build` on every push
@@ -175,15 +213,18 @@ changes shape, re-record rather than guess.
 ## Configuration
 
 Everything lives in `config.toml` (gitignored — `config.example.toml` is the
-template). Accounts, providers and presets reload live on change; the port and
-the auth cookie secret need a restart.
+template). Replace the example password and signing secret before starting.
+For direct local use you can omit the entire `[auth]` section.
 
 ```toml
-[auth]                       # omit the section to disable auth entirely
+[auth]                       # required for LAN and reverse-proxy deployments
 username = "agent"
 password = "..."             # compared in plain text; use a long random one
 session_secret = "..."       # openssl rand -hex 32
 max_age_days = 30
+
+[codex]
+sandbox = "workspace-write"  # read-only | workspace-write | danger-full-access
 
 [workspace]
 archive_after_days = 14      # 0 disables archiving
@@ -213,16 +254,132 @@ api_key = "..."              # a Cursor user or service account key, billed to i
 A provider name must be a prefix of the model ids routed to it, so
 `[providers.deepseek]` serves `deepseek-v4-pro`.
 
+### Access and upgrades
+
+- **Local.** The default bind changed from all interfaces to `127.0.0.1`.
+  Without login, only direct loopback requests with a local Host are accepted.
+  An explicit `::1` bind is also supported.
+- **LAN.** Before upgrading, set `AGENT_TEAM_HOST` to the intended interface
+  and configure `[auth]` with a private password and an independent random
+  secret. Non-loopback startup requires login. Known sample credentials
+  are rejected even on loopback. Use TLS for remote access.
+- **Reverse proxy.** Keep the loopback bind when the proxy is local, enable
+  `[auth]`, terminate TLS, preserve the external Host, and forward WebSocket
+  upgrades under the same prefix. Set forwarding headers at the proxy.
+  A proxy that strips all forwarding headers and rewrites Host to localhost
+  can look like a direct local connection.
+- **Sessions.** Sign in again after upgrading. Enabling login or changing
+  credentials, signing secret or lifetime revokes active sessions on reload.
+  Invalid edits leave the previous configuration in effect. Disabling login
+  or changing the Codex sandbox requires a restart. Such edits reject the
+  entire reload, so apply credential changes separately. Restart for bind
+  address and port changes too.
+
+### Codex execution
+
+The service applies `[codex].sandbox` to new and restored Codex sessions.
+Each turn requests the same policy, including retries and model changes.
+A mismatched thread policy stops the task. Escalation requests are denied.
+
+- `workspace-write` requests writes within the session directory with no
+  extra writable roots, temporary directory exceptions or command network
+  access. Project board updates and worker reports are available. A lead
+  can launch Codex workers in the same directory only.
+- `read-only` requests no command writes or network access and limits panel
+  calls to inspection. Workers cannot submit reports in this mode.
+- `danger-full-access` explicitly allows unrestricted commands and the full
+  panel toolset for the session role. Use only in a trusted environment.
+
+On Windows, [configure the Codex sandbox](https://developers.openai.com/codex/windows/)
+for the service account before using workspace writes. An unconfigured
+installation may report read-only. The service does not elevate automatically.
+Operating-system enforcement depends on the installed sandbox. These settings
+do not restrict file reads to the workspace, control third-party MCP services,
+or sandbox the server, browser, Claude, Cursor or agy. Limit access to trusted
+users and keep sensitive files outside the service account's reach.
+
+### Project decisions
+
+Open a **待决策** item to answer that specific question at the top of the
+objective. The quick choices fill in an editable answer. **确认决策** saves it
+on the board and notifies the lead and workers with ongoing tasks on that
+objective. The panel reports missed notifications. Closing a question
+without confirming leaves it open.
+
+An active objective completes when at least one task is done, every other
+task is done or dropped, and all decisions have outcomes. A completed
+objective stays on the board under **已完成** and releases its dependents.
+Adding work or a new question reopens it. Unblocking a dependent does not
+start an agent automatically.
+
+### Task review
+
+Open a **待审查** item from the project or inbox. The panel shows the
+worker's report, the worktree changes, and the latest result per check.
+With more than one available check, **运行全部** runs them in sequence.
+Failures remain visible when a different check passes. Rerunning one
+check replaces only its own result. Normal acceptance requires every
+available check to pass on the current checkout, including the Git check.
+A report can describe unfinished or cancelled work. Only a developer decision
+in the panel accepts a submitted task. **退回修改** requires feedback and
+sends it to the original reporting worker, moving the task back to doing.
+**验收通过** requires confirmation. Missing, failing, cancelled, interrupted
+and stale checks require explicit manual acceptance. No merge or push occurs.
+
+Workers can still call `finish_task` with just a summary for a single
+assignment. Use `objective_id` when working on several objectives and
+`task_id` to select one of several ongoing tasks in the same objective.
+Only use `all_tasks = true` for a report covering every ongoing task
+assigned to the worker in the selected objective.
+
+The built-in check runs `git diff --check` on tracked changes. It checks
+whitespace, not application behavior. To offer a test command for a trusted
+repository, add a preset to the service's private `config.toml` and restart.
+
+```toml
+[[review.checks]]
+name = "Unit tests"
+root = "/absolute/path/to/main/checkout"
+command = ["node", "--test", "tests/unit.test.mjs"]
+timeout_seconds = 120
+```
+
+Each name must be unique. Use `node` for the server's Node executable or
+specify an absolute executable path. The timeout is 1–1800 seconds.
+The browser selects an ID. The service resolves the worker directory and
+checks its Git worktree registration against the configured project root.
+Checks run as the service account with a reduced environment and no shell.
+They **can execute code from the checkout**, outside the Codex sandbox.
+Give presets only to trusted projects, keep service configuration outside
+worker-writable directories, and avoid putting secrets in command arguments
+or output. Output is capped and common credential patterns are masked.
+
+For a linked worktree, the comparison starts at the merge base with the
+main checkout's HEAD. On the main checkout it starts at HEAD. The panel
+shows the whole worktree, including uncommitted changes by other authors.
+The fingerprint covers the checkout, revision, branch, staged changes,
+unstaged content and non-ignored untracked files. Generated files ignored
+by Git are outside this check. Large or unsupported trees require manual
+review. Checks run only on request. Refresh, rerun, or reopen the task
+after edits. The service verifies the fingerprint again on submission.
+
+Review records and active task IDs live under `.agent-team/reviews/` in
+the service data directory. The objective TOML and existing WebSocket
+frames are unchanged. Back up this directory alongside the board for
+recovery. Older versions ignore review records. Do not downgrade with
+pending reviews because older leads can close them. A restart leaves an
+unfinished check interrupted and never relaunches it.
+
 ### Environment
 
-| Variable                       | Default   | Meaning                                 |
-| ------------------------------ | --------- | --------------------------------------- |
-| `AGENT_TEAM_PORT`              | `9800`    | HTTP + WebSocket port                   |
-| `AGENT_TEAM_HOST`              | `0.0.0.0` | Address the server listens on           |
-| `AGENT_TEAM_BASE_DIR`          | cwd       | Where `.agent-team/` is stored          |
-| `AGENT_TEAM_WEB_DIR`           | bundled   | Where the built UI is served from       |
-| `AGENT_TEAM_DEBUG`             | unset     | `1` logs raw CLI payloads               |
-| `AGENT_TEAM_CLAUDE_EXECUTABLE` | the SDK's | The `claude` binary Claude sessions run |
+| Variable                       | Default     | Meaning                                 |
+| ------------------------------ | ----------- | --------------------------------------- |
+| `AGENT_TEAM_PORT`              | `9800`      | HTTP + WebSocket port                   |
+| `AGENT_TEAM_HOST`              | `127.0.0.1` | Address the server listens on           |
+| `AGENT_TEAM_BASE_DIR`          | cwd         | Where `.agent-team/` is stored          |
+| `AGENT_TEAM_WEB_DIR`           | bundled     | Where the built UI is served from       |
+| `AGENT_TEAM_DEBUG`             | unset       | `1` logs raw CLI payloads               |
+| `AGENT_TEAM_CLAUDE_EXECUTABLE` | the SDK's   | The `claude` binary Claude sessions run |
 
 State (workspaces, `history.db` and its search index, projects and their
 boards, debug snapshots) lives under `.agent-team/` in the base directory.
@@ -260,8 +417,7 @@ ExecStart=%h/workspace/agent-team/scripts/start-server.sh
 Restart=always
 ```
 
-If you expose it beyond localhost, put it behind TLS and keep `[auth]` on —
-agents here run with full filesystem access to the folders you give them.
+For LAN or proxy deployments, follow [Access and upgrades](#access-and-upgrades).
 
 To redeploy from inside a session — an agent working on this repo cannot
 restart the server mid-turn without killing itself —
