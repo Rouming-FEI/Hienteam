@@ -1,0 +1,279 @@
+import { useState } from "react";
+import { formatRelative } from "../format";
+import { Icon } from "../panels/Icon";
+import { SessionAvatar } from "../shell/Identity";
+import type { Objective } from "../state/useServer";
+import { priorityLabel } from "./boardShared";
+import { lanes, useWorkTime, type WorkItem, type WorkProps } from "./work";
+import { TaskEditor, type EditTask } from "./TaskEditor";
+
+export function TaskBoard({
+  project,
+  team,
+  ready,
+  fixture,
+  onSession,
+  onBoard,
+  items,
+  objectives,
+}: WorkProps & {
+  items: WorkItem[];
+  objectives: Objective[];
+}) {
+  const now = useWorkTime();
+  const [query, setQuery] = useState("");
+  const [mobileLane, setMobileLane] = useState("");
+  const [goal, setGoal] = useState("");
+  const [owner, setOwner] = useState("");
+  const [edit, setEdit] = useState<EditTask | null>(null);
+  const sessions = new Map(team.map((w) => [w.id, w]));
+  const workers = team.filter(
+    (w) => w.projectLink?.role === "worker" && !w.projectLink.unreported && w.archivedAt == null,
+  );
+  const selected = objectives.find((o) => o.id === goal);
+  const search = query.trim().toLowerCase();
+  const visible = items.filter(({ objective: o, task: t }) => {
+    if (selected && o !== selected) return false;
+    if (owner === "none" ? t.session : owner && sessions.has(owner) && t.session !== owner)
+      return false;
+    return (
+      !search ||
+      [o.title, o.id, t.id, t.text, t.session && sessions.get(t.session)?.name].some((s) =>
+        s?.toLowerCase().includes(search),
+      )
+    );
+  });
+  const columns = Object.entries(lanes).map(([state, label]) => ({
+    state,
+    label,
+    cards: visible.filter(({ task }) => task.state === state),
+  }));
+  const active = mobileLane || columns.find((c) => c.cards.length)?.state || "todo";
+  const disabled = !ready || fixture;
+  return (
+    <section className="task-board" aria-label="项目任务">
+      <div className="task-tools">
+        <label className="work-search">
+          <Icon name="search" />
+          <input
+            type="search"
+            aria-label="搜索任务"
+            placeholder="搜索任务或目标"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setMobileLane("");
+            }}
+          />
+        </label>
+        <select
+          aria-label="筛选所属目标"
+          value={selected?.id ?? ""}
+          onChange={(e) => {
+            setGoal(e.target.value);
+            setMobileLane("");
+          }}
+        >
+          <option value="">全部目标</option>
+          {objectives.map((o) => (
+            <option key={o.id} value={o.id}>
+              {o.title}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="筛选负责人"
+          value={owner === "none" || sessions.has(owner) ? owner : ""}
+          onChange={(e) => {
+            setOwner(e.target.value);
+            setMobileLane("");
+          }}
+        >
+          <option value="">全部负责人</option>
+          <option value="none">暂无负责人</option>
+          {team
+            .filter((w) => w.projectLink?.role === "worker")
+            .map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.name}
+              </option>
+            ))}
+        </select>
+        {(owner || goal || query) && (
+          <button
+            type="button"
+            className="work-link"
+            onClick={() => {
+              setGoal("");
+              setOwner("");
+              setQuery("");
+            }}
+          >
+            清除筛选
+          </button>
+        )}
+        <button
+          className="home-button home-primary"
+          type="button"
+          disabled={disabled || !objectives.length}
+          onClick={() => setEdit({ action: "create", objective: selected ?? objectives[0] })}
+        >
+          <Icon name="plus" />
+          新建任务
+        </button>
+      </div>
+      {fixture ? (
+        <p className="work-note">静态预览仅供浏览。</p>
+      ) : (
+        !objectives.length && <p className="work-note">请先联系 Lead 创建目标，再添加任务。</p>
+      )}
+      <nav className="task-switch" aria-label="任务状态">
+        {columns.map(({ state, label, cards }) => (
+          <button
+            type="button"
+            key={state}
+            data-lane={state}
+            aria-pressed={active === state}
+            onClick={() => setMobileLane(state)}
+          >
+            {label}
+            <span>{cards.length}</span>
+          </button>
+        ))}
+      </nav>
+      <div className="task-lanes">
+        {columns.map(({ state, label, cards }) => {
+          return (
+            <section
+              key={state}
+              className="task-lane"
+              data-active={active === state}
+              data-lane={state}
+              aria-label={label}
+            >
+              <h2>
+                <i />
+                {label}
+                <span>{cards.length}</span>
+              </h2>
+              <div className="task-stack">
+                {!cards.length && (
+                  <p className="work-note">
+                    {items.length && !visible.length ? "没有匹配的任务" : "暂无任务"}
+                  </p>
+                )}
+                {cards.map(({ objective: o, task: t, blockedBy }) => {
+                  const w = t.session ? sessions.get(t.session) : undefined;
+                  const paused = t.state === "todo" && !!t.session;
+                  const dispatch = t.state === "todo" || (t.state === "doing" && !t.session);
+                  const blocked = dispatch && blockedBy.length > 0;
+                  const open = () => onBoard(project.id, o.id, t.id);
+                  return (
+                    <article key={o.id + "/" + t.id} className="task-card">
+                      <div className="task-meta">
+                        <span title={o.id}>{o.title}</span>
+                        <span data-priority={o.priority} title="继承所属目标的优先级">
+                          {priorityLabel[o.priority]}
+                        </span>
+                      </div>
+                      <button type="button" className="task-title" disabled={!ready} onClick={open}>
+                        {t.text}
+                      </button>
+                      {blocked && (
+                        <span className="task-blocked">
+                          等待{" "}
+                          {blockedBy
+                            .map((id) => objectives.find((x) => x.id === id)?.title ?? id)
+                            .join("、")}
+                        </span>
+                      )}
+                      {paused && <span className="task-paused">已暂停</span>}
+                      {w ? (
+                        <button
+                          type="button"
+                          className="task-owner"
+                          title={"进入会话 · " + w.name}
+                          disabled={!ready}
+                          onClick={() => onSession(w.id)}
+                        >
+                          <SessionAvatar workspace={w} />
+                          <span>
+                            {w.agents.map((a) => a.name).join("、") || "暂无 Agent"} · {w.name}
+                          </span>
+                        </button>
+                      ) : (
+                        <span className="task-owner">
+                          {t.session
+                            ? "原会话不可用"
+                            : t.state === "done"
+                              ? "未记录负责人"
+                              : "暂无负责人"}
+                        </span>
+                      )}
+                      <footer>
+                        <span title={new Date(o.updatedAt).toLocaleString()}>
+                          目标更新 {formatRelative(o.updatedAt, now)}
+                        </span>
+                        {dispatch && !blocked ? (
+                          <button
+                            type="button"
+                            className="work-link"
+                            disabled={disabled}
+                            onClick={() => setEdit({ action: "assign", objective: o, task: t })}
+                          >
+                            {paused ? "继续或改派" : "分配任务"}
+                          </button>
+                        ) : t.state === "doing" &&
+                          w?.projectLink?.role === "worker" &&
+                          !w.projectLink.unreported ? (
+                          <button
+                            type="button"
+                            className="work-link"
+                            disabled={disabled}
+                            onClick={() => setEdit({ action: "pause", objective: o, task: t })}
+                          >
+                            暂停任务
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="work-link"
+                            disabled={!ready}
+                            onClick={open}
+                          >
+                            {t.state === "review" ? "去验收" : blocked ? "查看依赖" : "查看目标"}
+                            <Icon name="chevron" />
+                          </button>
+                        )}
+                      </footer>
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+      {edit && (
+        <TaskEditor
+          edit={edit}
+          projectId={project.id}
+          objectives={objectives}
+          workers={workers}
+          ready={!disabled}
+          onClose={() => setEdit(null)}
+          onSaved={() => {
+            setMobileLane(edit.action === "assign" ? "doing" : "todo");
+            if (edit.action === "create") {
+              setQuery("");
+              setGoal("");
+              setOwner("");
+            }
+            if (edit.action === "assign") setOwner("");
+            setEdit(null);
+          }}
+        />
+      )}
+    </section>
+  );
+}

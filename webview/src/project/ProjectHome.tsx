@@ -10,6 +10,7 @@ import { stages } from "./boardShared";
 import { compareObjectives, isBroken, progress, relations, stage, type Stage } from "./board";
 import { createInboxSelector, type Inbox, type InboxItem } from "./inbox";
 import { InboxList } from "./InboxList";
+import { ProjectWork } from "./ProjectWork";
 
 interface Props {
   projects: Project[];
@@ -18,8 +19,9 @@ interface Props {
   workspaces: Workspace[];
   inbox: Inbox;
   snapshot: Server["snapshot"];
+  fixture: boolean;
   onProject: (id: string) => void;
-  onBoard: (projectId: string, objectiveId?: string) => void;
+  onBoard: (projectId: string, objectiveId?: string, taskId?: string) => void;
   onSession: (id: string) => void;
   onItem: (item: InboxItem) => void;
   onCreate: () => void;
@@ -267,6 +269,7 @@ export function ProjectHome({
   workspaces,
   inbox,
   snapshot,
+  fixture,
   onProject,
   onBoard,
   onSession,
@@ -485,23 +488,33 @@ export function ProjectHome({
             snapshot={snapshot}
           />
         ) : project ? (
-          <div className="home-columns" key={project.id}>
-            <div className="home-overview">
-              <Goals project={project} disabled={!ready} onBoard={onBoard} />
-              <Sessions workspaces={team} disabled={!ready} onSession={onSession} />
-            </div>
-            <section className="home-pending" aria-label="项目待办">
-              <div className="home-heading">
-                <h2>
-                  需要你处理 <span>{pending.count}</span>
-                </h2>
-                <button type="button" aria-label="打开待办中心" onClick={() => setPage("inbox")}>
-                  <Icon name="arrowRight" />
-                </button>
+          <ProjectWork
+            key={project.id}
+            project={project}
+            team={team}
+            fixture={fixture}
+            ready={ready}
+            onSession={onSession}
+            onBoard={onBoard}
+          >
+            <div className="home-columns">
+              <div className="home-overview">
+                <Goals project={project} disabled={!ready} onBoard={onBoard} />
+                <Sessions workspaces={team} disabled={!ready} onSession={onSession} />
               </div>
-              <InboxList inbox={pending} scope="project" snapshot={snapshot} onOpen={onItem} />
-            </section>
-          </div>
+              <section className="home-pending" aria-label="项目待办">
+                <div className="home-heading">
+                  <h2>
+                    需要你处理 <span>{pending.count}</span>
+                  </h2>
+                  <button type="button" aria-label="打开待办中心" onClick={() => setPage("inbox")}>
+                    <Icon name="arrowRight" />
+                  </button>
+                </div>
+                <InboxList inbox={pending} scope="project" snapshot={snapshot} onOpen={onItem} />
+              </section>
+            </div>
+          </ProjectWork>
         ) : (
           <div className="home-empty">
             <h2>暂无项目</h2>

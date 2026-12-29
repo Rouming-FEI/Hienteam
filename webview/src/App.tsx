@@ -893,6 +893,7 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
             workspaces={workspaces}
             inbox={inbox}
             snapshot={server.snapshot}
+            fixture={server.isFixture}
             onProject={goHome}
             onBoard={openBoard}
             onSession={enterSession}

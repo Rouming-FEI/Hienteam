@@ -46,6 +46,105 @@ const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const home = () => screen.getByRole("main", { name: "项目工作台" });
 const click = (name: string | RegExp) => fireEvent.click(button(name));
 
+it("filters individual tasks and goes straight to the submitted task without opening a chat", async () => {
+  const requests = fakeReview(() => evidence);
+  const socket = boot();
+  click("任务看板");
+  expect(screen.getByRole("region", { name: "执行中" }).textContent).toContain("content 闭包计算");
+  expect(screen.getByRole("region", { name: "待验收" }).textContent).toContain("原子落盘");
+  expect(home().textContent).not.toContain("保留 USR 兼容路径");
+  fireEvent.change(screen.getByLabelText("搜索任务"), { target: { value: "原子落盘" } });
+  expect(home().textContent).not.toContain("content 闭包计算");
+  click("去验收");
+  await act(() => vi.dynamicImportSettled());
+  await waitFor(() =>
+    expect(requests).toContainEqual(
+      expect.objectContaining({ objectiveId: "cli/edits", taskId: "t1" }),
+    ),
+  );
+  expect(socket.frames().map((f) => f.type)).not.toContain("load_messages");
+});
+
+it("sends the displayed objective version and offers only idle workers from this project", async () => {
+  const requests: Record<string, unknown>[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string, options: RequestInit) => {
+      if (url !== "./api/tasks") return Promise.resolve(new Response("{}"));
+      if (typeof options.body !== "string") throw Error("Expected JSON");
+      requests.push(JSON.parse(options.body) as Record<string, unknown>);
+      return Promise.resolve(new Response(JSON.stringify({ error: "请重试" }), { status: 409 }));
+    }),
+  );
+  const socket = boot();
+  const o = project.objectives.find((o) => o.id === "foundation/identity")!;
+  if (!("tasks" in o)) throw Error();
+  socket.receive({ type: "project_updated", project: { ...project, objectives: [o] } });
+  click("任务看板");
+  click("新建任务");
+  fireEvent.change(screen.getByLabelText("任务名称"), { target: { value: "  验证索引  " } });
+  click("创建任务");
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(requests[0]).toEqual({
+    action: "create",
+    projectId: project.id,
+    objectiveId: o.id,
+    updatedAt: o.updatedAt,
+    text: "验证索引",
+  });
+  expect(screen.getByLabelText<HTMLInputElement>("任务名称").value).toBe("  验证索引  ");
+  click("取消");
+  click("分配任务");
+  expect(button("确认分配").hasAttribute("disabled")).toBe(true);
+  expect(screen.getByRole("dialog").textContent).not.toContain("Choose compiler");
+  const idle = { ...worker, agents: [{ ...worker.agents[0], busy: false, state: "idle" }] };
+  socket.receive({ type: "workspace_updated", workspace: idle });
+  fireEvent.change(screen.getByLabelText("执行会话"), { target: { value: worker.id } });
+  click("确认分配");
+  await waitFor(() =>
+    expect(requests[1]).toEqual({
+      action: "assign",
+      projectId: project.id,
+      objectiveId: o.id,
+      updatedAt: o.updatedAt,
+      taskId: "t3",
+      sessionId: worker.id,
+    }),
+  );
+  click("取消");
+  act(() => socket.drop(1006));
+  expect(button("新建任务").hasAttribute("disabled")).toBe(true);
+});
+
+it("shows each agent, updates activity live and reads checkout changes only on expansion", async () => {
+  const changes = vi.fn().mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        mode: "local",
+        staged: [{ path: "src/main.ts" }],
+        unstaged: [{ path: "src/main.ts" }],
+        untracked: [],
+      }),
+    ),
+  );
+  vi.stubGlobal("fetch", changes);
+  const socket = boot();
+  click("Agent 状态");
+  expect(home().textContent).toContain("content 闭包计算");
+  expect(home().textContent).toContain("pixi run test -- --filter edits");
+  expect(home().textContent).toContain("定时唤醒");
+  socket.receive({
+    type: "workspace_updated",
+    workspace: { ...worker, agents: [{ ...worker.agents[0], activity: "检查索引" }] },
+  });
+  expect(home().textContent).toContain("检查索引");
+  expect(changes).not.toHaveBeenCalled();
+  click("工作详情 · " + worker.name);
+  expect(await screen.findByText("src/main.ts")).toBeTruthy();
+  expect(changes.mock.calls[0][0]).toContain("ws=" + worker.id);
+  expect(socket.frames().map((f) => f.type)).not.toContain("load_messages");
+});
+
 it("hides project data on session expiry until a fresh init arrives", () => {
   const socket = boot();
   act(() => socket.drop(1008));

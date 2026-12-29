@@ -1,0 +1,53 @@
+import { useMemo, useState, type ReactNode } from "react";
+import { Icon } from "../panels/Icon";
+import type { Objective } from "../state/useServer";
+import { isBroken, relations, compareObjectives } from "./board";
+import { TaskBoard } from "./TaskBoard";
+import { AgentStatus } from "./AgentStatus";
+import type { WorkProps } from "./work";
+
+const views = [
+  { key: "overview", label: "项目概览", icon: "layers" },
+  { key: "tasks", label: "任务看板", icon: "board" },
+  { key: "agents", label: "Agent 状态", icon: "activity" },
+] as const;
+
+export function ProjectWork({ children, ...props }: WorkProps & { children: ReactNode }) {
+  const [view, setView] = useState<(typeof views)[number]["key"]>("overview");
+  const { objectives, items } = useMemo(() => {
+    const all = props.project.objectives.filter((o): o is Objective => !isBroken(o));
+    const links = relations(all);
+    const objectives = all
+      .filter((o) => !o.archived && (o.status === "active" || o.status === "done"))
+      .sort(compareObjectives);
+    const items = objectives.flatMap((objective) =>
+      objective.tasks
+        .filter((t) => t.state !== "dropped")
+        .map((task) => ({
+          objective,
+          task,
+          blockedBy: links.get(objective.id)!.blockedBy,
+        })),
+    );
+    return { objectives, items };
+  }, [props.project.objectives]);
+  return (
+    <>
+      <nav className="work-views" aria-label="项目视图">
+        {views.map(({ key, icon, label }) => (
+          <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}>
+            <Icon name={icon} />
+            {label}
+          </button>
+        ))}
+      </nav>
+      {view === "overview" ? (
+        children
+      ) : view === "tasks" ? (
+        <TaskBoard {...props} objectives={objectives} items={items} />
+      ) : (
+        <AgentStatus {...props} items={items} />
+      )}
+    </>
+  );
+}
