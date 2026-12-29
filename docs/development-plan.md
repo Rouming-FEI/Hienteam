@@ -135,7 +135,7 @@ Acceptance criteria
   context occupancy and account quotas. Show unknown costs explicitly. Test retries, account changes
   and reconnects for double counting before adding budgets or model routing.
 - **Scheduling and Git.** Plans can opt into dependency-based dispatch with a project-wide
-  concurrency limit, existing start spacing and manual acceptance. Team templates configure the
+  concurrency limit, existing start spacing and per-project acceptance settings. Team templates configure the
   Worker profiles for new plans. Shared checkouts record the starting commit at dispatch.
   For independent plans, run two code tasks in separate worktrees and accept both. Verify that
   merging one leaves the dependent blocked, merging both releases it with both commits, and a
@@ -153,8 +153,13 @@ Acceptance criteria
   Review an already delivered dependency through a new task. The old receipt must still be
   readable. Resume the plan and confirm that only ready steps run, including after restart.
 - **Automatic review.** A project can run configured tests and independent AI review on submission.
-  The original Worker can receive up to three automatic returns. Developers can take over a review
-  and retain the final decision. Recheck the checkout before acting on review feedback.
+  The original Worker can receive up to three automatic returns. Developers can take over a review.
+  Recheck the checkout before acting on review feedback.
+- **[Project checks and acceptance](../README.md#project-checks-and-acceptance).** Save a project script,
+  trial it and confirm a failed run shows its output. Compare manual, supervised and autonomous
+  handoffs. Verify that missing criteria and known issues require a decision. Check the final
+  requirement against earlier delivery previews and verify a restart preserves the reports.
+  A worktree must stay pending until a separate merge confirmation.
 - **Project collaboration.** The workbench combines searchable manual entries, settled decisions,
   objective context and Markdown notes. Test pinning an API convention before starting a Worker,
   editing it from another client, then retrieving the update and sending a request to a peer.

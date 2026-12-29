@@ -209,7 +209,9 @@ normal `finish_task` handler. Its reply item becomes a review item on both
 clients. The two open decisions stay put. Open **调整文件工具栏按钮和目录行高**
 and expand **代码变更**. Run **Git 空白检查**, then accept or return the task.
 After a return, send **提交审查** in the same worker session to try another
-round. Demo mode ignores custom checks and makes no model requests.
+round. Demo mode ignores service presets and makes no model requests. Checks
+chosen in the workbench run real scripts in the temporary checkout.
+Its dependencies are not installed automatically.
 
 To try planning, enter “增加登录功能，支持邮箱登录、记住密码和退出登录” in
 执行计划. The offline demo uses a local template to simulate the Lead's
@@ -483,29 +485,54 @@ Back up `memory.json`, `activity.json` and `accepted-*.json` under
 the board. Older builds ignore these files. Changes made while running
 an older build lack activity history.
 
+### Project checks and acceptance
+
+Open **测试验收** in the project workbench. Pick a script from the
+root `package.json` or the built-in Node test runner. **添加检查** lets
+you name it, set a timeout of 1–1800 seconds and choose **自动执行**.
+Use **保存配置**, then **试跑** to check the command in the project root.
+You can stop the run and inspect its exit code and output. A trial never
+counts as evidence for a task. Actual reviews run in the Worker checkout,
+which needs the same scripts and their dependencies. Package scripts use
+`node --run <name>` and skip npm's pre/post hooks. Git whitespace and
+server presets remain required. A project check with **自动执行** off
+can be skipped, but a failed run still needs attention.
+
+- **手动模式** is the default. You decide each task even when tests,
+  independent review and rework run automatically.
+- **监督模式** accepts eligible tasks automatically. High-priority
+  objectives and tasks selected in **指定关键任务** require your decision.
+- **自主模式** accepts eligible intermediate steps. Open the last
+  submission to review the original requirement and prior deliveries,
+  then choose **验收整体需求**. Standalone and explicitly marked tasks
+  still need your decision.
+
+The last two modes enable **提交后自动验收**. Switching it off in
+either settings view restores manual acceptance. A submission must
+pass the required checks and any configured AI review. Missing or
+incomplete criteria, reported issues and open decisions keep the task
+in human review. Independent code tasks still require a confirmed local
+merge before downstream work begins.
+
 ### Task review
 
 Open a **待审查** item from the project or inbox. The panel shows the
 worker's report, the worktree changes, and the latest result per check.
 With more than one available check, **运行全部** runs them in sequence.
 Failures remain visible when a different check passes. Rerunning one
-check replaces only its own result. Normal acceptance requires every
-available check to pass on the current checkout, including the Git check.
-A report can describe unfinished or cancelled work. Only a developer decision
-in the panel accepts a submitted task. **退回修改** requires feedback and
+check replaces only its own result. Normal acceptance requires all
+required checks to pass on the current checkout. **退回修改** requires feedback and
 sends it to the original reporting worker, moving the task back to doing.
 **验收通过** requires confirmation. Missing, failing, cancelled, interrupted
 and stale checks require explicit manual acceptance. No merge or push occurs.
 
-**Automatic checks and independent review** are opt-in in 团队配置. Apply
-the team to start automation on future submissions, or use 启动自动验收
-on an existing review. The service runs all checks registered for the
-project sequentially, queuing submissions that share a checkout. With an
+**Automatic checks and independent review** are shared between 测试验收
+and 团队配置. Enable them for future submissions or use 启动自动验收
+on an existing review. The service runs required checks sequentially, queuing submissions that share a checkout. With an
 AI role selected, a separate session receives the task, Worker report,
 check summaries and worktree diff after checks pass. 仅运行检查 skips AI.
 The review session uses the role's model, effort and instructions, and
-is archived when it finishes. The service waits for a developer to accept
-the task before releasing dependent work.
+is archived when it finishes. The project mode determines who accepts the task.
 
 自动返工上限 allows 0–3 automatic returns per task. Failed checks or a
 reviewer's change request send the relevant log or findings to the
@@ -522,8 +549,31 @@ assignment. Use `objective_id` when working on several objectives and
 Only use `all_tasks = true` for a report covering every ongoing task
 assigned to the worker in the selected objective.
 
+For a structured handoff, include a `delivery` object in `finish_task`.
+
+```json
+{
+  "summary": "The filter now retains the active selection.",
+  "delivery": {
+    "criteria": [{ "text": "Selection survives a reload", "passed": true }],
+    "issues": [],
+    "url": "http://localhost:5173/search",
+    "before": "screenshots/before.png",
+    "after": "screenshots/after.png"
+  }
+}
+```
+
+List known issues and unfinished work in `issues`. Links and screenshots
+are optional. Use HTTP(S) links or checkout-relative PNG, JPEG or WebP
+images up to 2 MiB each. The service snapshots local images when the
+Worker reports. Linked images and previews require the original server
+to remain available. Open **交付预览** on a completed task in **任务看板**
+to see the accepted report, attachments, check logs and AI summary.
+Earlier tasks without a saved report have no preview.
+
 The built-in check runs `git diff --check` on tracked changes. It checks
-whitespace, not application behavior. To offer a test command for a trusted
+whitespace. To offer another executable for a trusted
 repository, add a preset to the service's private `config.toml` and restart.
 
 ```toml
@@ -538,7 +588,8 @@ Each name must be unique. Use `node` for the server's Node executable or
 specify an absolute executable path. The timeout is 1–1800 seconds.
 The browser selects an ID. The service resolves the worker directory and
 checks its Git worktree registration against the configured project root.
-Checks run as the service account with a reduced environment and no shell.
+The service launches checks under its own account with a reduced environment.
+Package scripts may invoke a shell.
 They **can execute code from the checkout**, outside the Codex sandbox.
 Give presets only to trusted projects, keep service configuration outside
 worker-writable directories, and avoid putting secrets in command arguments
