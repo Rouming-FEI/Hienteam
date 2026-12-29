@@ -262,6 +262,7 @@ export function validateRoles(team: TeamConfig, models: string[]) {
     throw new Error("请选择有效的 AI 审查角色。");
   if (
     team.coordination?.enabled &&
+    team.coordination.reassign &&
     team.coordination.fallbackModel &&
     !models.includes(team.coordination.fallbackModel)
   )

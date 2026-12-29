@@ -99,7 +99,7 @@ function scenario() {
     accept,
   };
 }
-it("automatically reassigns in the original worktree without losing unfinished edits", async () => {
+function coordinatedPlan(worktrees: boolean) {
   const h = scenario();
   h.send({
     action: "configureTeam",
@@ -114,7 +114,11 @@ it("automatically reassigns in the original worktree without losing unfinished e
       },
     },
   });
-  h.start(true);
+  h.start(worktrees);
+  return h;
+}
+it("automatically reassigns in the original worktree without losing unfinished edits", async () => {
+  const h = coordinatedPlan(true);
   const first = await h.worker(1);
   fs.writeFileSync(path.join(first.cwd, "pending.txt"), "uncommitted");
   h.session(first).isRunning = false;
@@ -125,6 +129,24 @@ it("automatically reassigns in the original worktree without losing unfinished e
   expect(next.cwd).toBe(first.cwd);
   expect(fs.readFileSync(path.join(next.cwd, "pending.txt"), "utf8")).toBe("uncommitted");
   expect(h.objectives().find((o) => o.id === h.locate(2).objectiveId)?.tasks[0].state).toBe("todo");
+}, 30000);
+it("hands off in a manually assigned worktree even without plan-managed trees", async () => {
+  const h = coordinatedPlan(false);
+  h.endTurn(await h.worker(1));
+  h.send({ action: "pause", ...h.locate(1) });
+  const cwd = path.join(h.base, "external");
+  h.git(h.root, "worktree", "add", "-q", "-b", "external", cwd);
+  await h.call(h.lead, "start_session", { title: "外部工作树", cwd, task: "准备环境" });
+  const worker = h.workers().at(-1)!;
+  h.endTurn(worker);
+  h.send({ action: "assign", ...h.locate(1), sessionId: worker.id });
+  fs.writeFileSync(path.join(cwd, "pending.txt"), "draft");
+  await h.call(worker, "request_handoff", { summary: "保留草稿" });
+  h.endTurn(worker);
+  const next = await h.worker(1);
+  expect(next.id).not.toBe(worker.id);
+  expect(next.cwd).toBe(worker.cwd);
+  expect(fs.readFileSync(path.join(next.cwd, "pending.txt"), "utf8")).toBe("draft");
 }, 30000);
 it("holds a supervised worktree for merge before releasing its dependents", async () => {
   const h = scenario();

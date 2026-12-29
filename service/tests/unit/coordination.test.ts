@@ -132,6 +132,37 @@ it("uses a free role for a consultation and returns its answer without transferr
   expect(h.session(h.workers().at(-1)!).sent[0]).toContain("模拟两次点击");
 });
 
+it.each(["user", "lead"])(
+  "never publishes a helper's reply to a queued %s follow-up as role assistance",
+  async (sender) => {
+    const h = await scenario();
+    const response = h.call(h.worker, "request_role_help", {
+      role: "测试工程师",
+      question: "如何验证？",
+    });
+    await tick();
+    const helper = h.workers()[1];
+    if (sender === "user") await helper.sendMessage("另一个问题");
+    else
+      helper.deliver(
+        "另一个问题",
+        { role: "lead", workspaceId: h.lead.id, name: "Lead" },
+        "另一个问题",
+      );
+    h.session(helper).emit("event", { kind: "text_delta", content: "验证表单" });
+    h.endTurn(helper);
+    await tick();
+    expect(h.session(helper).sent.at(-1)).toContain("另一个问题");
+    h.session(helper).emit("event", { kind: "text_delta", content: "私密回答" });
+    h.endTurn(helper);
+    await expect(response).rejects.toThrow(/中断/);
+    expect(h.team().assistance?.[h.oid]?.state).toBe("failed");
+    expect(h.team().assistance?.[h.oid]?.answer).not.toContain("私密回答");
+    const { timeline } = await h.manager.collaborate(h.project.id, { op: "timeline" });
+    expect(timeline?.some((event) => event.detail?.includes("私密回答"))).toBe(false);
+  },
+);
+
 it("cancels a queued consultation on restart before its reserved start slot fires", async () => {
   const h = await scenario();
   vi.spyOn(WorkerScheduler.prototype, "spaceStart").mockImplementationOnce((w) => {
@@ -257,6 +288,45 @@ it("retries a failed start on a later scan only while dispatch is enabled", asyn
   expect(launch).toHaveBeenCalledTimes(2);
   expect(h.team().runs["plan-otherjob"].held[oid]).toBeUndefined();
   expect(h.objectives().find((o) => o.id === oid)?.tasks[0].state).toBe("doing");
+});
+
+it("keeps a single automatic assignment paused across restart until dispatch resumes", async () => {
+  const h = await scenario();
+  h.send({ action: "pauseDispatch", paused: true });
+  const back = h.restart(h.worker);
+  vi.useFakeTimers();
+  try {
+    h.manager.recheckWorkers();
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(h.session(back).sent).toHaveLength(0);
+    h.send({ action: "pauseDispatch", paused: false });
+    h.manager.recheckWorkers();
+    expect(h.team().recovery?.[h.oid]?.retries).toBe(1);
+    expect(h.session(back).sent).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("resumes a worker owning both an automatic and an ordinary t1 exactly once", async () => {
+  const h = await scenario();
+  await withTask(h.call, h.lead);
+  await h.call(h.worker, "update_item", {
+    objective_id: "core/modules",
+    item_id: "t1",
+    state: "doing",
+  });
+  const back = h.restart(h.worker);
+  vi.useFakeTimers();
+  try {
+    h.manager.recheckWorkers();
+    h.manager.recheckWorkers();
+    await vi.advanceTimersByTimeAsync(45000);
+    expect(h.session(back).sent).toHaveLength(1);
+    expect(h.session(back).sent[0]).toContain("Carry on");
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("recovers an ordinary assignment after a completed automatic step on the same worker", async () => {

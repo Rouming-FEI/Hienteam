@@ -19,7 +19,7 @@ import type { Timeline } from "./timeline";
 import type { WorkerScheduler } from "./worker-scheduler";
 
 type Hooks = {
-  replace: (pid: string, o: Objective, profile: WorkerRole, handoff: string) => void;
+  replace: (pid: string, o: Objective, profile: WorkerRole, handoff: string, cwd?: string) => void;
   hold: (pid: string, o: Objective, reason: string) => void;
   stopConsultant: (w: Workspace) => void;
   consult: (
@@ -37,17 +37,9 @@ const brief = (value: string) => clean(value).trim().slice(0, 1600);
 function owner(o: Objective) {
   return o.tasks.find((t) => t.id === "t1" && t.state === "doing")?.session;
 }
-function eligible(team: ProjectTeam, o: Objective) {
+function automaticStep(team: ProjectTeam, o: Objective) {
   const run = team.runs[o.area];
-  return (
-    team.config.coordination?.enabled &&
-    !team.paused &&
-    run?.automatic &&
-    !run.state &&
-    run.roles[o.id] &&
-    !o.archived &&
-    o.status === "active"
-  );
+  return run?.automatic && run.roles[o.id] && !o.archived && o.status === "active";
 }
 
 export class Coordination {
@@ -73,24 +65,31 @@ export class Coordination {
     for (const cancel of this.helping.values()) cancel();
   }
 
+  private assignment(w: Workspace) {
+    if (this.closed || w.isArchived) return;
+    const link = w.projectLink!;
+    const pid = link.projectId;
+    const team = this.teams.get(pid);
+    const policy = team?.config.coordination;
+    const project = this.store.get(pid);
+    if (!project || project.archivedAt != null || !team || !policy?.enabled) return;
+    let o: Objective | undefined;
+    for (const candidate of this.registry.objectives(pid)) {
+      if (owner(candidate) !== w.id) continue;
+      if (o) return;
+      o = candidate;
+    }
+    if (!o || !automaticStep(team, o)) return;
+    const paused = team.paused || !!team.runs[o.area].state;
+    return { pid, link, team, policy, o, paused };
+  }
+
   private assigned(w: Workspace) {
     this.sessions.checkReporting(w);
-    const pid = w.projectLink!.projectId;
-    const team = this.teams.get(pid);
-    const matches = this.registry.objectives(pid).filter((o) => owner(o) === w.id);
-    const o = matches[0];
-    const project = this.store.get(pid);
-    if (
-      this.closed ||
-      !project ||
-      project.archivedAt != null ||
-      !team ||
-      matches.length !== 1 ||
-      !eligible(team, o) ||
-      w.isArchived
-    )
+    const assignment = this.assignment(w);
+    if (!assignment || assignment.paused)
       throw Error("仅运行中的自动计划可发起协调，请检查团队设置和任务归属。");
-    return { pid, team, o };
+    return assignment;
   }
   tools(w: Workspace, base: PanelToolset): PanelToolset {
     const link = w.projectLink!;
@@ -172,6 +171,7 @@ export class Coordination {
       brief(question),
     ].join("\n");
     const { reviewer: helper, abort } = this.hooks.consult(pid, o, w, role, prompt);
+    const requestId = helper.messages.find((m) => m.from?.role === "panel")?.id;
     const job = {
       role: name,
       session: w.id,
@@ -214,9 +214,10 @@ export class Coordination {
       if (this.closed || !helper.isQuiet || helper.isArchived || w.isIdle) throw Error(answer);
       const current = this.assigned(w);
       if (current.o.id !== o.id) throw Error(answer);
-      const turn = helper.lastTurns()[0];
-      const reply = turn?.replies.at(-1);
-      if (turn?.stopped || reply?.status !== "done" || !reply.content.trim()) throw Error(answer);
+      const turn = helper.lastDelivered().find((t) => t.input.id === requestId);
+      if (!turn || turn.since || turn.stopped) throw Error(answer);
+      const reply = turn.replies.at(-1);
+      if (reply?.status !== "done" || !reply.content.trim()) throw Error(answer);
       answer = brief(reply.content);
       success = true;
       return answer;
@@ -249,26 +250,21 @@ export class Coordination {
     this.registry.changed(pid);
   }
 
-  idle(w: Workspace) {
-    if (this.closed) return false;
+  private recoveryTarget(w: Workspace) {
     const link = w.projectLink;
-    if (
-      link?.role !== "worker" ||
-      link.unreported ||
-      w.isArchived ||
-      !w.messagesLoaded ||
-      w.agents.size !== 1
-    )
-      return false;
-    const pid = link.projectId;
-    const project = this.store.get(pid);
-    const team = this.teams.get(pid);
-    const policy = team?.config.coordination;
-    if (!project || project.archivedAt != null || !team || !policy?.enabled) return false;
-    const matches = this.registry.objectivesOf(pid, w.id).filter((o) => owner(o) === w.id);
-    if (matches.length !== 1) return false;
-    const o = matches[0];
-    if (!eligible(team, o)) return false;
+    if (link?.role !== "worker" || link.unreported || !w.messagesLoaded || w.agents.size !== 1)
+      return;
+    return this.assignment(w);
+  }
+
+  managesRestart(w: Workspace) {
+    return !!this.recoveryTarget(w);
+  }
+
+  idle(w: Workspace) {
+    const target = this.recoveryTarget(w);
+    if (!target || target.paused) return false;
+    const { pid, link, team, o, policy } = target;
     const last = w.lastDelivered()[0];
     const agent = w.resolveAgent()!;
     const pending = agent.retryPending;
@@ -321,8 +317,8 @@ export class Coordination {
     const action = turn.stopped === "restart" ? "恢复" : "重试";
     const canRetry = !explicit && !pending && !record.previous && record.retries < policy.retries;
     try {
-      this.hooks.checkTree(pid, o, w);
       if (canRetry) {
+        this.hooks.checkTree(pid, o, w);
         const message =
           action + " " + (record.retries + 1) + "/" + policy.retries + " · " + problem;
         const body =
@@ -362,7 +358,7 @@ export class Coordination {
         const replacement = pending
           ? { ...profile, model: policy.fallbackModel, effort: "" }
           : profile;
-        this.hooks.replace(pid, o, replacement, handoff);
+        this.hooks.replace(pid, o, replacement, handoff, w.cwd);
         const next = owner(this.registry.objective(pid, o.id))!;
         if (pending) w.dropLeadRetries();
         if (last) w.markAnswered(last.input.id);
@@ -469,7 +465,7 @@ export class Coordination {
         }
         if (!team.config.coordination?.enabled || team.paused) continue;
         for (const o of this.registry.objectives(pid)) {
-          if (!eligible(team, o)) continue;
+          if (!automaticStep(team, o) || team.runs[o.area].state) continue;
           const run = team.runs[o.area];
           const retry = run.starts?.[o.id];
           if (

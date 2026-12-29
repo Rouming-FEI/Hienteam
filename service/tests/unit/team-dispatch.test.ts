@@ -77,6 +77,29 @@ it("shares templates across projects and keeps the applied role, model, effort a
   }
 });
 
+it("requires an available fallback only for automatic reassignment", () => {
+  const h = demo();
+  const coordination = {
+    enabled: true,
+    retries: 1,
+    reassign: false,
+    stallMinutes: 5,
+    fallbackModel: "removed-model",
+  };
+  const team = { ...config, coordination };
+  h.send({ action: "configureTeam", config: team });
+  expect(h.manager.list()[0].team?.config).toEqual(team);
+  expect(h.send({ action: "saveTemplate", config: team })).toMatchObject({ templates: [team] });
+  const active = { ...config, coordination: { ...coordination, reassign: true } };
+  const disabled = { ...config, coordination: { ...active.coordination, enabled: false } };
+  h.send({ action: "configureTeam", config: disabled });
+  expect(h.manager.list()[0].team?.config).toEqual(disabled);
+  expect(() => h.send({ action: "configureTeam", config: active })).toThrow(/备用模型/);
+  expect(() => h.send({ action: "saveTemplate", config: active, replace: true })).toThrow(
+    /备用模型/,
+  );
+});
+
 it("respects the project cap, waits for acceptance, pauses dispatch and reuses an idle matching worker", async () => {
   const h = demo();
   h.send({ action: "configureTeam", config });

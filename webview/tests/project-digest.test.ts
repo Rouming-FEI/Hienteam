@@ -22,3 +22,19 @@ it("uses local midnight and Monday and an event cursor for two changes in one mi
     reportText("项目日报", [{ id: 1, at: now, title: "派发项", kind: "started" }], [], []),
   ).toContain("派发项");
 });
+
+it("copies coordination, dispatch and agent updates exactly once per event", () => {
+  const kinds: ProjectEvent["kind"][] = [
+    "retry",
+    "reassigned",
+    "stalled",
+    "assistance",
+    "started",
+    "suspended",
+    "report",
+    "submitted",
+  ];
+  const events = kinds.map((kind, id) => ({ kind, id, at: 1, title: `[${kind}]` }));
+  const report = reportText("项目日报", events, [], []);
+  for (const { title } of events) expect(report.split(title), title).toHaveLength(2);
+});

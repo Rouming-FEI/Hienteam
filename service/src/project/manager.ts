@@ -118,23 +118,9 @@ export class ProjectManager {
     );
     this.plans = new PlanManagement(this.registry, this.teams, this.dispatch);
     this.history = new HistoryTools(host, this.store, this.sessions);
-    this.scheduler = new WorkerScheduler(host, this.store, this.sessions, (w) => {
-      const pid = w.projectLink?.projectId;
-      if (!pid) return false;
-      const team = this.teams.get(pid);
-      return (
-        !!team?.config.coordination?.enabled &&
-        this.registry
-          .objectivesOf(pid, w.id)
-          .some(
-            (o) =>
-              !o.archived &&
-              o.status === "active" &&
-              team.runs[o.area]?.automatic &&
-              o.tasks.some((t) => t.id === "t1" && t.session === w.id && t.state === "doing"),
-          )
-      );
-    });
+    this.scheduler = new WorkerScheduler(host, this.store, this.sessions, (w) =>
+      this.coordination.managesRestart(w),
+    );
     const timeline = new Timeline(
       (pid) => this.activity.file(pid, "timeline"),
       this.registry,
@@ -178,7 +164,7 @@ export class ProjectManager {
       timeline,
       {
         checkTree: (pid, o, w) => this.checkTree(pid, o, "t1", w.cwd),
-        replace: (pid, o, r, handoff) => this.launchStep(pid, o, r, false, handoff),
+        replace: (pid, o, r, handoff, cwd) => this.launchStep(pid, o, r, false, handoff, cwd),
         hold: (pid, o, reason) => {
           const worker = host.workspace(o.tasks.find((t) => t.id === "t1")?.session ?? "");
           if (worker) this.reports.markAnswered(worker);
@@ -1154,15 +1140,21 @@ export class ProjectManager {
           "。完成验证后将本任务的改动提交到该分支，工作树保持干净。不要自行合并、推送或删除工作树。"
       : "直接交付任务，请在汇报中给出成果，不修改仓库文件。";
   }
-  private launchStep(pid: string, o: Objective, r: WorkerRole, reuse: boolean, handoff?: string) {
+  private launchStep(
+    pid: string,
+    o: Objective,
+    r: WorkerRole,
+    reuse: boolean,
+    handoff?: string,
+    cwd?: string,
+  ) {
     const task = o.tasks.find((t) => t.id === "t1")!;
-    const checkout = this.teams.get(pid)?.trees?.[o.id + "/t1"];
+    const team = this.teams.get(pid);
     const defaults = this.defaultModel();
     const model = r.model || defaults.model;
     const effort = r.effort || (model === defaults.model ? defaults.effort : undefined);
     const profile = { ...r, model, effort: effort ?? "" };
     if (reuse) {
-      const team = this.teams.get(pid);
       const workers = team?.workers;
       const root = team?.runs[o.area]?.code && this.require(pid).root;
       const idle = this.sessions.workers(pid).find((w) => {
@@ -1232,7 +1224,7 @@ export class ProjectManager {
       pid,
       {
         title: o.title,
-        cwd: checkout?.cwd ?? ".",
+        cwd: cwd ?? team?.trees?.[o.id + "/t1"]?.cwd ?? ".",
         task: prompt,
         objectiveId: o.id,
         taskId: task.id,

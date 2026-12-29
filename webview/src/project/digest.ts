@@ -79,30 +79,30 @@ export function reportText(
     "## " + name,
     ...(lines.length ? lines : ["暂无"]).map((line) => "- " + line),
   ];
-  const lines = (rows: ProjectEvent[]) =>
-    rows.map((e) => [e.agent, eventLabels[e.kind], e.title, e.detail].filter(Boolean).join(" · "));
+  const delivery: string[] = [];
+  const reports: string[] = [];
+  const plans: string[] = [];
+  const dispatch: string[] = [];
+  const checks: string[] = [];
+  for (const { agent, kind, title, detail } of events) {
+    const line = [agent, eventLabels[kind], title, detail].filter(Boolean).join(" · ");
+    const group = category(kind);
+    if (kind === "submitted" || kind === "report") reports.push(line);
+    else if (kind === "check" || kind === "ai") checks.push(line);
+    else if (group === "delivery") delivery.push(line);
+    else if (group === "work") dispatch.push(line);
+    else plans.push(line);
+  }
   return [
     "# " + title,
     Object.entries(counts(events))
       .map(([label, n]) => label + " " + n)
       .join(" · "),
-    ...section(
-      "交付与验收",
-      lines(events.filter((e) => ["done", "merged", "pending", "rework"].includes(e.kind))),
-    ),
-    ...section(
-      "Agent 工作汇报",
-      lines(events.filter((e) => ["submitted", "report"].includes(e.kind))),
-    ),
-    ...section(
-      "计划与决策",
-      lines(events.filter((e) => ["decision", "plan"].includes(category(e.kind)))),
-    ),
-    ...section(
-      "任务派发",
-      lines(events.filter((e) => e.kind === "started" || e.kind === "suspended")),
-    ),
-    ...section("检查与审查", lines(events.filter((e) => ["check", "ai"].includes(e.kind)))),
+    ...section("交付与验收", delivery),
+    ...section("Agent 工作汇报", reports),
+    ...section("计划与决策", plans),
+    ...section("任务派发与协调", dispatch),
+    ...section("检查与审查", checks),
     ...section("当前阻塞", blockers),
     ...section("下一步", next),
   ].join("\n");
