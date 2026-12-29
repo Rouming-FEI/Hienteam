@@ -57,6 +57,16 @@ export const LEAD_MODEL = "agy/gemini-4-neon";
 const PEER_LIMIT = 6;
 const PEER_WINDOW_MS = 10 * 60_000;
 
+function endCancelledStep(o: Objective): Objective {
+  return {
+    ...o,
+    ...(o.tasks.length === 1
+      ? { status: "dropped" as const, reason: "计划已取消，执行已终止" }
+      : {}),
+    tasks: o.tasks.map((t) => (t.id === "t1" ? { ...t, state: "dropped" } : t)),
+  };
+}
+
 // Projects: a lead workspace per repository that starts worker sessions
 // through the panel tools, keeps the objectives, and talks to other
 // projects' leads. Every message between sessions goes through the normal
@@ -283,7 +293,10 @@ export class ProjectManager {
         { role: "panel", workspaceId: lead.id, name: "执行计划 " + request.planId },
         planPrompt(
           request.requirement,
-          config.roles.map((r) => r.name),
+          (request.replan
+            ? (team?.runs[request.replan.area]?.profiles ?? config.roles)
+            : config.roles
+          ).map((r) => r.name),
           request.replan ? this.plans.context(projectId, request.replan) : undefined,
         ),
       );
@@ -369,7 +382,9 @@ export class ProjectManager {
           throw new Error("会话中还有其他操作，请先在会话中停止。");
         this.api.stopSession(projectId, w.id);
       }
-      update("todo", task.session);
+      if (team?.runs[o.area]?.state === "cancelled" && task.id === "t1")
+        this.objectives.saveObjective(projectId, endCancelledStep(o));
+      else update("todo", task.session);
       return { action: request.action };
     }
     this.dispatch.checkAssignment(projectId, o, task.id);
@@ -551,9 +566,10 @@ export class ProjectManager {
       this.objectives.rewrite(
         pid,
         (o) =>
-          !!team.runs[o.area]?.automatic &&
+          (team.runs[o.area]?.automatic || team.runs[o.area]?.state === "cancelled") &&
           o.tasks.some((t) => t.id === "t1" && t.session === w.id && t.state === "doing"),
         (o) => {
+          if (team.runs[o.area].state === "cancelled") return endCancelledStep(o);
           this.teams.update(pid, (s) => {
             s.runs[o.area].held[o.id] = "执行失败，请查看会话后继续或改派。";
           });
@@ -833,6 +849,7 @@ export class ProjectManager {
           const run = s.runs[obj.area];
           if (
             run?.automatic &&
+            run.state !== "cancelled" &&
             obj.tasks.some((t) => t.id === "t1" && t.session === workspace.id && t.state !== "done")
           )
             run.held[obj.id] = "原会话已移除，请重新派发。";
@@ -842,15 +859,26 @@ export class ProjectManager {
     this.objectives.rewrite(
       id,
       (o) => o.sessions.includes(workspace.id) || o.tasks.some((t) => t.session === workspace.id),
-      (o) => ({
-        ...o,
-        sessions: o.sessions.filter((s) => s !== workspace.id),
-        tasks: o.tasks.map((t) =>
-          t.session === workspace.id
-            ? { ...t, session: undefined, state: t.state === "doing" ? ("todo" as const) : t.state }
-            : t,
-        ),
-      }),
+      (o) => {
+        if (
+          this.teams.get(id)?.runs[o.area]?.state === "cancelled" &&
+          o.tasks.some((t) => t.id === "t1" && t.session === workspace.id && t.state === "doing")
+        )
+          o = endCancelledStep(o);
+        return {
+          ...o,
+          sessions: o.sessions.filter((s) => s !== workspace.id),
+          tasks: o.tasks.map((t) =>
+            t.session === workspace.id
+              ? {
+                  ...t,
+                  session: undefined,
+                  state: t.state === "doing" ? ("todo" as const) : t.state,
+                }
+              : t,
+          ),
+        };
+      },
     );
   }
 

@@ -1,4 +1,4 @@
-import { livePlan, nextStep, type LivePlan } from "../../../shared/live-plan";
+import { livePlan, nextStep, retained, type LivePlan } from "../../../shared/live-plan";
 import { planLimits, type ExecutionPlan, type PlanStep } from "../../../shared/execution-plan";
 import type { PlanRun } from "../../../shared/teams";
 import type { BoardRegistry } from "./board-registry";
@@ -41,7 +41,7 @@ export class PlanManagement {
 
   context(pid: string, ref: { area: string; basis: string; reason: string }) {
     const { live } = this.snapshot(pid, ref.area, ref.basis);
-    const remaining = planLimits.steps - Object.keys(live.locked).length;
+    const remaining = planLimits.steps - live.plan.steps.filter((t) => retained(live, t.id)).length;
     if (!remaining) throw Error("当前计划已满，请新建计划。");
     return [
       "重新规划剩余工作。以下保留任务不可重复安排，只输出替代未开工任务的新步骤。新编号从 t1 开始，依赖仅引用本次输出的编号。最多 " +
@@ -55,7 +55,7 @@ export class PlanManagement {
           t.role,
           t.text,
           "依赖 " + (t.dependsOn.join("、") || "无"),
-          live.locked[t.id] ? "保留 · " + live.locked[t.id] : "待调整",
+          retained(live, t.id) ? "保留 · " + live.locked[t.id] : "待调整",
           live.held[t.id] ?? "",
         ].join(" · "),
       ),
@@ -96,6 +96,20 @@ export class PlanManagement {
     const updated = structuredClone(run);
     updated.revision = (run.revision ?? 0) + 1;
     if (request.action === "controlPlan") {
+      const unfinished = new Set(
+        all
+          .filter((o) => o.area === area && run.roles[o.id] && o.status === "active")
+          .map((o) => o.id),
+      );
+      const consumer = all.find(
+        (o) =>
+          o.area !== area &&
+          o.status !== "dropped" &&
+          o.status !== "done" &&
+          o.dependsOn.some((d) => unfinished.has(d)),
+      );
+      if (consumer) throw Error("「" + consumer.title + "」仍依赖此计划，请先调整依赖再取消。");
+      updated.title ??= live.plan.title;
       updated.state = "cancelled";
       updated.held = {};
       for (const o of all) {
@@ -144,7 +158,25 @@ export class PlanManagement {
     const removed = new Set<string>();
     for (const t of live.plan.steps) {
       const next = plan.steps.find((s) => s.id === t.id);
-      if (live.locked[t.id] && (!next || changed(t, next)))
+      if (
+        next &&
+        live.suspended.includes(t.id) &&
+        t.dependsOn.every((d) => next.dependsOn.includes(d)) &&
+        !changed(t, { ...next, dependsOn: t.dependsOn })
+      ) {
+        if (changed(t, next)) {
+          const before = existing.get(key(t.id))!;
+          edits.push({
+            before,
+            after: {
+              ...before,
+              dependsOn: [...new Set([...before.dependsOn, ...next.dependsOn.map(key)])],
+            },
+          });
+        }
+        continue;
+      }
+      if (live.locked[t.id] && (next ? changed(t, next) : retained(live, t.id)))
         throw Error("请保留已开始或已交付任务，追加新任务处理变更。");
       if (next) continue;
       const before = existing.get(key(t.id))!;
@@ -159,7 +191,11 @@ export class PlanManagement {
       const before = existing.get(id);
       if (!prev && (before || Number(t.id.slice(1)) < live.next))
         throw Error("任务编号已使用，请载入最新计划。");
-      if (run.held[id] && prev && !changed(t, prev) && requirement === live.requirement)
+      if (
+        run.held[id] &&
+        prev &&
+        (live.locked[t.id] || (!changed(t, prev) && requirement === live.requirement))
+      )
         held[id] = run.held[id];
       if (live.locked[t.id]) continue;
       const extra =

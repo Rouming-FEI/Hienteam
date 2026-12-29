@@ -92,14 +92,7 @@ export class PlanDispatcher {
     const run = team?.runs[objective.area];
     if (run?.state && !returning)
       throw Error(run.state === "paused" ? "计划已暂停，请先恢复。" : "计划已取消。");
-    if (
-      !team ||
-      !run ||
-      (!run.automatic && !run.code) ||
-      taskId !== "t1" ||
-      !run.roles[objective.id]
-    )
-      return;
+    if (!team || !run || taskId !== "t1" || !run.roles[objective.id]) return;
     const all = this.registry.objectives(pid);
     if (objective.dependsOn.some((id) => !all.some((o) => o.id === id && o.status === "done")))
       throw Error("请先完成依赖目标再派发任务。");

@@ -21,7 +21,9 @@ export function livePlan(area: string, team: ProjectTeam, all: PlanObjective[]) 
     held: Record<string, string> = {};
   const steps: PlanStep[] = [];
   const revision: unknown[] = [run.revision ?? 0, run.automatic, run.state];
-  const completed: string[] = [];
+  const completed: string[] = [],
+    suspended: string[] = [],
+    failed: string[] = [];
   const prefix = area + "/";
   let next = run.next ?? 1;
   for (const o of byId.values()) {
@@ -53,6 +55,16 @@ export function livePlan(area: string, team: ProjectTeam, all: PlanObjective[]) 
     });
     if (o.status === "done") completed.push(id);
     if (run.held[key]) held[id] = run.held[key];
+    if (
+      o.status === "active" &&
+      !o.archived &&
+      task.state === "todo" &&
+      o.tasks.length === 1 &&
+      !o.decisions.length
+    ) {
+      if (task.session) suspended.push(id);
+      if (run.held[key]) failed.push(id);
+    }
     if (
       o.archived ||
       o.status !== "active" ||
@@ -88,6 +100,8 @@ export function livePlan(area: string, team: ProjectTeam, all: PlanObjective[]) 
     locked,
     held,
     completed,
+    suspended,
+    failed,
     next,
     requirement: run.requirement ?? first?.goal ?? "",
     worktrees: !!run.code,
@@ -97,8 +111,11 @@ export type LivePlan = ReturnType<typeof livePlan>;
 export function nextStep(live: LivePlan, plan: ExecutionPlan) {
   return "t" + Math.max(live.next, ...plan.steps.map((s) => Number(s.id.slice(1)) + 1));
 }
+export function retained(live: LivePlan, id: string) {
+  return !!live.locked[id] && !live.failed.includes(id);
+}
 export function remainingPlan(live: LivePlan, suggestion: ExecutionPlan): ExecutionPlan {
-  const fixed = live.plan.steps.filter((s) => live.locked[s.id]);
+  const fixed = live.plan.steps.filter((s) => retained(live, s.id));
   if (fixed.length + suggestion.steps.length > planLimits.steps)
     throw Error("建议任务过多，请减少拆分数量后重试。");
   const ids = new Map(suggestion.steps.map((t, i) => [t.id, "t" + (live.next + i)]));
@@ -118,6 +135,19 @@ function consumers(steps: PlanStep[], id: string) {
   }
   return found;
 }
+function changedTerms(before: string, after: string) {
+  if (before === after || typeof Intl.Segmenter !== "function") return [];
+  const segmenter = new Intl.Segmenter("zh", { granularity: "word" });
+  const terms = (value: string) =>
+    new Set(
+      [...segmenter.segment(value)]
+        .filter((t) => t.isWordLike && t.segment.length > 1)
+        .map((t) => t.segment.toLowerCase()),
+    );
+  const a = terms(before),
+    b = terms(after);
+  return [...a, ...b].filter((word) => a.has(word) !== b.has(word));
+}
 export function deliveryImpact(live: LivePlan, plan: ExecutionPlan, requirement: string) {
   const before = live.plan.steps;
   const changed = new Set<string>();
@@ -134,17 +164,22 @@ export function deliveryImpact(live: LivePlan, plan: ExecutionPlan, requirement:
       changed.add(s.id);
   }
   const revised = requirement.trim() !== live.requirement.trim();
+  const words = changedTerms(live.requirement, requirement);
   return before
     .filter((s) => live.completed.includes(s.id))
     .flatMap((s) => {
       const downstream = new Set([...consumers(before, s.id), ...consumers(plan.steps, s.id)]);
       const related = [...changed].filter((id) => downstream.has(id));
       if (!related.length && !revised) return [];
-      const reason = related.length
-        ? related.length + " 项下游任务有变更"
-        : "需求已变化，请核对原交付是否仍满足要求";
-      return [{ ...s, reason }];
-    });
+      const keyword = words.find((w) => s.text.toLowerCase().includes(w));
+      const reason = keyword
+        ? "需求中「" + keyword + "」有变化"
+        : related.length
+          ? related.length + " 项下游任务有变更"
+          : "需求已变化，请核对原交付是否仍满足要求";
+      return [{ ...s, reason, priority: keyword ? 2 : related.length ? 1 : 0 }];
+    })
+    .sort((a, b) => b.priority - a.priority);
 }
 export function reviewAgain(live: LivePlan, plan: ExecutionPlan, id: string): ExecutionPlan {
   const source = plan.steps.find((t) => t.id === id)!;
@@ -162,7 +197,8 @@ export function reviewAgain(live: LivePlan, plan: ExecutionPlan, id: string): Ex
     ...plan,
     steps: [
       ...plan.steps.map((s) =>
-        live.locked[s.id] || !s.dependsOn.some((d) => deliveredPath.has(d))
+        (live.locked[s.id] && !live.suspended.includes(s.id)) ||
+        !s.dependsOn.some((d) => deliveredPath.has(d))
           ? s
           : { ...s, dependsOn: [...s.dependsOn, check.id] },
       ),

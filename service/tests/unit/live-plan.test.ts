@@ -103,6 +103,20 @@ it("won't rewrite delivered work, and makes a new verification step gate its con
   expect(h.step(4).tasks[0].state).toBe("doing");
 });
 
+it("highlights changed requirement terms for the relevant deliveries first", () => {
+  const h = fixture();
+  const live = { ...h.read(), completed: ["t1", "t2"], requirement: "支持密码登录" };
+  const plan = {
+    title: "账号",
+    steps: [
+      { ...steps[0], text: "更新帮助页面" },
+      { ...steps[1], text: "实现密码登录" },
+    ],
+  };
+  const impact = deliveryImpact({ ...live, plan }, plan, "支持短信登录");
+  expect(impact[0].id).toBe("t2");
+  expect(impact[0].reason).toContain("密码");
+});
 it("gates remaining consumers even when an intermediate dependency has already shipped", () => {
   const h = fixture();
   const live = h.read();
@@ -158,10 +172,81 @@ it("rolls back objective files and roles when a replacement cannot be written", 
   expect(h.read().basis).toBe(live.basis);
 });
 
+it("checks dependencies for both Lead launch and Worker claim in manual shared plans", async () => {
+  const h = fixture(false);
+  h.save({ title: "登录", steps: [steps[0], { ...steps[1], dependsOn: ["t3"] }, steps[2]] });
+  const task = { objective_id: id(2), task_id: "t1" };
+  await expect(
+    h.call(h.lead, "start_session", { title: "提前启动", task: "界面", cwd: ".", ...task }),
+  ).rejects.toThrow(/依赖/);
+  await expect(
+    h.call(h.workers()[0], "update_item", { objective_id: id(2), item_id: "t1", state: "doing" }),
+  ).rejects.toThrow(/依赖/);
+  expect(h.step(2).tasks[0].state).toBe("todo");
+});
+it("checks external dependencies before cancelling any queued work", async () => {
+  const h = fixture();
+  h.control("pause");
+  await h.call(h.lead, "write_objective", {
+    id: "other/watch",
+    title: "依赖方",
+    goal: "联调",
+    depends_on: [id(2)],
+  });
+  expect(() => h.control("cancel")).toThrow(/依赖/);
+  expect(h.step(2).status).toBe("active");
+  expect(h.state().runs[area].state).toBe("paused");
+});
+it("closes a failed assignment in a cancelled run instead of inviting a retry", async () => {
+  const h = fixture();
+  await tick();
+  const w = h.workers()[0];
+  h.control("cancel");
+  h.session(w).isRunning = false;
+  h.session(w).emit("event", { kind: "error", content: "build failed" });
+  await tick();
+  expect(h.step(1).status).toBe("dropped");
+  expect(h.state().runs[area].held).toEqual({});
+});
+it("can replace a failed worker without blocking new steps on its unreported task", async () => {
+  const h = fixture();
+  await tick();
+  const w = h.workers()[0];
+  h.session(w).isRunning = false;
+  h.session(w).emit("event", { kind: "error", content: "failed" });
+  await tick();
+  h.control("pause");
+  const live = h.read();
+  const next = remainingPlan(live, {
+    title: "修复",
+    steps: [{ ...steps[0], text: "重新设计登录" }],
+  });
+  h.save(next);
+  expect(h.step(1).status).toBe("dropped");
+  expect(h.step(4).dependsOn).toEqual([]);
+});
+it("adds a review gate to paused consumers without changing the Worker", async () => {
+  const h = fixture();
+  await tick();
+  await h.deliver();
+  const o = h.step(2),
+    w = o.tasks[0].session;
+  h.send({ action: "pause", objectiveId: o.id, taskId: "t1", updatedAt: o.updatedAt });
+  h.control("pause");
+  const live = h.read();
+  h.save(reviewAgain(live, live.plan, "t1"));
+  expect(h.step(2).dependsOn).toContain(id(4));
+  expect(h.step(2).tasks[0].session).toBe(w);
+});
 it("asks the Lead for a draft with failure context and retains in-flight work", async () => {
   const h = fixture(false);
   await tick();
   const before = h.read();
+  const config = h.state().config;
+  h.send({
+    action: "configureTeam",
+    config: { ...config, roles: [{ ...config.roles[0], name: "新计划专属" }] },
+  });
   h.send({
     action: "generatePlan",
     projectId: h.lead.projectLink!.projectId,
@@ -169,6 +254,7 @@ it("asks the Lead for a draft with failure context and retains in-flight work", 
     requirement: "接口改用独立服务",
     replan: { area, basis: before.basis, reason: "旧服务连接失败" },
   });
+  expect(h.session(h.lead).sent.at(-1)).not.toContain("新计划专属");
   expect(h.session(h.lead).sent.at(-1)).toContain("旧服务连接失败");
   expect(h.session(h.lead).sent.at(-1)).toContain("登录协议");
   const replacement = remainingPlan(before, {
