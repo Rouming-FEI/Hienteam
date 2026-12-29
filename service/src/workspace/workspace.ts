@@ -243,6 +243,7 @@ export interface WorkspaceCallbacks {
   restoreForInput?: (workspace: Workspace) => boolean;
   onNewMessage: (wsId: string, msg: Message) => void;
   onStreamEvent: (wsId: string, msg: Message, event: StreamEvent) => void;
+  onRetry?: (msg: Message) => void;
   onMessageDone: (
     wsId: string,
     msgId: string,
@@ -411,11 +412,7 @@ export class Workspace {
       (agent) => cb?.onAgentUpdated?.(this.id, this.agentInfo(agent)),
       cb,
     );
-    this.lifecycle = new SessionLifecycle(
-      this,
-      (agent, input) => this.openReply(agent, input),
-      cb?.taskCheckIntervalsMs,
-    );
+    this.lifecycle = new SessionLifecycle(this, (agent, input) => this.openReply(agent, input), cb);
   }
 
   get isArchived(): boolean {
@@ -551,6 +548,7 @@ export class Workspace {
   // Every change a client is told about is one to save.
   private streamed(msg: Message, event: StreamEvent): void {
     this.changed.add(msg.id);
+    if (event.kind === "retry") this.cb?.onRetry?.(msg);
     this.cb?.onStreamEvent(this.id, msg, event);
   }
 

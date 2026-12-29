@@ -1151,8 +1151,8 @@ systemctl --user restart agent-team-server
         if (msg.kind === "agent") this.projects.resources.begin(this.workspaces.get(wsId), msg);
         this.broadcastUI({ type: "new_message", workspaceId: wsId, message: msg });
       },
+      onRetry: (msg) => this.projects.resources.retry(msg),
       onStreamEvent: (wsId, agentMsg, event) => {
-        if (event.kind === "retry") this.projects.resources.retry(agentMsg);
         if (isLoggedEvent(event)) {
           this.logs.append(wsId, { timestamp: Date.now(), messageId: agentMsg.id, event });
         }

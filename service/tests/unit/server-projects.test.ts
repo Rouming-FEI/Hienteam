@@ -1680,7 +1680,7 @@ describe("rate limits on the server", () => {
     const { base, web } = seed();
     fs.writeFileSync(path.join(base, "config.toml"), '[accounts.other]\noauth_token = "t"\n');
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
-    const { frames, send, stop } = await start(base, web);
+    const { frames, send, stop, port } = await start(base, web);
     try {
       send({ type: "send_message", workspaceId: "ws-live", content: "P" });
       await until(() => launches[0]?.prompts.length === 1, "the turn");
@@ -1693,9 +1693,25 @@ describe("rate limits on the server", () => {
       await vi.advanceTimersByTimeAsync(1500);
       expect(launches.map((l) => l.prompts)).toEqual([["P"], ["P"]]);
       vi.useRealTimers();
-      launches[1].emit(result("done"));
+      launches[1].emit({ ...result("done"), usage: { input_tokens: 41, output_tokens: 7 } });
       await until(() => launches[1].prompts.length === 2, "the user's message");
       expect(launches[1].prompts).toEqual(["P", "U"]);
+      const response = await fetch(`http://127.0.0.1:${port}/api/tasks`, {
+        method: "POST",
+        headers: { "X-Agent-Team-UI": "1" },
+        body: JSON.stringify({
+          action: "collaboration",
+          projectId: "proj-1",
+          request: { op: "metrics" },
+        }),
+      });
+      expect(response.status).toBe(200);
+      const { metrics } = (await response.json()) as {
+        metrics: import("../../../shared/collaboration").ProjectMetrics;
+      };
+      expect(metrics.resources?.filter((r) => r.retries > 0)).toMatchObject([
+        { sessionId: "ws-live", retries: 1, input: 41, output: 7 },
+      ]);
     } finally {
       stop();
       log.mockRestore();

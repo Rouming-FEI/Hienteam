@@ -13,7 +13,7 @@ type Run =
   | { kind: "retry"; prompt: string }
   | { kind: "carry" }
   | { kind: "wake"; prompt: string; banner: string }
-  | { kind: "check"; prompt: string; banner: string; ids: Set<string> };
+  | { kind: "check"; prompt: string; banner: string; ids: Set<string>; retry: boolean };
 
 export function agentState(entry: AgentEntry): RunState {
   return entry.runState ?? entry.session.runState ?? (entry.session.isRunning ? "working" : "idle");
@@ -46,7 +46,7 @@ export class SessionLifecycle {
       "agents" | "messages" | "isDisposed" | "isArchived" | "messagesLoaded" | "postSystemMessage"
     >,
     private readonly openReply: (entry: AgentEntry, input?: Message) => void,
-    private readonly intervals?: WorkspaceCallbacks["taskCheckIntervalsMs"],
+    private readonly callbacks?: Pick<WorkspaceCallbacks, "taskCheckIntervalsMs" | "onRetry">,
   ) {}
 
   private get active(): boolean {
@@ -94,6 +94,12 @@ export class SessionLifecycle {
     if (run.kind === "check") entry.checkingTaskIds = run.ids;
     this.openReply(entry, run.kind === "input" ? run.message : undefined);
     const reply = entry.currentMsg;
+    if (
+      reply &&
+      (run.kind === "retry" || run.kind === "carry" || (run.kind === "check" && run.retry))
+    ) {
+      this.callbacks?.onRetry?.(reply);
+    }
     if ("banner" in run) entry.handler({ kind: "notice", level: "wakeup", content: run.banner });
     try {
       await entry.session.send(run.kind === "carry" ? CARRY_ON : run.prompt);
@@ -255,10 +261,8 @@ export class SessionLifecycle {
   watch(entry: AgentEntry, trigger: "arm" | "timer" | Set<string> = "arm"): boolean {
     this.cancelTimer(entry, "taskCheckTimer");
     if (!this.active) return false;
-    const intervals =
-      typeof this.intervals === "function"
-        ? this.intervals()
-        : (this.intervals ?? DEFAULT_INTERVALS);
+    const config = this.callbacks?.taskCheckIntervalsMs;
+    const intervals = typeof config === "function" ? config() : (config ?? DEFAULT_INTERVALS);
     if (!intervals.length) return false;
     const now = Date.now();
     const tasks = checkableTasks(entry);
@@ -279,8 +283,9 @@ export class SessionLifecycle {
         trigger === "timer" ? deadline(id) <= now + batch : trigger.has(id),
       );
       if (due.length) {
-        const check = prepareTaskCheck(entry, due, now, intervals.length, trigger !== "timer");
-        void this.start(entry, { kind: "check", ...check });
+        const retry = trigger !== "timer";
+        const check = prepareTaskCheck(entry, due, now, intervals.length, retry);
+        void this.start(entry, { kind: "check", retry, ...check });
         return true;
       }
     }

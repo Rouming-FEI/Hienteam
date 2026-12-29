@@ -59,9 +59,8 @@ export function setupProjects(
   const saved: string[] = [];
   const cb: WorkspaceCallbacks = {
     onNewMessage: (id, message) => manager.resources.begin(workspaces.get(id), message),
-    onStreamEvent: (_, message, event) => {
-      if (event.kind === "retry") manager.resources.retry(message);
-    },
+    onRetry: (message) => manager.resources.retry(message),
+    onStreamEvent: () => {},
     onMessageDone: (id, messageId) => {
       const w = workspaces.get(id);
       if (!w) return;
