@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
+import { ProjectOverview } from "./ProjectOverview";
 import { Collaboration } from "./Collaboration";
 import { Icon } from "../panels/Icon";
 import type { Objective, Workspace } from "../state/useServer";
@@ -12,6 +13,7 @@ import type { WorkProps } from "./work";
 
 const views = [
   { key: "overview", label: "项目概览", icon: "layers" },
+  { key: "history", label: "项目动态", icon: "inbox" },
   { key: "tasks", label: "任务看板", icon: "board" },
   { key: "plan", label: "执行计划", icon: "network" },
   { key: "agents", label: "Agent 状态", icon: "activity" },
@@ -21,9 +23,10 @@ const views = [
 
 export function ProjectWork({
   children,
+  pending,
   archived,
   ...props
-}: WorkProps & { archived: Workspace[]; children: ReactNode }) {
+}: WorkProps & { archived: Workspace[]; children: ReactNode; pending: ReactNode }) {
   const [{ view, filter }, setTab] = useState<{
     view: (typeof views)[number]["key"];
     filter?: StartedPlan;
@@ -63,8 +66,18 @@ export function ProjectWork({
           </button>
         ))}
       </nav>
-      {view === "overview" ? (
-        children
+      {view === "overview" || view === "history" ? (
+        <ProjectOverview
+          {...props}
+          all={all}
+          items={items}
+          pending={pending}
+          detailed={view === "history"}
+          navigate={(view) => setTab({ view })}
+          onPlan={(filter) => setTab({ view: "tasks", filter })}
+        >
+          {children}
+        </ProjectOverview>
       ) : view === "collab" ? (
         <Collaboration key={props.project.id} {...props} />
       ) : view === "team" ? (

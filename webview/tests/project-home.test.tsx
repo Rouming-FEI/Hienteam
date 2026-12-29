@@ -554,6 +554,152 @@ it("opens legacy plan management without starting automatic dispatch", async () 
   });
   expect(screen.getByLabelText<HTMLInputElement>("任务 1").value).toBe("继续迁移");
 });
+function overviewData() {
+  const o = project.objectives.find((o) => o.id === "cli/edits")!;
+  if (!("tasks" in o)) throw Error();
+  const area = "plan-abcdefgh";
+  const steps = ["登录协议", "登录接口", "客户端联调"].map((text, i) => ({
+    ...o,
+    id: area + "/t" + (i + 1),
+    area,
+    title: "新版登录 · " + (i + 1) + " 开发",
+    status: i ? "active" : "done",
+    sessions: [],
+    decisions: [],
+    dependsOn: i ? [area + "/t" + i] : [],
+    tasks: [
+      {
+        id: "t1",
+        text,
+        state: ["done", "review", "todo"][i],
+        session: i === 1 ? worker.id : undefined,
+      },
+    ],
+  }));
+  const run = {
+    title: "新版登录",
+    profiles: [],
+    roles: Object.fromEntries(steps.map((s) => [s.id, "开发"])),
+    automatic: true,
+    held: {},
+  };
+  return {
+    ...project,
+    objectives: steps,
+    team: {
+      config: builtInTeams[0],
+      paused: false,
+      workers: {},
+      runs: { [area]: run },
+      trees: { [steps[1].id + "/t1"]: { phase: "pending" } },
+    },
+  };
+}
+it("groups plan tasks once and opens a filtered board from the overview", async () => {
+  const calls = planApi();
+  const socket = boot(),
+    current = overviewData();
+  socket.receive({ type: "project_updated", project: current });
+  const card = screen.getByRole("region", { name: "新版登录" });
+  expect(card.textContent).toContain("1/3");
+  expect(card.textContent).toContain("待合并");
+  expect(card.textContent).toContain("等待依赖");
+  expect(home().textContent).not.toContain("plan-abcdefgh");
+  fireEvent.click(within(card).getByRole("button", { name: "暂停计划" }));
+  await waitFor(() =>
+    expect(calls[0]).toMatchObject({
+      action: "controlPlan",
+      area: "plan-abcdefgh",
+      operation: "pause",
+    }),
+  );
+  fireEvent.click(within(card).getByRole("button", { name: "查看详情" }));
+  expect(button("管理计划")).toBeTruthy();
+});
+it("shows new project events after leaving, filters downtime and copies the weekly handoff", async () => {
+  const socket = boot(),
+    current = overviewData();
+  const event = {
+    id: 1,
+    at: Date.now(),
+    kind: "done",
+    agent: "Ava",
+    title: "已完成的协议",
+    area: "plan-abcdefgh",
+    objectiveId: current.objectives[0].id,
+    taskId: "t1",
+  };
+  const rows = [event];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() =>
+      Promise.resolve(new Response(JSON.stringify({ action: "collaboration", timeline: rows }))),
+    ),
+  );
+  const copy = vi.fn(() => Promise.resolve());
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: copy } });
+  try {
+    const update = () =>
+      socket.receive({
+        type: "project_updated",
+        project: { ...current, timelineVersion: rows[0].id },
+      });
+    update();
+    await screen.findByText("已完成的协议");
+    click("Agent 状态");
+    rows.unshift({
+      ...event,
+      id: 2,
+      kind: "report",
+      title: "接口进度",
+      ...{ detail: "验证码格式已经确认" },
+    });
+    update();
+    click("项目动态");
+    await screen.findByText("接口进度");
+    click("离开期间");
+    expect(home().textContent).not.toContain("已完成的协议");
+    expect(home().textContent).toContain("验证码格式已经确认");
+    click("本周");
+    expect(home().textContent).toContain("已完成的协议");
+    click("复制周报");
+    await waitFor(() =>
+      expect(copy).toHaveBeenCalledWith(expect.stringContaining("验证码格式已经确认")),
+    );
+    expect(copy).toHaveBeenCalledWith(expect.stringContaining("客户端联调"));
+    fireEvent.change(screen.getByLabelText("筛选项目动态"), { target: { value: "delivery" } });
+    expect(
+      within(screen.getByRole("region", { name: "动态时间线" })).queryByText("接口进度"),
+    ).toBeNull();
+    click(/已完成的协议/);
+    await act(() => vi.dynamicImportSettled());
+    expect(document.querySelector(".bp-detail")?.textContent).toContain("登录协议");
+  } finally {
+    Reflect.deleteProperty(navigator, "clipboard");
+  }
+});
+it("can retry a failed history request and keeps the project overview usable", async () => {
+  const socket = boot();
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockRejectedValueOnce(Error("offline"))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            action: "collaboration",
+            timeline: [{ id: 1, at: Date.now(), kind: "planned", title: "网络恢复" }],
+          }),
+        ),
+      ),
+  );
+  socket.receive({ type: "project_updated", project: { ...overviewData(), timelineVersion: 1 } });
+  fireEvent.click(await screen.findByRole("button", { name: "重试加载动态" }));
+  expect(await screen.findByText("网络恢复")).toBeTruthy();
+  expect(button("查看详情")).toBeTruthy();
+});
+
 function runningPlan() {
   const calls = planApi(),
     socket = boot(),

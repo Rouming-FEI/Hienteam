@@ -10,6 +10,7 @@ import { stages } from "./boardShared";
 import { compareObjectives, isBroken, progress, relations, stage, type Stage } from "./board";
 import { createInboxSelector, type Inbox, type InboxItem } from "./inbox";
 import { InboxList } from "./InboxList";
+import { planArea } from "./digest";
 import { ProjectWork } from "./ProjectWork";
 
 interface Props {
@@ -33,7 +34,7 @@ function projectGoals(project: Project) {
   const links = relations(objectives, project.team?.trees);
   return objectives
     .flatMap((o) => {
-      if (o.archived || o.status !== "active") return [];
+      if (o.archived || o.status !== "active" || planArea(o.area)) return [];
       const state = stage(o, links.get(o.id)!)!;
       return [{ objective: o, state, ...progress(o) }];
     })
@@ -499,13 +500,8 @@ export function ProjectHome({
             ready={ready}
             onSession={onSession}
             onBoard={onBoard}
-          >
-            <div className="home-columns">
-              <div className="home-overview">
-                <Goals project={project} disabled={!ready} onBoard={onBoard} />
-                <Sessions workspaces={team} disabled={!ready} onSession={onSession} />
-              </div>
-              <section className="home-pending" aria-label="项目待办">
+            pending={
+              <section aria-label="项目待办">
                 <div className="home-heading">
                   <h2>
                     需要你处理 <span>{pending.count}</span>
@@ -516,7 +512,10 @@ export function ProjectHome({
                 </div>
                 <InboxList inbox={pending} scope="project" snapshot={snapshot} onOpen={onItem} />
               </section>
-            </div>
+            }
+          >
+            <Goals project={project} disabled={!ready} onBoard={onBoard} />
+            <Sessions workspaces={team} disabled={!ready} onSession={onSession} />
           </ProjectWork>
         ) : (
           <div className="home-empty">
