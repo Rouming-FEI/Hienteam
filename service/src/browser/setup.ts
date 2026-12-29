@@ -302,9 +302,8 @@ export interface BrowserControllerOptions {
 
 export class BrowserController {
   private proxy: UnixSocketCdpProxy | null = null;
-  private appliedKey: string | null = null;
-  private pendingKey: string | null = null;
-  private generation = 0;
+  private appliedKey?: string;
+  private pending?: { key: string; proxy: UnixSocketCdpProxy };
   private readonly homeDir: string;
   private readonly env: NodeJS.ProcessEnv;
   private readonly checkWsl: () => boolean;
@@ -334,69 +333,59 @@ export class BrowserController {
   async apply(config: BrowserConfig | null): Promise<void> {
     if (this.skipGlobalSideEffects) return;
     const key = JSON.stringify(config);
-    if (key === this.appliedKey || key === this.pendingKey) return;
-    const gen = ++this.generation;
-    this.pendingKey = key;
+    if (this.pending?.key === key) return;
+    // Reverting to the active config also supersedes an in-flight socket bind.
+    this.pending = undefined;
+    if (this.appliedKey === key) return;
+    if (!config) {
+      this.closeProxy();
+      this.appliedKey = key;
+      return;
+    }
 
+    const cd4a: Record<string, unknown> = {
+      backgroundNewPages: config.background_new_pages,
+      redactNetworkHeaders: config.redact_network_headers,
+      usageStatistics: false,
+      ...(config.idle_timeout && { idleTimeout: config.idle_timeout }),
+    };
+    const nextProxy = config.socket
+      ? new UnixSocketCdpProxy(expandHome(config.socket, this.homeDir))
+      : null;
     try {
-      if (!config) {
-        this.closeProxy();
-        this.appliedKey = key;
-        return;
-      }
-
-      const cd4a: Record<string, unknown> = {
-        backgroundNewPages: config.background_new_pages,
-        redactNetworkHeaders: config.redact_network_headers,
-        usageStatistics: false,
-        ...(config.idle_timeout && { idleTimeout: config.idle_timeout }),
-      };
-
-      if (config.socket) {
-        const nextProxy = new UnixSocketCdpProxy(expandHome(config.socket, this.homeDir));
-        try {
-          await nextProxy.listen();
-        } catch (e) {
-          nextProxy.close();
-          throw e;
-        }
-        if (this.generation !== gen) {
-          nextProxy.close();
-          return;
-        }
-        this.closeProxy();
-        this.proxy = nextProxy;
+      if (nextProxy) {
+        const change = (this.pending = { key, proxy: nextProxy });
+        await nextProxy.listen();
+        if (this.pending !== change) return;
         cd4a.wsEndpoint = nextProxy.wsEndpoint;
         cd4a.wsHeaders = JSON.stringify({ Authorization: `Bearer ${nextProxy.token}` });
+      } else if (config.ws_endpoint) {
+        cd4a.wsEndpoint = config.ws_endpoint;
+        if (config.token)
+          cd4a.wsHeaders = JSON.stringify({ Authorization: `Bearer ${config.token}` });
       } else {
-        this.closeProxy();
-        if (config.ws_endpoint) {
-          cd4a.wsEndpoint = config.ws_endpoint;
-          if (config.token) {
-            cd4a.wsHeaders = JSON.stringify({ Authorization: `Bearer ${config.token}` });
-          }
-        } else {
-          cd4a.autoConnect = true;
-          const userDataDir =
-            (config.user_data_dir && expandHome(config.user_data_dir, this.homeDir)) ??
-            (this.checkWsl() ? detectWslChromeUserDataDir(this.usersRoot) : undefined);
-          if (userDataDir) cd4a.userDataDir = userDataDir;
-        }
+        cd4a.autoConnect = true;
+        const userDataDir =
+          (config.user_data_dir && expandHome(config.user_data_dir, this.homeDir)) ??
+          (this.checkWsl() ? detectWslChromeUserDataDir(this.usersRoot) : undefined);
+        if (userDataDir) cd4a.userDataDir = userDataDir;
       }
 
       const filePath = cd4aConfigPath(this.homeDir, this.env);
       const changed = writeSecretFile(filePath, JSON.stringify(cd4a, null, 2) + "\n");
+      this.closeProxy();
+      this.proxy = nextProxy;
       this.appliedKey = key;
       if (changed) this.stopDaemonFn();
     } finally {
-      if (this.generation === gen) this.pendingKey = null;
+      if (nextProxy && this.pending?.proxy === nextProxy) this.pending = undefined;
+      if (nextProxy && this.proxy !== nextProxy) nextProxy.close();
     }
   }
 
   close(): void {
-    this.generation++;
-    this.appliedKey = null;
-    this.pendingKey = null;
+    this.appliedKey = undefined;
+    this.pending = undefined;
     this.closeProxy();
   }
 

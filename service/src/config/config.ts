@@ -158,7 +158,7 @@ function readTrimmedString(
   key: string,
 ): string | undefined {
   const value = obj?.[key];
-  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+  return typeof value === "string" ? value.trim() || undefined : undefined;
 }
 
 function normalizeHttpBaseUrl(url: string, label: string): string {
@@ -319,40 +319,27 @@ export function loadConfig(baseDir: string, env: NodeJS.ProcessEnv = process.env
       throw new Error("[voice] enabled must be a boolean");
     }
     const provider: VoiceProvider = rawProvider === "openai" ? "openai" : "gemini";
-    const explicitEnabled = typeof rawVoice?.enabled === "boolean" ? rawVoice.enabled : undefined;
+    const enabled = rawVoice?.enabled !== false;
     const rawVoiceBase = readTrimmedString(rawVoice, "base_url");
     const voiceBase = rawVoiceBase ? normalizeHttpBaseUrl(rawVoiceBase, "[voice]") : undefined;
     const voiceKey = readTrimmedString(rawVoice, "api_key");
     const language = readTrimmedString(rawVoice, "language");
-
-    if (provider === "gemini") {
-      const apiKey = voiceKey ?? gemini?.api_key;
-      const baseUrl = voiceBase ?? gemini?.base_url ?? DEFAULT_GEMINI_BASE_URL;
-      const model = readTrimmedString(rawVoice, "model") ?? DEFAULT_VOICE_GEMINI_MODEL;
-      const usable = Boolean(apiKey);
-      voice = {
-        provider: "gemini",
-        model,
-        ...(apiKey && { api_key: apiKey }),
-        base_url: baseUrl,
-        ...(language && { language }),
-        enabled: explicitEnabled === false ? false : usable,
-      };
-    } else {
-      const apiKey = voiceKey ?? (env.OPENAI_API_KEY?.trim() || undefined);
-      const baseUrl = voiceBase ?? DEFAULT_VOICE_OPENAI_BASE_URL;
-      const model = readTrimmedString(rawVoice, "model") ?? DEFAULT_VOICE_OPENAI_MODEL;
-      // OpenAI-compatible local ASR (Qwen3-ASR / faster-whisper) often needs no API key.
-      const usable = Boolean(apiKey || voiceBase);
-      voice = {
-        provider: "openai",
-        model,
-        ...(apiKey && { api_key: apiKey }),
-        base_url: baseUrl,
-        ...(language && { language }),
-        enabled: explicitEnabled === false ? false : usable,
-      };
-    }
+    const openai = provider === "openai";
+    const apiKey = voiceKey ?? (openai ? env.OPENAI_API_KEY?.trim() : gemini?.api_key);
+    const baseUrl = openai
+      ? DEFAULT_VOICE_OPENAI_BASE_URL
+      : (gemini?.base_url ?? DEFAULT_GEMINI_BASE_URL);
+    voice = {
+      provider,
+      model:
+        readTrimmedString(rawVoice, "model") ??
+        (openai ? DEFAULT_VOICE_OPENAI_MODEL : DEFAULT_VOICE_GEMINI_MODEL),
+      ...(apiKey && { api_key: apiKey }),
+      base_url: voiceBase ?? baseUrl,
+      ...(language && { language }),
+      // A local OpenAI-compatible ASR service can run without a key.
+      enabled: enabled && Boolean(apiKey || (openai && voiceBase)),
+    };
   }
 
   const rawProjects = parsed.projects as Record<string, unknown> | undefined;
@@ -378,13 +365,11 @@ export function loadConfig(baseDir: string, env: NodeJS.ProcessEnv = process.env
   let browser: BrowserConfig | null = null;
   const rawBrowser = parsed.browser as Record<string, unknown> | undefined;
   if (rawBrowser && typeof rawBrowser === "object") {
-    const str = (k: string) =>
-      typeof rawBrowser[k] === "string" && rawBrowser[k].trim() ? rawBrowser[k].trim() : undefined;
-    const socket = str("socket");
-    const ws_endpoint = str("ws_endpoint");
-    const user_data_dir = str("user_data_dir");
-    const token = str("token");
-    const idle_timeout = str("idle_timeout");
+    const socket = readTrimmedString(rawBrowser, "socket");
+    const ws_endpoint = readTrimmedString(rawBrowser, "ws_endpoint");
+    const user_data_dir = readTrimmedString(rawBrowser, "user_data_dir");
+    const token = readTrimmedString(rawBrowser, "token");
+    const idle_timeout = readTrimmedString(rawBrowser, "idle_timeout");
     const modes = [
       socket && "socket",
       ws_endpoint && "ws_endpoint",

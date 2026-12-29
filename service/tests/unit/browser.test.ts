@@ -268,6 +268,29 @@ describe("BrowserController and UnixSocketCdpProxy", () => {
     expect(stops).toBe(1);
   });
 
+  it("keeps the current endpoint when a pending socket change is reverted", async () => {
+    const home = mkTmpDir("bc-revert-");
+    const env = {};
+    let stops = 0;
+    const ctrl = new BrowserController(home, {
+      homeDir: home,
+      env,
+      stopDaemon: () => stops++,
+    });
+    cleanups.push(() => ctrl.close());
+    const defaults = { background_new_pages: true, redact_network_headers: true };
+    const direct = { ...defaults, ws_endpoint: "ws://127.0.0.1:19222/cdp" };
+    await ctrl.apply(direct);
+    const pending = ctrl.apply({ ...defaults, socket: path.join(home, "cdp.sock") });
+    await ctrl.apply({ ...direct });
+    await pending;
+
+    expect(JSON.parse(fs.readFileSync(cd4aConfigPath(home, env), "utf8"))).toMatchObject({
+      wsEndpoint: direct.ws_endpoint,
+    });
+    expect(stops).toBe(1);
+  });
+
   it("writes ws_endpoint + token into 0600 cd4a config", async () => {
     const base = mkTmpDir("bc-ws-base-");
     const home = mkTmpDir("bc-ws-home-");
