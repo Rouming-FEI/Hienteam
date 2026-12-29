@@ -74,7 +74,9 @@ export function createInboxSelector(projects: Project[]) {
           ...base,
           key: JSON.stringify(["review", project.id, o.id, t.id]),
           taskId: t.id,
-          text: t.text,
+          text:
+            (project.team?.trees?.[o.id + "/" + t.id]?.phase === "pending" ? "待合并 · " : "") +
+            t.text,
           session: t.session,
         });
       }

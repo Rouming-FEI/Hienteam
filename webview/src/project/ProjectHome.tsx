@@ -30,7 +30,7 @@ interface Props {
 
 function projectGoals(project: Project) {
   const objectives = project.objectives.filter((o): o is Objective => !isBroken(o));
-  const links = relations(objectives);
+  const links = relations(objectives, project.team?.trees);
   return objectives
     .flatMap((o) => {
       if (o.archived || o.status !== "active") return [];
@@ -127,8 +127,8 @@ function Goals({
             <span className="home-stage">
               {state === "decision" ? (
                 <Icon name="branch" />
-              ) : state === "review" || state === "blocked" ? (
-                <Icon name={state === "review" ? "reviewed" : "link"} />
+              ) : state === "merge" || state === "review" || state === "blocked" ? (
+                <Icon name={state === "blocked" ? "link" : "reviewed"} />
               ) : (
                 <i aria-hidden="true" />
               )}

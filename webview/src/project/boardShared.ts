@@ -4,6 +4,7 @@ import type { Stage } from "./board";
 export const stages: Record<Stage, { label: string; order: number }> = {
   "in progress": { label: "进行中", order: 0 },
   review: { label: "待审查", order: 1 },
+  merge: { label: "待合并", order: 1 },
   ready: { label: "待开始", order: 2 },
   blocked: { label: "等待依赖", order: 3 },
   decision: { label: "待决策", order: 1 },

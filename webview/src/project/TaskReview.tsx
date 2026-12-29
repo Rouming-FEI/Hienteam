@@ -5,6 +5,8 @@ import {
   type ReviewEvidence,
 } from "../../../shared/review";
 import type { Objective, ObjectiveTask } from "../state/types/projects";
+import { request } from "./usePlanDraft";
+import type { CollaborationResult, MergePreview } from "../../../shared/collaboration";
 import { Icon } from "../panels/Icon";
 import type { SessionInfo } from "./boardShared";
 
@@ -129,6 +131,7 @@ function ReviewActions({
   const [checkId, choose] = useState("");
   const [decision, setDecision] = useState<"return" | "accept" | null>(null);
   const [feedback, edit] = useState("");
+  const [preview, showPreview] = useState<MergePreview>();
   const lock = useRef(false);
   const latest = useRef(0);
   const viewed = useRef<string | undefined>(undefined);
@@ -252,7 +255,8 @@ function ReviewActions({
       if (response.action !== action) throw new Error("未收到确认，请刷新查看最新状态。");
       setDecision(null);
       setData(undefined);
-      if (action !== "accept" && action !== "return") reload((n) => n + 1);
+      if ((action === "accept" && data?.managed) || (action !== "accept" && action !== "return"))
+        reload((n) => n + 1);
       else setError("已提交，正在等待看板同步。");
     } catch (e) {
       if (latest.current === seq) {
@@ -265,6 +269,29 @@ function ReviewActions({
     }
   };
 
+  async function integrate(op: "preview" | "merge") {
+    if (lock.current || !data?.pendingMerge) return;
+    lock.current = true;
+    setPending(true);
+    setError("");
+    try {
+      const result = await request<CollaborationResult>("collaboration", {
+        projectId,
+        request: { op, key: objectiveId + "/" + taskId, version: preview?.version },
+      });
+      if (op === "merge") {
+        onSubmit(taskId);
+        setData(undefined);
+        setError(result.message ?? "正在同步交付状态。");
+      } else showPreview(result.preview);
+    } catch (e) {
+      showPreview(undefined);
+      setError(errorMessage(e));
+    } finally {
+      lock.current = false;
+      setPending(false);
+    }
+  }
   const tree = data?.tree;
   const blocked = pending || running || automatic || !!error;
   return (
@@ -281,7 +308,7 @@ function ReviewActions({
             <strong>Worker 汇报</strong>
             <p>{data.report || "没有关联的汇报，请查阅原会话。"}</p>
           </div>
-          {(data.automationEnabled || flow) && (
+          {!data.pendingMerge && (data.automationEnabled || flow) && (
             <div className="rv-auto" data-phase={flow?.phase}>
               <div className="rv-auto-head">
                 <strong>自动验收</strong>
@@ -360,95 +387,124 @@ function ReviewActions({
           ) : (
             <p className="rv-warning">无法确认原工作树，不能运行检查。请在验收前手动核对。</p>
           )}
-          <div className="rv-check">
-            <div className="rv-row">
-              <strong>验收检查</strong>
-              <button
-                className="rv-refresh"
-                aria-label="刷新验收状态"
-                title="刷新验收状态"
-                disabled={pending}
-                onClick={() => reload((n) => n + 1)}
-              >
-                <Icon name="reload" />
-              </button>
-              <span role="status" className="rv-state" data-state={summary}>
-                {summary === "stale"
-                  ? "结果已过期"
-                  : summary === "none"
-                    ? "尚未检查"
-                    : summary === "partial"
-                      ? "检查未齐"
-                      : states[summary]}
-              </span>
-            </div>
-            {choice && !running && !automatic && (
-              <>
-                <div className="rv-row">
-                  <select
-                    aria-label="验收检查"
-                    value={choice.id}
-                    disabled={pending}
-                    onChange={(e) => choose(e.target.value)}
-                  >
-                    {options?.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    className="btn-secondary"
-                    disabled={pending || !!error}
-                    onClick={() => void submit("run")}
-                  >
-                    {choice.id === "all" ? "运行全部" : "运行检查"}
-                  </button>
-                </div>
-                <details className="rv-command">
+          {!data.pendingMerge && (
+            <div className="rv-check">
+              <div className="rv-row">
+                <strong>验收检查</strong>
+                <button
+                  className="rv-refresh"
+                  aria-label="刷新验收状态"
+                  title="刷新验收状态"
+                  disabled={pending}
+                  onClick={() => reload((n) => n + 1)}
+                >
+                  <Icon name="reload" />
+                </button>
+                <span role="status" className="rv-state" data-state={summary}>
+                  {summary === "stale"
+                    ? "结果已过期"
+                    : summary === "none"
+                      ? "尚未检查"
+                      : summary === "partial"
+                        ? "检查未齐"
+                        : states[summary]}
+                </span>
+              </div>
+              {choice && !running && !automatic && (
+                <>
+                  <div className="rv-row">
+                    <select
+                      aria-label="验收检查"
+                      value={choice.id}
+                      disabled={pending}
+                      onChange={(e) => choose(e.target.value)}
+                    >
+                      {options?.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      className="btn-secondary"
+                      disabled={pending || !!error}
+                      onClick={() => void submit("run")}
+                    >
+                      {choice.id === "all" ? "运行全部" : "运行检查"}
+                    </button>
+                  </div>
+                  <details className="rv-command">
+                    <summary>
+                      {choice.id === "git"
+                        ? "查看命令 · 仅检查已跟踪文件的空白问题"
+                        : "查看命令 · 在工作树中执行"}
+                    </summary>
+                    <code className="rv-cmd">{choice.command}</code>
+                  </details>
+                </>
+              )}
+              {running && !automatic && (
+                <button
+                  className="btn-secondary"
+                  disabled={pending}
+                  onClick={() => void submit("cancel")}
+                >
+                  停止检查
+                </button>
+              )}
+              {data.checks.length > 1 && unrun.length > 0 && (
+                <p className="rv-unrun">未运行 · {unrun.map((c) => c.name).join("、")}</p>
+              )}
+              {results.map((check) => (
+                <details
+                  key={check.id}
+                  className="rv-log"
+                  data-state={check.stale ? "stale" : check.state}
+                  open={!check.stale && (check.state === "failed" || check.state === "timeout")}
+                >
                   <summary>
-                    {choice.id === "git"
-                      ? "查看命令 · 仅检查已跟踪文件的空白问题"
-                      : "查看命令 · 在工作树中执行"}
+                    {check.name} · {states[check.state]}
+                    {check.stale && " · 已过期"}
+                    {check.state !== "running" &&
+                      check.state !== "interrupted" &&
+                      " · " + (check.durationMs / 1000).toFixed(1) + " 秒"}
                   </summary>
-                  <code className="rv-cmd">{choice.command}</code>
+                  <p>
+                    版本 {check.head.slice(0, 9)} · 指纹 {check.fingerprint.slice(0, 12)}
+                    {check.exitCode != null && " · 退出码 " + check.exitCode}
+                  </p>
+                  <pre>{check.command + "\n" + (check.output || "暂无输出")}</pre>
                 </details>
-              </>
-            )}
-            {running && !automatic && (
-              <button
-                className="btn-secondary"
-                disabled={pending}
-                onClick={() => void submit("cancel")}
-              >
-                停止检查
-              </button>
-            )}
-            {data.checks.length > 1 && unrun.length > 0 && (
-              <p className="rv-unrun">未运行 · {unrun.map((c) => c.name).join("、")}</p>
-            )}
-            {results.map((check) => (
-              <details
-                key={check.id}
-                className="rv-log"
-                data-state={check.stale ? "stale" : check.state}
-                open={!check.stale && (check.state === "failed" || check.state === "timeout")}
-              >
-                <summary>
-                  {check.name} · {states[check.state]}
-                  {check.stale && " · 已过期"}
-                  {check.state !== "running" &&
-                    check.state !== "interrupted" &&
-                    " · " + (check.durationMs / 1000).toFixed(1) + " 秒"}
-                </summary>
-                <p>
-                  版本 {check.head.slice(0, 9)} · 指纹 {check.fingerprint.slice(0, 12)}
-                  {check.exitCode != null && " · 退出码 " + check.exitCode}
-                </p>
-                <pre>{check.command + "\n" + (check.output || "暂无输出")}</pre>
-              </details>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
+          {data.managed && !data.pendingMerge && (
+            <p className="rv-warning">
+              {!tree || tree.dirty || tree.head === tree.base
+                ? "请先让 Worker 提交本任务的全部改动，再验收代码。"
+                : "验收后需合入目标分支，依赖任务才会解锁。"}
+            </p>
+          )}
+          {data.pendingMerge && decision === null && (
+            <section className="rv-merge">
+              <strong>已验收 · 待合并</strong>
+              <p>仅合并到本地。完成后，自动调度会检查下游任务。</p>
+              {preview && (
+                <>
+                  <strong>
+                    {preview.source} · {preview.sourceHead.slice(0, 8)} → {preview.target} ·{" "}
+                    {preview.targetHead.slice(0, 8)}
+                  </strong>
+                  <details>
+                    <summary>{preview.files.length} 个文件</summary>
+                    <pre>{preview.files.join("\n")}</pre>
+                  </details>
+                  <p className={preview.canMerge ? "" : "rv-warning"}>{preview.message}</p>
+                  {!!preview.conflicts.length && <pre>{preview.conflicts.join("\n")}</pre>}
+                </>
+              )}
+            </section>
+          )}
           {decision === null ? (
             <div className="rv-actions">
               <button
@@ -459,13 +515,38 @@ function ReviewActions({
               >
                 退回修改
               </button>
-              <button
-                className="btn-primary"
-                disabled={blocked}
-                onClick={() => setDecision("accept")}
-              >
-                验收通过
-              </button>
+              {data.pendingMerge ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    disabled={blocked}
+                    onClick={() => void integrate("preview")}
+                  >
+                    预览合并
+                  </button>
+                  {preview?.canMerge && (
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      disabled={blocked}
+                      onClick={() => void integrate("merge")}
+                    >
+                      确认合并到本地
+                    </button>
+                  )}
+                </>
+              ) : (
+                <button
+                  className="btn-primary"
+                  disabled={
+                    blocked || !!(data.managed && (!tree || tree.dirty || tree.head === tree.base))
+                  }
+                  onClick={() => setDecision("accept")}
+                >
+                  验收通过
+                </button>
+              )}
             </div>
           ) : (
             <div
@@ -491,9 +572,13 @@ function ReviewActions({
                 </label>
               ) : (
                 <p className={override ? "rv-warning" : ""}>
-                  {override
-                    ? "检查或审查未通过、未完成或已过期。确认已手动核对并完成此任务？"
-                    : "确认将此任务标记为已完成？"}
+                  {data.managed
+                    ? override
+                      ? "检查或审查未全部通过，确认手动验收并进入待合并？"
+                      : "确认验收代码并进入待合并？"
+                    : override
+                      ? "检查或审查未通过、未完成或已过期。确认已手动核对并完成此任务？"
+                      : "确认将此任务标记为已完成？"}
                 </p>
               )}
               <div className="rv-actions">

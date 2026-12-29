@@ -456,6 +456,23 @@ it("allows resuming after an archived prerequisite and disables manual dispatch 
   expect(button("继续或改派").hasAttribute("disabled")).toBe(true);
 });
 
+it("starts a worktree plan with an explicit direct handoff", async () => {
+  const requests = planApi();
+  boot();
+  click("执行计划");
+  fireEvent.change(screen.getByLabelText("需求描述"), { target: { value: "实现消息通知" } });
+  click("手动拆解");
+  fireEvent.click(screen.getByLabelText("独立工作树"));
+  fireEvent.click(screen.getByLabelText("任务 1 直接交付"));
+  click("开始执行");
+  await waitFor(() =>
+    expect(requests[0]).toMatchObject({
+      action: "startPlan",
+      worktrees: true,
+      plan: { steps: [{ direct: true }] },
+    }),
+  );
+});
 it("opts into automatic dispatch and pauses only the selected project from the board", async () => {
   const requests = planApi();
   const socket = boot();
@@ -802,6 +819,15 @@ function fakeReview(reply: (body: Record<string, unknown>) => unknown) {
   );
   return requests;
 }
+it("shows merge actions instead of accepting a reviewed code task twice", async () => {
+  fakeReview(() => ({ ...evidence, managed: true, pendingMerge: true, canReturn: true }));
+  boot();
+  click(/原子落盘.*全项目改写/);
+  await act(() => vi.dynamicImportSettled());
+  await screen.findByRole("button", { name: "预览合并" });
+  expect(screen.queryByRole("button", { name: "验收通过" })).toBeNull();
+  expect(button("退回修改")).toBeTruthy();
+});
 it("opens the exact inbox question before task review and submits a decision without chat", async () => {
   const requests = fakeReview((body) =>
     body.action === "decide" ? { action: "decide", notified: 1, missed: 0 } : evidence,
@@ -953,6 +979,39 @@ it("keeps the developer in charge of review, shows AI feedback and supports take
   click("验收通过");
   expect(button("确认手动验收")).toBeTruthy();
 });
+it("shows a pending merge in project goals and hides stale review prompts", () => {
+  const socket = boot();
+  socket.receive({
+    type: "project_updated",
+    project: {
+      ...project,
+      team: {
+        config: builtInTeams[0],
+        workers: {},
+        runs: {},
+        paused: false,
+        trees: {
+          "cli/edits/t1": {
+            phase: "pending",
+            branch: "hienteam/test",
+            target: "main",
+            cwd: "/task",
+            base: "a",
+            head: "b",
+          },
+        },
+        reviews: {
+          "cli/edits/t1": { phase: "ready", history: [], maxReworks: 2, message: "等待人工验收" },
+        },
+      },
+    },
+  });
+  expect(document.querySelector('.home-goal[data-state="merge"]')?.textContent).toContain("待合并");
+  click("任务看板");
+  expect(screen.queryByText("等待人工验收")).toBeNull();
+  expect(button("去合并")).toBeTruthy();
+});
+
 it("keeps automated reviews visible on the board and out of the human inbox until ready", () => {
   const socket = boot();
   const update = (phase: string) =>

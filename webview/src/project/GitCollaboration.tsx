@@ -118,6 +118,15 @@ export function GitCollaboration({ data, execute, busy, team }: Props) {
   const [text, edit] = useState("");
   const [notice, report] = useState("");
   const [merged, confirm] = useState("");
+  const [cleanup, ask] = useState("");
+  async function recycle(key: string) {
+    const result = await execute({ op: "recycle", key });
+    if (result?.message) {
+      ask("");
+      confirm(result.message);
+      await execute({ op: "git" });
+    }
+  }
   const [preview, show] = useState<MergePreview & { key: string }>();
   async function notify() {
     const result = await execute({ op: "notify", sessionId: to, text });
@@ -255,16 +264,57 @@ export function GitCollaboration({ data, execute, busy, team }: Props) {
               <small>
                 {a.branch} · {a.head.slice(0, 8)}
                 {a.dirty ? " · 含未提交改动" : ""}
+                {a.phase === "pending"
+                  ? " · 待合并"
+                  : a.phase === "merged"
+                    ? " · 已合并"
+                    : a.phase === "recycled"
+                      ? " · 工作树已回收"
+                      : ""}
               </small>
-              <button
-                className="home-button"
-                type="button"
-                disabled={busy}
-                onClick={() => void inspect(a.key)}
-              >
-                预览合并
-              </button>
+              {a.phase === "merged" ? (
+                <button
+                  type="button"
+                  className="home-button"
+                  disabled={busy}
+                  onClick={() => ask(a.key)}
+                >
+                  回收工作树
+                </button>
+              ) : (
+                a.phase !== "recycled" && (
+                  <button
+                    className="home-button"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void inspect(a.key)}
+                  >
+                    预览合并
+                  </button>
+                )
+              )}
             </div>
+            {cleanup === a.key && (
+              <div className="co-row">
+                <p>将归档关联会话并移除本地工作目录，保留分支和验收记录。</p>
+                <button
+                  className="home-button"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => ask("")}
+                >
+                  取消
+                </button>
+                <button
+                  className="home-button"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void recycle(a.key)}
+                >
+                  确认回收
+                </button>
+              </div>
+            )}
             {preview?.key === a.key && (
               <div className="co-preview">
                 <strong>

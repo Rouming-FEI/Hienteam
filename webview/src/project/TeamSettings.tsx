@@ -250,6 +250,19 @@ export function TeamSettings({ project, fixture, ready }: WorkProps) {
             <label className="team-toggle">
               <input
                 type="checkbox"
+                checked={!!config.worktrees}
+                onChange={(e) => edit({ worktrees: e.target.checked })}
+              />
+              默认使用独立工作树
+            </label>
+            <p>新计划的代码任务从项目当前提交创建独立分支，合并后才交付。可以在启动计划前调整。</p>
+          </div>
+        </div>
+        <div className="team-review">
+          <div>
+            <label className="team-toggle">
+              <input
+                type="checkbox"
                 checked={review.enabled}
                 onChange={(e) => changeReview({ enabled: e.target.checked })}
               />

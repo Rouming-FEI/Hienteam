@@ -1,3 +1,4 @@
+import type { ProjectTeam } from "../../../shared/teams";
 import { complete, finishedTasks } from "../../../shared/progress";
 import type { BrokenObjective, Objective, ObjectiveStatus, Priority } from "../state/useServer";
 
@@ -10,6 +11,7 @@ export function isBroken(o: Objective | BrokenObjective): o is BrokenObjective {
 }
 
 export interface Relations {
+  pendingMerge?: boolean;
   // Prerequisites not done yet.
   blockedBy: string[];
   // Objectives that list this one as a prerequisite.
@@ -22,13 +24,21 @@ export interface Relations {
 
 // Over every objective, archived ones included: an archived prerequisite
 // that is done still counts as done.
-export function relations(objectives: Objective[]): Map<string, Relations> {
+export function relations(
+  objectives: Objective[],
+  trees?: ProjectTeam["trees"],
+): Map<string, Relations> {
   const byId = new Map(objectives.map((o) => [o.id, o]));
   const out = new Map<string, Relations>(
     objectives.map((o) => [o.id, { blockedBy: [], unblocks: [], dropped: [], missing: [] }]),
   );
   for (const o of objectives) {
     const own = out.get(o.id)!;
+    if (
+      trees &&
+      o.tasks.some((t) => t.state === "review" && trees[o.id + "/" + t.id]?.phase === "pending")
+    )
+      own.pendingMerge = true;
     for (const dep of o.dependsOn) {
       const target = byId.get(dep);
       if (!target) {
@@ -45,12 +55,13 @@ export function relations(objectives: Objective[]): Map<string, Relations> {
 }
 
 // Where an active objective stands, for the badge on its card.
-export type Stage = "blocked" | "ready" | "in progress" | "review" | "decision" | "done";
+export type Stage = "blocked" | "ready" | "in progress" | "review" | "merge" | "decision" | "done";
 
 export function stage(o: Objective, rel: Relations): Stage | null {
   if (o.status !== "active") return null;
   if (finishedTasks(o)) return openDecisions(o) ? "decision" : "done";
   if (o.tasks.some((t) => t.state === "doing")) return "in progress";
+  if (rel.pendingMerge) return "merge";
   if (o.tasks.some((t) => t.state === "review")) return "review";
   return rel.blockedBy.length ? "blocked" : "ready";
 }

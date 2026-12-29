@@ -1,3 +1,47 @@
+.plan-delivery,
+.plan-delivery label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.plan-delivery {
+  font-size: var(--fs-meta);
+  color: var(--text-muted);
+  margin: 4px 0 10px 34px;
+}
+.plan-delivery label {
+  cursor: pointer;
+  color: var(--text-secondary);
+}
+.plan-delivery input {
+  accent-color: var(--accent);
+}
+.task-delivery {
+  overflow-wrap: anywhere;
+  font-size: var(--fs-meta);
+  color: var(--accent);
+}
+.rv-merge {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-edge);
+  border-radius: var(--radius-control);
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.rv-merge strong {
+  color: var(--accent);
+}
+.rv-merge summary {
+  cursor: pointer;
+}
+.rv-merge pre {
+  max-height: 220px;
+  overflow: auto;
+}
 .collab {
   display: flex;
   flex: 1;

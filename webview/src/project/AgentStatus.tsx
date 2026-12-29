@@ -151,7 +151,9 @@ export function AgentStatus({
                   >
                     <span>
                       {t.state === "review"
-                        ? "去验收"
+                        ? project.team?.trees?.[o.id + "/" + t.id]?.phase === "pending"
+                          ? "去合并"
+                          : "去验收"
                         : t.state === "todo"
                           ? "已暂停"
                           : t.state !== "dropped" && lanes[t.state]}

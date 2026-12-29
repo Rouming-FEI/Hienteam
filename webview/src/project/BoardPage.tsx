@@ -120,7 +120,10 @@ export const BoardPage = memo(function BoardPage({
     [project.objectives],
   );
   const broken = project.objectives.filter(isBroken);
-  const rel = useMemo(() => relations(objectives), [objectives]);
+  const rel = useMemo(
+    () => relations(objectives, project.team?.trees),
+    [objectives, project.team?.trees],
+  );
   const shown = useMemo(
     () => objectives.filter((o) => matches(o, filter)).sort(compareObjectives),
     [objectives, filter],

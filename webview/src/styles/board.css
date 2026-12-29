@@ -540,6 +540,7 @@
 .bp-stage.stage-done {
   color: var(--accent);
 }
+.bp-stage.stage-merge,
 .bp-stage.stage-review {
   color: var(--purple);
   background: var(--review-soft);

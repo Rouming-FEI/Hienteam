@@ -260,6 +260,9 @@ export function TaskBoard({
                   const run = t.id === "t1" ? settings?.runs[o.area] : undefined;
                   const scheduled = !!run?.automatic && !!run.roles[o.id];
                   const held = run?.held[o.id];
+                  const tree = settings?.trees?.[o.id + "/" + t.id];
+                  const code = run?.code?.includes(o.id);
+                  const merging = tree?.phase === "pending";
                   const progress = settings?.reviews?.[o.id + "/" + t.id];
                   const blockedIds = scheduled
                     ? o.dependsOn.filter((dep) => parents.get(dep)?.status !== "done")
@@ -289,7 +292,9 @@ export function TaskBoard({
                               const reason = settings?.runs[parent.area]?.held[id]
                                 ? "异常"
                                 : step.state === "review"
-                                  ? "待验收"
+                                  ? settings?.trees?.[id + "/t1"]?.phase === "pending"
+                                    ? "待合并"
+                                    : "待验收"
                                   : step.state === "todo" && step.session
                                     ? "已暂停"
                                     : "未完成";
@@ -299,6 +304,7 @@ export function TaskBoard({
                         </span>
                       )}
                       {progress &&
+                        !merging &&
                         (t.state === "review" ||
                           (t.state === "doing" && progress.phase === "returned")) && (
                           <div className="task-automation" data-phase={progress.phase}>
@@ -310,6 +316,18 @@ export function TaskBoard({
                             )}
                           </div>
                         )}
+                      {tree && (
+                        <span className="task-delivery">
+                          {tree.phase === "merged"
+                            ? "已合并"
+                            : tree.phase === "recycled"
+                              ? "已回收"
+                              : merging
+                                ? "待合并"
+                                : "独立分支"}{" "}
+                          · {tree.branch}
+                        </span>
+                      )}
                       {paused && <span className="task-paused">已暂停</span>}
                       {t.state === "todo" && held ? (
                         <div className="task-blocked">
@@ -366,7 +384,20 @@ export function TaskBoard({
                         <span title={new Date(o.updatedAt).toLocaleString()}>
                           目标更新 {formatRelative(o.updatedAt, now)}
                         </span>
-                        {dispatch && !blocked ? (
+                        {dispatch && !blocked && code && !paused ? (
+                          scheduled ? (
+                            <span className="task-delivery">{held ? "等待重试" : "自动派发"}</span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="work-link"
+                              disabled={disabled || pending}
+                              onClick={() => void control("launchCode", { objectiveId: o.id })}
+                            >
+                              {held ? "重试启动" : "启动独立工作树"}
+                            </button>
+                          )
+                        ) : dispatch && !blocked ? (
                           <button
                             type="button"
                             className="work-link"
@@ -398,7 +429,13 @@ export function TaskBoard({
                             disabled={!ready}
                             onClick={open}
                           >
-                            {t.state === "review" ? "去验收" : blocked ? "查看依赖" : "查看目标"}
+                            {merging
+                              ? "去合并"
+                              : t.state === "review"
+                                ? "去验收"
+                                : blocked
+                                  ? "查看依赖"
+                                  : "查看目标"}
                             <Icon name="chevron" />
                           </button>
                         )}
@@ -416,7 +453,20 @@ export function TaskBoard({
           edit={edit}
           projectId={project.id}
           objectives={objectives}
-          workers={workers}
+          workers={workers.filter((w) => {
+            const key = edit.action === "assign" ? edit.objective.id + "/" + edit.task.id : "";
+            const own = settings?.trees?.[key];
+            if (
+              !own &&
+              edit.action === "assign" &&
+              edit.task.id === "t1" &&
+              settings?.runs[edit.objective.area]?.code
+            )
+              return w.cwd === project.root;
+            return own
+              ? own.cwd === w.cwd
+              : !Object.values(settings?.trees ?? {}).some((tree) => tree.cwd === w.cwd);
+          })}
           ready={!disabled}
           onClose={() => setEdit(null)}
           onSaved={() => {

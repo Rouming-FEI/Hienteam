@@ -12,10 +12,12 @@ import type { usePlanDraft, StartedPlan } from "./usePlanDraft";
 import type { WorkProps } from "./work";
 
 function StepList({
+  worktrees,
   plan,
   defaultRole,
   onChange,
 }: {
+  worktrees: boolean;
   plan: ExecutionPlan;
   defaultRole: string;
   onChange: (plan: ExecutionPlan) => void;
@@ -110,6 +112,20 @@ function StepList({
                 <Icon name="trash" />
               </button>
             </div>
+            {worktrees && (
+              <div className="plan-delivery">
+                <label>
+                  <input
+                    type="checkbox"
+                    aria-label={"任务 " + number + " 直接交付"}
+                    checked={!!t.direct}
+                    onChange={(e) => patch(t.id, { direct: e.target.checked })}
+                  />
+                  直接交付
+                </label>
+                <span>{t.direct ? "仅汇报成果，验收后完成" : "独立分支 · 合并后交付"}</span>
+              </div>
+            )}
             {expanded === t.id && (
               <div className="plan-options">
                 <strong>选择需要先完成的任务</strong>
@@ -230,6 +246,7 @@ export function ExecutionPlanner({
 }) {
   const enabled = ready && !fixture;
   const config = project.team?.config ?? builtInTeams[0];
+  const worktrees = draft.worktrees ?? config.worktrees ?? false;
   const defaultRole =
     (
       config.roles.find((r) => r.name.endsWith("全栈开发")) ??
@@ -363,7 +380,24 @@ export function ExecutionPlanner({
                   <option key={r.name} value={r.name} />
                 ))}
               </datalist>
+              <div className="plan-mode">
+                <label>
+                  <input
+                    type="checkbox"
+                    aria-label="独立工作树"
+                    checked={worktrees}
+                    onChange={(e) => update({ worktrees: e.target.checked })}
+                  />
+                  独立工作树
+                </label>
+                <span>
+                  {worktrees
+                    ? "基于当前提交创建分支，不含未提交文件。无需改动仓库的任务可直接交付。"
+                    : "Worker 共用项目目录"}
+                </span>
+              </div>
               <StepList
+                worktrees={worktrees}
                 defaultRole={defaultRole}
                 plan={plan}
                 onChange={(next) => update({ plan: next })}
@@ -385,15 +419,21 @@ export function ExecutionPlanner({
               </div>
               <div className="plan-launch">
                 <span>
-                  {draft.automatic
-                    ? project.team?.paused
-                      ? "项目调度已暂停，计划将等待恢复。"
-                      : "优先复用空闲的同角色 Worker，新 Worker 共用项目目录。前置任务验收后自动派发。"
-                    : layers
-                      ? "将在项目目录新建 Worker，启动任务 " +
-                        (plan.steps.indexOf(layers[0][0]) + 1) +
-                        "。其余任务在看板手动派发。"
-                      : "请先解决依赖冲突。"}
+                  {worktrees
+                    ? draft.automatic
+                      ? project.team?.paused
+                        ? "项目调度已暂停，计划将等待恢复。"
+                        : "前置任务交付后自动派发，代码合并需要你确认。"
+                      : "先启动首项，在任务看板启动其余任务。"
+                    : draft.automatic
+                      ? project.team?.paused
+                        ? "项目调度已暂停，计划将等待恢复。"
+                        : "优先复用空闲的同角色 Worker，新 Worker 共用项目目录。前置任务验收后自动派发。"
+                      : layers
+                        ? "将在项目目录新建 Worker，启动任务 " +
+                          (plan.steps.indexOf(layers[0][0]) + 1) +
+                          "。其余任务在看板手动派发。"
+                        : "请先解决依赖冲突。"}
                 </span>
                 <button
                   type="button"

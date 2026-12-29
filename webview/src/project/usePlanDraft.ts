@@ -3,6 +3,7 @@ import { planLimits, type ExecutionPlan } from "../../../shared/execution-plan";
 
 type Draft = {
   automatic?: boolean;
+  worktrees?: boolean;
   requirement: string;
   planId: string;
   waiting?: boolean;
@@ -141,6 +142,7 @@ export function usePlanDraft(
         requirement,
         plan,
         automatic: !!draft.automatic,
+        worktrees: draft.worktrees,
       });
       setDraft((current) =>
         current.planId === planId ? { requirement: "", planId: "" } : current,
@@ -162,6 +164,7 @@ export function usePlanDraft(
     manual,
     generate,
     start,
+    worktrees: draft.worktrees,
     automatic: !!draft.automatic,
   };
 }

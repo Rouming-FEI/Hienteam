@@ -335,6 +335,7 @@
   color: #a2e2ff;
   border-color: #75aaca;
 }
+.home-goal[data-state="merge"] .home-glyph,
 .home-goal[data-state="review"] .home-glyph {
   color: var(--purple);
   border-color: #a28acc;
@@ -385,6 +386,7 @@
   stroke-width: 2px;
   margin-left: -0.1em;
 }
+.home-goal[data-state="merge"] .icon,
 .home-goal[data-state="review"] .icon {
   color: var(--purple);
 }
