@@ -14,6 +14,11 @@ export interface TeamConfig {
   roles: WorkerRole[];
 }
 export interface PlanRun {
+  title?: string;
+  requirement?: string;
+  state?: "paused" | "cancelled";
+  revision?: number;
+  next?: number;
   code?: string[];
   target?: string;
   automatic: boolean;

@@ -39,6 +39,11 @@ const config = z
   })
   .refine((c) => new Set(c.roles.map((r) => r.name)).size === c.roles.length);
 const run = z.object({
+  title: z.string().optional(),
+  requirement: z.string().optional(),
+  state: z.enum(["paused", "cancelled"]).optional(),
+  revision: z.number().optional(),
+  next: z.number().optional(),
   code: z.array(z.string()).optional(),
   target: z.string().optional(),
   automatic: z.boolean(),

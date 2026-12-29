@@ -249,16 +249,19 @@ export class ReviewAutomation {
       if (!worker || worker.isArchived) throw Error("原 Worker 不可用，请人工处理。");
       const available = () => {
         const team = this.teams.get(t.projectId)!;
+        const run = team.runs[t.objectiveId.split("/")[0]];
+        if (run?.state === "cancelled") throw Error("计划已取消，已停止自动返工。");
         return (
           !team.paused &&
+          !run?.state &&
           worker.isQuiet &&
           !hasAssignment(this.registry.objectives(t.projectId), worker.id) &&
-          (!team.runs[t.objectiveId.split("/")[0]]?.automatic ||
+          (!run?.automatic ||
             dispatchedCount(team, this.registry.objectives(t.projectId)) < team.config.concurrency)
         );
       };
       if (!available()) {
-        change({ phase: "waiting", message: "等待项目恢复、Worker 空闲或并发名额" });
+        change({ phase: "waiting", message: "等待项目或计划恢复、Worker 空闲或并发名额" });
         const until = Date.now() + 10 * 60_000;
         while (!available()) {
           if (signal.aborted || Date.now() >= until) throw Error("返工等待超时，请人工处理。");

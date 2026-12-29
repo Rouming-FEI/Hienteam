@@ -35,7 +35,31 @@ const ref = z.object({
   planId: z.string().regex(/^[a-z0-9]{8,32}$/),
 });
 const input = ref.extend({ requirement: z.string().trim().min(1).max(planLimits.requirement) });
-export const generatePlan = input.extend({ action: z.literal("generatePlan") }).strict();
+const managed = z.object({
+  area: z.string().regex(/^plan-[a-z0-9]{8,32}$/),
+  basis: z.string().min(1),
+});
+export const generatePlan = input
+  .extend({
+    action: z.literal("generatePlan"),
+    replan: managed.extend({ reason: z.string().trim().max(1000) }).optional(),
+  })
+  .strict();
+export const revisePlan = managed
+  .extend({
+    action: z.literal("revisePlan"),
+    projectId: ref.shape.projectId,
+    requirement: input.shape.requirement,
+    plan: proposal,
+  })
+  .strict();
+export const controlPlan = managed
+  .extend({
+    action: z.literal("controlPlan"),
+    projectId: ref.shape.projectId,
+    operation: z.enum(["pause", "resume", "cancel"]),
+  })
+  .strict();
 export const readPlan = ref.extend({ action: z.literal("readPlan") }).strict();
 export const startPlan = input
   .extend({
@@ -47,7 +71,7 @@ export const startPlan = input
   .strict();
 
 export const PLAN_PROMPT = "工作台 · 仅生成执行计划";
-export function planPrompt(requirement: string, roles: string[] = []) {
+export function planPrompt(requirement: string, roles: string[] = [], context?: string) {
   return [
     PLAN_PROMPT,
     "基于当前项目拆解以下需求。当前仅供用户审阅，不执行需求、不写文件、不修改看板、不创建会话、不调用工具。",
@@ -57,6 +81,7 @@ export function planPrompt(requirement: string, roles: string[] = []) {
     ...(roles.length
       ? ["优先使用团队中现有角色，role 必须匹配以下名称之一：" + roles.join("、")]
       : []),
+    ...(context ? [context] : []),
     "需求：",
     requirement,
   ].join("\n");

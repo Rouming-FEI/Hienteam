@@ -1,3 +1,4 @@
+import { PlanManagement } from "./plan-management";
 import { planTarget } from "../repo/task-trees";
 import * as os from "os";
 import * as path from "path";
@@ -75,6 +76,7 @@ export class ProjectManager {
   private reports: WorkerReports;
   private format: ObjectiveFormat;
   private objectives: ObjectiveService;
+  private plans: PlanManagement;
   readonly reviews: ReviewService;
   private automation: ReviewAutomation;
 
@@ -96,6 +98,7 @@ export class ProjectManager {
     this.dispatch = new PlanDispatcher(this.teams, this.store, this.registry, (pid, o, r, reuse) =>
       this.launchStep(pid, o, r, reuse),
     );
+    this.plans = new PlanManagement(this.registry, this.teams, this.dispatch);
     this.history = new HistoryTools(host, this.store, this.sessions);
     this.scheduler = new WorkerScheduler(host, this.store, this.sessions);
     const activity = (this.activity = new Activity(baseDir, this.sessions, this.teams, this.store));
@@ -141,7 +144,7 @@ export class ProjectManager {
           hasAssignment(this.registry.objectives(projectId), worker.id)
         )
           throw new Error("原 Worker 正在处理其他任务，请待其完成或暂停后退回。");
-        if (worker) this.dispatch.checkAssignment(projectId, objective, taskId);
+        if (worker) this.dispatch.checkAssignment(projectId, objective, taskId, true);
         const state = request.action === "accept" ? ("done" as const) : ("doing" as const);
         const saveDecision = () =>
           this.objectives.saveObjective(projectId, {
@@ -211,6 +214,10 @@ export class ProjectManager {
     const project = this.require(projectId);
     if (project.archivedAt != null) throw new Error("项目已归档。");
     switch (request.action) {
+      case "controlPlan":
+      case "revisePlan":
+        this.plans.change(project.root, request);
+        return { action: request.action };
       case "teamCatalog":
         return {
           action: request.action,
@@ -254,7 +261,7 @@ export class ProjectManager {
         const o = this.registry.objective(projectId, request.objectiveId);
         this.teams.update(projectId, (s) => {
           const run = s.runs[o.area];
-          if (!run?.automatic || !run.held[o.id]) throw Error("当前任务无需重试。");
+          if (!run?.automatic || run.state || !run.held[o.id]) throw Error("当前任务无需重试。");
           delete run.held[o.id];
         });
         this.registry.changed(projectId);
@@ -277,6 +284,7 @@ export class ProjectManager {
         planPrompt(
           request.requirement,
           config.roles.map((r) => r.name),
+          request.replan ? this.plans.context(projectId, request.replan) : undefined,
         ),
       );
       return { action: request.action };
@@ -289,7 +297,15 @@ export class ProjectManager {
           ? planTarget(project.root)
           : undefined;
       const first = writePlan(this.registry, request);
-      this.dispatch.remember(projectId, first.area, request.plan, automatic, worktrees, target);
+      this.dispatch.remember(
+        projectId,
+        first.area,
+        request.plan,
+        automatic,
+        worktrees,
+        target,
+        request.requirement,
+      );
       if (automatic) return { action: request.action };
       const step = request.plan.steps.find((t) => !t.dependsOn.length)!;
       try {
@@ -312,7 +328,8 @@ export class ProjectManager {
     )
       throw new Error("目标已更新，请核对最新状态后重试。");
     if (request.action === "create") {
-      this.objectives.addItems(projectId, objectiveId, [request.text], []);
+      if (request.asStep) this.plans.append(projectId, project.root, o, request.text);
+      else this.objectives.addItems(projectId, objectiveId, [request.text], []);
       return { action: request.action };
     }
     const task = o.tasks.find((t) => t.id === request.taskId);

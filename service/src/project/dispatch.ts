@@ -21,6 +21,10 @@ export class PlanDispatcher {
     this.closed = true;
   }
 
+  isPreparing(pid: string, area: string) {
+    return [...(this.preparing.get(pid) ?? [])].some((key) => key.startsWith(area + "/"));
+  }
+
   remember(
     pid: string,
     area: string,
@@ -28,10 +32,13 @@ export class PlanDispatcher {
     automatic: boolean,
     worktrees = false,
     target?: string,
+    requirement?: string,
   ) {
     this.teams.update(pid, (team) => {
       team.runs[area] = {
         automatic,
+        title: plan.title,
+        requirement,
         ...(worktrees
           ? { target, code: plan.steps.filter((s) => !s.direct).map((s) => area + "/" + s.id) }
           : {}),
@@ -56,7 +63,9 @@ export class PlanDispatcher {
         }
         team.runs[area] = { automatic, profiles: team.config.roles, roles, held: {} };
       }
-      team.runs[area].automatic = automatic;
+      const run = team.runs[area];
+      if (run.state === "cancelled") throw Error("计划已取消。");
+      run.automatic = automatic;
     });
     this.registry.changed(pid);
   }
@@ -78,14 +87,24 @@ export class PlanDispatcher {
     });
   }
 
-  checkAssignment(pid: string, objective: Objective, taskId: string) {
+  checkAssignment(pid: string, objective: Objective, taskId: string, returning = false) {
     const team = this.teams.get(pid);
     const run = team?.runs[objective.area];
-    if (!team || !run?.automatic || taskId !== "t1" || !run.roles[objective.id]) return;
+    if (run?.state && !returning)
+      throw Error(run.state === "paused" ? "计划已暂停，请先恢复。" : "计划已取消。");
+    if (
+      !team ||
+      !run ||
+      (!run.automatic && !run.code) ||
+      taskId !== "t1" ||
+      !run.roles[objective.id]
+    )
+      return;
     const all = this.registry.objectives(pid);
     if (objective.dependsOn.some((id) => !all.some((o) => o.id === id && o.status === "done")))
       throw Error("请先完成依赖目标再派发任务。");
-    if (objective.tasks.some((t) => t.id === taskId && t.state === "doing")) return;
+    if (!run.automatic || objective.tasks.some((t) => t.id === taskId && t.state === "doing"))
+      return;
     if (dispatchedCount(team, all) >= team.config.concurrency)
       throw Error("自动计划已达到项目并发上限，请等待空闲名额。");
   }
@@ -99,6 +118,7 @@ export class PlanDispatcher {
       !team ||
       !project ||
       !run?.code ||
+      run.state ||
       !run.roles[o.id] ||
       run.automatic !== automatic ||
       o.status !== "active" ||
@@ -132,7 +152,7 @@ export class PlanDispatcher {
       if (this.closed || project.archivedAt != null) return;
       const current = this.teams.get(pid)!;
       const live = current.runs[o.area];
-      if (live.automatic !== automatic || (automatic && current.paused)) return;
+      if (live.state || live.automatic !== automatic || (automatic && current.paused)) return;
       if (live.target !== tree.target) throw Error("请核对计划目标分支。");
       const latest = this.registry.objective(pid, o.id);
       if (latest.updatedAt !== o.updatedAt || latest.status !== "active" || latest.archived) return;
@@ -167,7 +187,7 @@ export class PlanDispatcher {
     const team = this.teams.get(pid);
     if (!p || p.archivedAt != null || !team || team.paused) return;
     const all = new Map(this.registry.objectives(pid).map((o) => [o.id, o]));
-    const runs = Object.values(team.runs).filter((r) => r.automatic);
+    const runs = Object.values(team.runs).filter((r) => r.automatic && !r.state);
     const preparing = this.preparing.get(pid);
     let available =
       team.config.concurrency - dispatchedCount(team, all.values()) - (preparing?.size ?? 0);

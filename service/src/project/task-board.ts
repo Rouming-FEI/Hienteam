@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { generatePlan, readPlan, startPlan } from "./plans";
+import { generatePlan, readPlan, startPlan, revisePlan, controlPlan } from "./plans";
 import { collaborationRequest } from "./collaboration";
 import { teamActions } from "./teams";
 import { LIMITS } from "./objectives";
@@ -13,11 +13,17 @@ const task = objective.extend({ taskId: z.string().min(1) });
 
 export const taskRequest = z.discriminatedUnion("action", [
   ...teamActions,
+  revisePlan,
+  controlPlan,
   generatePlan,
   readPlan,
   startPlan,
   objective
-    .extend({ action: z.literal("create"), text: z.string().trim().min(1).max(LIMITS.task) })
+    .extend({
+      action: z.literal("create"),
+      asStep: z.boolean().optional(),
+      text: z.string().trim().min(1).max(LIMITS.task),
+    })
     .strict(),
   task.extend({ action: z.literal("assign"), sessionId: z.string().min(1) }).strict(),
   task.extend({ action: z.literal("pause") }).strict(),
