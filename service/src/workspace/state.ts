@@ -295,7 +295,7 @@ export function loadAll(baseDir: string): WorkspaceState[] {
 }
 
 // Older builds persisted account tokens and provider keys with the agents.
-function stripProviderEnv(ws: WorkspaceState): number {
+export function stripProviderEnv(ws: WorkspaceState): number {
   let removed = 0;
   for (const a of ws.agents ?? []) {
     if (a.session?.config && "providerEnv" in a.session.config) {

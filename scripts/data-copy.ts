@@ -3,7 +3,9 @@ import { createReadStream } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
-import { verifyWorkspaceMetadata } from "../service/src/workspace/state";
+import { stripProviderEnv, verifyWorkspaceMetadata } from "../service/src/workspace/state";
+import type { WorkspaceState } from "../service/src/workspace/workspace";
+import { relocateAttachments } from "./restore-attachments";
 
 const manifest = "hienteam-backup.json";
 const history = ".agent-team/cache/history.db";
@@ -37,6 +39,8 @@ export async function copyData(action: "backup" | "restore", source: string, tar
     expected = data.files;
   }
   const files: [string, string][] = [];
+  const uploads = new Set<string>();
+  const paused = new Map<string, WorkspaceState>();
   async function visit(dir: string) {
     const names = await fs.readdir(path.join(base, dir));
     const allowed = include[dir];
@@ -52,7 +56,17 @@ export async function copyData(action: "backup" | "restore", source: string, tar
         continue;
       }
       if (!info.isFile()) throw new Error(`Cannot copy a link or special file: ${rel}`);
-      if (rel === history && !restoring) {
+      let originalHash: string | undefined;
+      if (rel.startsWith(".agent-team/cache/workspaces/")) {
+        const raw = await fs.readFile(from);
+        const ws = JSON.parse(raw.toString("utf8")) as WorkspaceState;
+        const removed = stripProviderEnv(ws);
+        // A legacy manifest covers the original bytes, not the scrubbed metadata.
+        if (restoring && removed) originalHash = createHash("sha256").update(raw).digest("hex");
+        if (restoring && ws.agents?.some((a) => a.pausedUntil !== undefined && a.lastPrompt))
+          paused.set(to, ws);
+        await fs.writeFile(to, removed ? JSON.stringify(ws) : raw, { flag: "wx", mode: 0o600 });
+      } else if (rel === history && !restoring) {
         const db = new DatabaseSync(from, { readOnly: true });
         try {
           await backup(db, to);
@@ -61,7 +75,8 @@ export async function copyData(action: "backup" | "restore", source: string, tar
         }
       } else await fs.copyFile(from, to, fs.constants.COPYFILE_EXCL);
       await fs.chmod(to, 0o600);
-      files.push([rel, await checksum(to)]);
+      files.push([rel, originalHash ?? (await checksum(to))]);
+      if (restoring && dir === "uploads") uploads.add(name);
     }
   }
   // Exclusive creation: never merge into an existing installation, even an empty one.
@@ -74,13 +89,14 @@ export async function copyData(action: "backup" | "restore", source: string, tar
       throw new Error("Missing workspace index");
     const count = verifyWorkspaceMetadata(dest);
     if (files.some(([file]) => file === history)) {
-      const db = new DatabaseSync(path.join(dest, history), { readOnly: true });
+      const db = new DatabaseSync(path.join(dest, history), { readOnly: !restoring });
       try {
         if (
           db.prepare("PRAGMA quick_check").get()?.quick_check !== "ok" ||
           db.prepare("SELECT 1 FROM messages WHERE NOT json_valid(body) LIMIT 1").get()
         )
           throw new Error("History integrity check failed");
+        if (restoring && uploads.size) relocateAttachments(db, dest, uploads, paused);
       } finally {
         db.close();
       }

@@ -1,9 +1,19 @@
 import { afterEach, expect, it } from "vitest";
+import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { copyData } from "../../../scripts/data-copy";
-import { closeHistory, loadAll, saveIndex, saveWorkspace } from "../../src/workspace/state";
+import { HostRegistry } from "../../src/session/host";
+import {
+  closeHistory,
+  loadAll,
+  loadWorkspaceMessages,
+  saveIndex,
+  saveWorkspace,
+} from "../../src/workspace/state";
+import { Workspace } from "../../src/workspace/workspace";
+import { FakeHost, FakeSession } from "./fakes";
 
 const dirs: string[] = [];
 function setup() {
@@ -58,6 +68,106 @@ it("restores WAL history and attachments to a new location without copying crede
   expect(fs.existsSync(path.join(restored, "config.toml"))).toBe(false);
   await expect(copyData("restore", copy, base)).rejects.toThrow(/exist/i);
   expect(fs.readFileSync(path.join(base, "config.toml"), "utf8")).toBe("secret");
+});
+
+it.each(["backup", "restore"] as const)("scrubs providerEnv on %s", async (action) => {
+  const { base, copy, restored } = setup();
+  const ws = loadAll(base)[0];
+  const ids = ["ws", "unindexed"];
+  saveWorkspace(base, { ...ws, id: "unindexed", archivedAt: 1 });
+  if (action === "restore") await copyData("backup", base, copy);
+  const source = action === "backup" ? base : copy;
+  const target = action === "backup" ? copy : restored;
+  const originals = new Map<string, string>();
+  const session = new FakeSession({
+    cwd: ws.cwd,
+    providerEnv: { ANTHROPIC_AUTH_TOKEN: "sk-old" },
+  });
+  for (const id of ids) {
+    saveWorkspace(source, {
+      ...ws,
+      id,
+      archivedAt: 1,
+      messages: undefined,
+      agents: [
+        {
+          id: "a",
+          name: "A",
+          avatar: "",
+          color: "",
+          model: "m",
+          isDefault: true,
+          account: "work",
+          session: session.getState(),
+        },
+      ],
+    });
+    const file = `.agent-team/cache/workspaces/${id}.json`;
+    originals.set(file, fs.readFileSync(path.join(source, file), "utf8"));
+  }
+  if (action === "restore") {
+    await expect(copyData("restore", copy, restored)).rejects.toThrow(/integrity/);
+    const manifest = path.join(copy, "hienteam-backup.json");
+    const data = JSON.parse(fs.readFileSync(manifest, "utf8")) as { files: [string, string][] };
+    for (const entry of data.files) {
+      const raw = originals.get(entry[0]);
+      if (raw) entry[1] = createHash("sha256").update(raw).digest("hex");
+    }
+    fs.writeFileSync(manifest, JSON.stringify(data));
+  }
+  await copyData(action, source, target);
+  for (const [file, raw] of originals) {
+    expect(fs.readFileSync(path.join(source, file), "utf8")).toBe(raw);
+    const copied = fs.readFileSync(path.join(target, file), "utf8");
+    expect(copied).not.toContain("sk-old");
+    expect(copied).not.toContain("providerEnv");
+    expect(JSON.parse(copied)).toMatchObject({ agents: [{ account: "work" }] });
+  }
+  if (action === "backup") await copyData("restore", copy, restored);
+  for (const id of ids) expect(loadWorkspaceMessages(restored, id)).toEqual(ws.messages);
+});
+
+it.each(["queued", "paused"])("relocates %s uploads on restore", async (state) => {
+  const { base, copy, restored } = setup();
+  const host = new FakeHost();
+  const registry = new HostRegistry();
+  registry.register(host);
+  const ws = Workspace.fromState(loadAll(base)[0], registry);
+  const agent = ws.addAgent("A", "m", "", "", {});
+  const images = ["image.png", "second.jpg"].map((file) => ({
+    name: `original-${file}`,
+    url: `uploads/${file}`,
+    path: path.join(base, "uploads", file),
+  }));
+  fs.writeFileSync(images[1].path, "second");
+  const content = `Compare ${images[0].path} with /other/uploads/second.jpg`;
+  const literal = `[User attached image(s). Use the Read tool to view:\n${images[0].path}]\n\nexample`;
+  if (state === "queued") await ws.sendMessage("busy");
+  await ws.sendMessage(content, agent.id, images, {
+    messageId: "1",
+    agentId: null,
+    content: literal,
+  });
+  await ws.sendMessage(literal);
+  if (state === "paused") ws.pauseAgent(agent.id, Date.now() + 60_000, true);
+  saveWorkspace(base, ws.getState());
+  closeHistory(base);
+  await copyData("backup", base, copy);
+  fs.rmSync(base, { recursive: true });
+  await copyData("restore", copy, restored);
+
+  const saved = loadAll(restored)[0];
+  expect(saved.messages?.find((m) => m.content === literal)?.queuedPrompt).toBe(literal);
+  expect(saved.messages?.find((m) => m.images)?.content).toBe(content);
+  expect(saveWorkspace(restored, saved)).toBe(false);
+  const resumed = Workspace.fromState(saved, registry);
+  if (state === "paused") resumed.retryLast(agent.id);
+  else resumed.dequeueNext(agent.id);
+  const prompt = host.lastSession!.sent[0];
+  const files = images.map(({ url }) => fs.realpathSync(path.join(restored, url)));
+  expect(prompt).toContain(files.join("\n"));
+  expect(prompt).toContain(literal);
+  expect(prompt).toContain(content);
 });
 
 it("refuses a backup that would silently lose a workspace on startup", async () => {

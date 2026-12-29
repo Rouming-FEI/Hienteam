@@ -4,6 +4,10 @@ import * as path from "path";
 import { DatabaseSync } from "node:sqlite";
 import type { Message } from "./workspace";
 
+export function messageHash(body: string): string {
+  return createHash("sha1").update(body).digest("base64");
+}
+
 // Every workspace's messages, one row each, the Message as JSON. A save
 // writes only the messages that changed: a long history is tens of
 // megabytes. The search index (history-index.ts) is built from this file in
@@ -71,7 +75,7 @@ export class HistoryDb {
         const had = written.get(m.id);
         if (had !== undefined && changed !== "all" && !changed.has(m.id)) continue;
         const body = JSON.stringify(m);
-        const hash = createHash("sha1").update(body).digest("base64");
+        const hash = messageHash(body);
         if (had === hash) continue;
         if (had === undefined) {
           insert.run(session, m.id, seq++, m.timestamp, m.kind, m.status, hash, body);
