@@ -30,6 +30,7 @@ export const MOCK_WORKSPACES: Workspace[] = [
   {
     id: "ws-mock-1",
     name: "Demo Workspace",
+    messagesLoaded: true,
     project: "my-project",
     hostId: "local",
     cwd: "/home/user/projects/my-project",
@@ -152,6 +153,7 @@ export const MOCK_WORKSPACES: Workspace[] = [
   {
     id: "ws-mock-2",
     name: "Refactor Task",
+    messagesLoaded: true,
     project: "api-server",
     hostId: "local",
     cwd: "/home/user/projects/api-server",
@@ -314,6 +316,7 @@ export const MOCK_PROJECTS: Project[] = [
 export const MOCK_PROJECT_WORKSPACES: Workspace[] = [
   {
     ...MOCK_WORKSPACES[0],
+    project: "clice",
     id: "ws-mock-lead",
     name: "clice · lead",
     cwd: "/home/user/projects/clice",
@@ -323,6 +326,7 @@ export const MOCK_PROJECT_WORKSPACES: Workspace[] = [
   },
   {
     ...MOCK_WORKSPACES[0],
+    project: "clice",
     id: "ws-mock-w1",
     name: "identity: content 闭包",
     cwd: "/home/user/projects/clice-identity",
@@ -333,6 +337,7 @@ export const MOCK_PROJECT_WORKSPACES: Workspace[] = [
   },
   {
     ...MOCK_WORKSPACES[0],
+    project: "clice",
     id: "ws-mock-w2",
     name: "edits: 原子落盘",
     cwd: "/home/user/projects/clice-edits",

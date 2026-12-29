@@ -11,7 +11,7 @@ export class FakeSocket {
   readyState = FakeSocket.CONNECTING;
   sent: string[] = [];
   onopen: (() => void) | null = null;
-  onclose: (() => void) | null = null;
+  onclose: ((event?: { code: number }) => void) | null = null;
   onerror: (() => void) | null = null;
   onmessage: ((e: { data: string }) => void) | null = null;
   constructor(public url: string) {
@@ -31,9 +31,9 @@ export class FakeSocket {
     this.readyState = FakeSocket.CLOSED;
   }
   // The peer went away and the browser noticed.
-  drop() {
+  drop(code?: number) {
     this.readyState = FakeSocket.CLOSED;
-    this.onclose?.();
+    this.onclose?.(code === undefined ? undefined : { code });
   }
   frames(): Array<Record<string, unknown>> {
     return this.sent.map((s) => JSON.parse(s) as Record<string, unknown>);

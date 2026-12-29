@@ -65,12 +65,23 @@ export function useOverlays({ projects, lastError, clearError }: Server) {
     );
   }, []);
   // The project whose board page is open, whichever workspace is.
-  const [requestedBoard, setBoardProjectId] = useState<string | null>(null);
-  const boardProjectId = projects.find((p) => p.id === requestedBoard)?.id ?? null;
+  const [requestedBoard, setRequestedBoard] = useState<{
+    projectId: string;
+    objectiveId?: string;
+    taskId?: string;
+    decisionId?: string;
+  } | null>(null);
+  const boardProjectId = projects.find((p) => p.id === requestedBoard?.projectId)?.id ?? null;
+  const openBoard = useCallback(
+    (projectId: string, objectiveId?: string, taskId?: string, decisionId?: string) => {
+      setRequestedBoard({ projectId, objectiveId, taskId, decisionId });
+    },
+    [],
+  );
+  const closeBoard = useCallback(() => setRequestedBoard(null), []);
   useEffect(() => {
-    if (requestedBoard && !boardProjectId) setBoardProjectId(null);
-  }, [requestedBoard, boardProjectId]);
-  const closeBoard = useCallback(() => setBoardProjectId(null), []);
+    if (requestedBoard && !boardProjectId) closeBoard();
+  }, [requestedBoard, boardProjectId, closeBoard]);
   const [deletingProjectId, setDeletingProjectId] = useState<string | null>(null);
   const closeDeleteProject = useCallback(() => setDeletingProjectId(null), []);
   const projectsRef = useRef(projects);
@@ -103,7 +114,10 @@ export function useOverlays({ projects, lastError, clearError }: Server) {
     toggleAgentsPopover,
     openAgentFromChat,
     boardProjectId,
-    setBoardProjectId,
+    boardObjectiveId: requestedBoard?.objectiveId,
+    boardTaskId: requestedBoard?.taskId,
+    boardDecisionId: requestedBoard?.decisionId,
+    openBoard,
     closeBoard,
     askDeleteProject,
     showCreate,
@@ -158,7 +172,7 @@ export function AppOverlays({
     agentPopover,
     closeAgentPopover,
     boardProjectId,
-    setBoardProjectId,
+    boardObjectiveId,
     closeBoard,
     showCreate,
     setShowCreate,
@@ -276,19 +290,19 @@ export function AppOverlays({
       const text = draft.trim()
         ? `${draft.trimEnd()}\nAbout ${objectiveId}: `
         : `About ${objectiveId}: `;
-      setBoardProjectId(null);
+      closeBoard();
 
       insertText(leadId, text);
       openWorkspace(leadId);
     },
-    [boardProjectId, getText, insertText, openWorkspace, setBoardProjectId],
+    [boardProjectId, getText, insertText, openWorkspace, closeBoard],
   );
   const openSessionFromBoard = useCallback(
     (id: string) => {
-      setBoardProjectId(null);
+      closeBoard();
       openWorkspace(id);
     },
-    [openWorkspace, setBoardProjectId],
+    [openWorkspace, closeBoard],
   );
 
   return (
@@ -330,15 +344,30 @@ export function AppOverlays({
       )}
 
       {boardProject && (
-        <LazyView key={boardProject.id} name="objectives" closeBoard={closeBoard}>
+        <LazyView
+          key={JSON.stringify([
+            boardProject.id,
+            boardObjectiveId,
+            overlays.boardTaskId,
+            overlays.boardDecisionId,
+          ])}
+          name="objectives"
+          closeBoard={closeBoard}
+        >
           <BoardPage
             project={boardProject}
+            initialTaskId={overlays.boardTaskId}
+            initialDecisionId={overlays.boardDecisionId}
+            reviewMode={
+              server.isFixture ? "fixture" : server.snapshot === "current" ? "live" : "offline"
+            }
             issues={issues[boardProject.id] ?? NO_ISSUES}
             sessions={boardSessions}
             initialObjectiveId={
-              activeWs && activeWs.projectLink?.projectId === boardProject.id
+              boardObjectiveId ??
+              (activeWs && activeWs.projectLink?.projectId === boardProject.id
                 ? primaryObjectiveId(activeWs.id, boardProject.objectives)
-                : null
+                : null)
             }
             onClose={closeBoard}
             onOpenSession={openSessionFromBoard}

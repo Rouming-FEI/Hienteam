@@ -9,6 +9,7 @@
 @import "./styles/composer.css";
 @import "./styles/dialogs.css";
 @import "./styles/status.css";
+@import "./styles/inbox.css";
 @import "./styles/mobile.css";
 @import "./styles/board.css";
 @import "./styles/panels.css";
@@ -18,4 +19,5 @@
 @import "./styles/selection.css";
 @import "./styles/workbench.css";
 @import "./styles/mobile-sizing.css";
+@import "./styles/project-home.css";
 @import "./styles/review.css";

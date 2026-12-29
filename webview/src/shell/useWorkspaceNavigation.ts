@@ -3,11 +3,20 @@ import { AUTO_RELOAD } from "../state/useServer";
 import { groupWorkspaces } from "../sidebar/groups";
 import type { Server, Workspace } from "../state/useServer";
 
+function homeFromUrl(startPage: "projects" | "session") {
+  const query = new URLSearchParams(window.location.search);
+  if (query.has("ws") || query.has("replay")) return null;
+  return query.get("project") ?? (startPage === "projects" ? "" : null);
+}
+
 export function useWorkspaceNavigation(
   { workspaces, projects, startReplayDemo, deleteWorkspace }: Server,
   closeAgentPopover: () => void,
   setNotice: (msg: string) => void,
+  startPage: "projects" | "session",
 ) {
+  const [requestedProject, setRequestedProject] = useState(() => homeFromUrl(startPage));
+  const atHome = requestedProject !== null;
   const [activeWsId, setActiveWsId] = useState<string | null>(() => {
     const requested = new URLSearchParams(window.location.search).get("ws");
     if (requested) return requested;
@@ -44,6 +53,34 @@ export function useWorkspaceNavigation(
   const activeProject = activeWs?.projectLink
     ? projects.find((p) => p.id === activeWs.projectLink!.projectId)
     : undefined;
+  // Independent sessions have no project of their own. Keep the last project
+  // selected when visiting one, including across a reload.
+  const [lastProjectId, setLastProjectId] = useState(() => {
+    try {
+      return localStorage.getItem("lastProjectId");
+    } catch {
+      return null;
+    }
+  });
+  const liveProjects = useMemo(() => projects.filter((p) => p.archivedAt == null), [projects]);
+  const preferred = atHome ? requestedProject : activeProject?.id;
+  const homeProject =
+    liveProjects.find((p) => p.id === preferred) ??
+    liveProjects.find((p) => p.id === lastProjectId) ??
+    liveProjects.find((p) => p.id === activeProject?.id) ??
+    liveProjects[0];
+  const currentProjectId = atHome
+    ? homeProject?.id
+    : activeProject?.archivedAt == null
+      ? activeProject?.id
+      : undefined;
+  useEffect(() => {
+    if (!currentProjectId || currentProjectId === lastProjectId) return;
+    setLastProjectId(currentProjectId);
+    try {
+      localStorage.setItem("lastProjectId", currentProjectId);
+    } catch {}
+  }, [currentProjectId, lastProjectId]);
   // Sidebar folder groups; explicit expand/collapse choices persist.
   const wsGroups = useMemo(() => groupWorkspaces(workspaces, projects), [workspaces, projects]);
   const [groupOverrides, setGroupOverrides] = useState<Record<string, boolean>>(() => {
@@ -70,7 +107,7 @@ export function useWorkspaceNavigation(
   // that override once (e.g. jumping there from search), after which the
   // group can be collapsed again freely.
   useEffect(() => {
-    if (!activeWsId) return;
+    if (atHome || !activeWsId) return;
     const g = wsGroups.find((grp) => grp.workspaces.some((w) => w.id === activeWsId));
     if (!g) return;
     setGroupOverrides((prev) => {
@@ -84,10 +121,11 @@ export function useWorkspaceNavigation(
     // Deliberately keyed on the active workspace only: re-running on every
     // wsGroups identity change would instantly undo a manual collapse.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeWsId]);
+  }, [activeWsId, atHome]);
 
   const select = useCallback(
     (id: string) => {
+      setRequestedProject(null);
       setActiveWsId(id);
       setSidebarOpen(false);
       closeAgentPopover();
@@ -98,22 +136,41 @@ export function useWorkspaceNavigation(
   const onSelectWorkspace = useCallback(
     (id: string) => {
       const url = new URL(window.location.href);
-      if (url.searchParams.has("ws") && url.searchParams.get("ws") !== id) {
+      if ((atHome || url.searchParams.has("ws")) && url.searchParams.get("ws") !== id) {
+        url.searchParams.delete("project");
         url.searchParams.set("ws", id);
         window.history.pushState(window.history.state, "", url);
       }
       select(id);
     },
-    [select],
+    [select, atHome],
+  );
+  const goHome = useCallback(
+    (projectId = homeProject?.id) => {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("ws");
+      if (projectId) url.searchParams.set("project", projectId);
+      else url.searchParams.delete("project");
+      if (url.href !== window.location.href) history.pushState(history.state, "", url);
+      setRequestedProject(projectId ?? "");
+      setSidebarOpen(false);
+      closeAgentPopover();
+    },
+    [homeProject?.id, closeAgentPopover],
   );
   useEffect(() => {
     const restore = () => {
       const id = new URLSearchParams(window.location.search).get("ws");
       if (id) select(id);
+      else {
+        setRequestedProject(homeFromUrl(startPage));
+        setSidebarOpen(false);
+        closeAgentPopover();
+      }
     };
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
-  }, [select]);
+  }, [select, startPage, closeAgentPopover]);
   // Links to other sessions (message senders, the board, the lead) can
   // outlive the session they point at.
   const workspacesRef = useRef(workspaces);
@@ -176,7 +233,7 @@ export function useWorkspaceNavigation(
       const isRunning = runningSnapshot[ws.id];
       const wasRunning = prevRunningRef.current[ws.id];
       // Nothing unread: another device was showing it.
-      if (wasRunning && !isRunning && ws.id !== activeWsId && (ws.unread ?? 0) > 0) {
+      if (wasRunning && !isRunning && (atHome || ws.id !== activeWsId) && (ws.unread ?? 0) > 0) {
         const lastAgent = [...ws.messages].reverse().find((m) => m.kind === "agent");
         updates[ws.id] = lastAgent?.status === "error" ? "failed" : "done";
       }
@@ -185,7 +242,7 @@ export function useWorkspaceNavigation(
     if (Object.keys(updates).length > 0) {
       setFinishedStatus((prev) => ({ ...prev, ...updates }));
     }
-  }, [runningSnapshot, activeWsId, workspaces]);
+  }, [runningSnapshot, activeWsId, atHome, workspaces]);
   useEffect(() => {
     if (activeWsId) {
       try {
@@ -195,7 +252,7 @@ export function useWorkspaceNavigation(
   }, [activeWsId]);
 
   useEffect(() => {
-    if (activeWs || !sortedWorkspaces.length) return;
+    if (atHome || activeWs || !sortedWorkspaces.length) return;
     const fallback = sortedWorkspaces[0].id;
     const url = new URL(window.location.href);
     if (url.searchParams.has("ws")) {
@@ -203,12 +260,16 @@ export function useWorkspaceNavigation(
       history.replaceState(history.state, "", url);
     }
     select(fallback);
-  }, [sortedWorkspaces, activeWs, select]);
+  }, [sortedWorkspaces, activeWs, select, atHome]);
 
   return {
-    activeWsId,
-    activeWs,
-    activeProject,
+    atHome,
+    homeProject,
+    wsGroups,
+    goHome,
+    activeWsId: atHome ? null : activeWsId,
+    activeWs: atHome ? undefined : activeWs,
+    activeProject: atHome ? undefined : activeProject,
     sidebarOpen,
     setSidebarOpen,
     sidebarShield,

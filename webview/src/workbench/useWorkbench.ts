@@ -127,6 +127,7 @@ export interface WorkbenchController {
 }
 
 export function useWorkbench(params: {
+  atHome?: boolean;
   activeWs: Workspace | undefined;
   activeProject: Project | undefined;
   workspaces: Workspace[];
@@ -137,6 +138,7 @@ export function useWorkbench(params: {
   toggleSidebarOverlay: () => void;
 }): WorkbenchController {
   const {
+    atHome,
     activeWs,
     activeProject,
     workspaces,
@@ -1006,6 +1008,7 @@ export function useWorkbench(params: {
   const sidebarOpenRef = useRef(sidebarOpen);
   sidebarOpenRef.current = sidebarOpen;
   useEffect(() => {
+    if (atHome) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.isComposing || e.defaultPrevented) return;
       const mod = e.metaKey || e.ctrlKey;
@@ -1058,7 +1061,7 @@ export function useWorkbench(params: {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeWsId, closeTab, quickOpenOpen, toggleSidebarOverlay, closeMobileDrawer]);
+  }, [atHome, activeWsId, closeTab, quickOpenOpen, toggleSidebarOverlay, closeMobileDrawer]);
 
   return {
     workspacesExpanded,

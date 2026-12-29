@@ -367,7 +367,7 @@ describe("CreateWorkspaceDialog", () => {
       target: { value: "/repo/clice" },
     });
     expect(queryByRole("checkbox")).toBeNull();
-    fireEvent.click(getByText("Create"));
+    fireEvent.click(getByText("创建"));
     expect(onCreate).toHaveBeenCalledWith("clice", "/repo/clice", "local", undefined);
   });
 

@@ -19,6 +19,9 @@ export function resolveWsUrl(href = window.location.href): string {
 
 export function useConnection(enabled: boolean, receive: (frame: Record<string, unknown>) => void) {
   const [generation, setGeneration] = useState<symbol | null>(null);
+  const [initialized, setInitialized] = useState<symbol | null>(null);
+  const [loginRequired, setLoginRequired] = useState(false);
+  const authCheck = useRef<AbortController | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   // Pending liveness probe; cleared by any frame from the server.
@@ -34,28 +37,55 @@ export function useConnection(enabled: boolean, receive: (frame: Record<string, 
   }, []);
 
   const connect = useCallback((): WebSocket => {
+    authCheck.current?.abort();
     const ws = new WebSocket(resolveWsUrl());
+    const id = Symbol();
     wsRef.current = ws;
 
     ws.onopen = () => {
       if (wsRef.current !== ws) return;
       settleProbe();
-      setGeneration(Symbol());
+      setGeneration(id);
     };
-    ws.onclose = () => {
+    ws.onclose = (event) => {
       // A socket we already gave up on (failed probe) must not schedule a
       // second reconnect on top of the replacement.
       if (wsRef.current !== ws) return;
       setGeneration(null);
       wsRef.current = null;
       settleProbe();
+      if (event?.code === 1008) {
+        setLoginRequired(true);
+        return;
+      }
       reconnectRef.current = setTimeout(connect, RECONNECT_DELAY_MS);
+      // A refused upgrade hides the HTTP status. Check the same-origin UI
+      // endpoint before treating a failed reconnect as a lost login.
+      if (event?.code === 1006) {
+        const check = new AbortController();
+        authCheck.current = check;
+        void fetch("./api/ui", { cache: "no-store", signal: check.signal })
+          .then((res) => {
+            if (!check.signal.aborted && res.status === 401) {
+              clearTimeout(reconnectRef.current);
+              setLoginRequired(true);
+            }
+          })
+          .catch(() => {
+            // An offline client stays on the normal reconnect path.
+          });
+      }
     };
     ws.onerror = () => ws.close();
     ws.onmessage = (e) => {
       if (wsRef.current !== ws) return;
       settleProbe();
-      receive(JSON.parse(e.data as string) as Record<string, unknown>);
+      const frame = JSON.parse(e.data as string) as Record<string, unknown>;
+      if (frame.type === "init") {
+        setLoginRequired(false);
+        setInitialized(id);
+      }
+      receive(frame);
     };
     return ws;
   }, [receive, settleProbe]);
@@ -118,6 +148,7 @@ export function useConnection(enabled: boolean, receive: (frame: Record<string, 
       window.removeEventListener("online", onVisible);
       clearInterval(timer);
       clearTimeout(reconnectRef.current);
+      authCheck.current?.abort();
       // Detached first, or its onclose would schedule a reconnect.
       const ws = wsRef.current;
       wsRef.current = null;
@@ -126,6 +157,29 @@ export function useConnection(enabled: boolean, receive: (frame: Record<string, 
       settleProbe();
     };
   }, [enabled, connect, probe, settleProbe]);
+  // Another tab may complete login without a visibility or focus change.
+  // Treat the notification only as a prompt to retry the authenticated socket.
+  useEffect(() => {
+    if (!enabled || typeof BroadcastChannel === "undefined") return;
+    if (!loginRequired && !initialized) return;
+    const channel = new BroadcastChannel("hienteam-session");
+    if (loginRequired) {
+      channel.addEventListener("message", (event) => {
+        if (event.data === "connected") probe();
+      });
+    } else {
+      channel.postMessage("connected");
+    }
+    return () => channel.close();
+  }, [enabled, initialized, loginRequired, probe]);
+
+  // A second login tab can leave this page visible but unfocused.
+  useEffect(() => {
+    if (!enabled || !loginRequired) return;
+    window.addEventListener("focus", probe);
+    return () => window.removeEventListener("focus", probe);
+  }, [enabled, loginRequired, probe]);
+
   const send = useCallback((data: unknown): boolean => {
     if (wsRef.current?.readyState !== WebSocket.OPEN) return false;
     wsRef.current.send(JSON.stringify(data));
@@ -140,5 +194,13 @@ export function useConnection(enabled: boolean, receive: (frame: Record<string, 
     },
     [send],
   );
-  return { connected: !!generation, generation, send, sendWhenLive };
+  const snapshot = !initialized ? "loading" : initialized === generation ? "current" : "stale";
+  return {
+    connected: !!generation,
+    loginRequired,
+    generation,
+    snapshot,
+    send,
+    sendWhenLive,
+  } as const;
 }

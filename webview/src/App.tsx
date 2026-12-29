@@ -10,6 +10,9 @@ import { LazyView } from "./shell/LazyView";
 import { SessionLinkContext } from "./chat/messages";
 import { Sidebar } from "./sidebar/Sidebar";
 import { SidebarShell } from "./sidebar/SidebarShell";
+import { createInboxSelector, type InboxItem } from "./project/inbox";
+import { InboxList } from "./project/InboxList";
+import { ProjectHome } from "./project/ProjectHome";
 import { useAppViewport } from "./viewport/useAppViewport";
 import { WorkspaceHeader } from "./shell/WorkspaceHeader";
 import { TitleBar } from "./shell/TitleBar";
@@ -44,7 +47,7 @@ const QuickOpen = lazy(async () => ({
   default: (await import("./workbench/QuickOpen")).QuickOpen,
 }));
 
-export function App() {
+export function App({ startPage = "session" }: { startPage?: "session" | "projects" } = {}) {
   const server = useServer();
   const statusButtonRef = useRef<HTMLButtonElement>(null);
   const footerPreviewButtonRef = useRef<HTMLButtonElement>(null);
@@ -70,7 +73,8 @@ export function App() {
   const overlays = useOverlays(server);
   const {
     boardProjectId,
-    setBoardProjectId,
+    openBoard,
+    closeBoard,
     closeAgentPopover,
     setNotice,
     openAgentFromChat,
@@ -108,6 +112,10 @@ export function App() {
     if (overlays.agentPopover) setStatusSurface(null);
   }, [overlays.agentPopover]);
   const {
+    atHome,
+    homeProject,
+    wsGroups,
+    goHome,
     activeWsId,
     activeWs,
     activeProject,
@@ -122,12 +130,13 @@ export function App() {
     openWorkspace,
     onDeleteWorkspace,
     onReplayDemo,
-  } = useWorkspaceNavigation(server, closeAgentPopover, setNotice);
+  } = useWorkspaceNavigation(server, closeAgentPopover, setNotice, startPage);
   const openSidebarOverlay = useCallback(() => setSidebarOpen(true), [setSidebarOpen]);
   const closeMobileDrawer = useCallback(() => setSidebarOpen(false), [setSidebarOpen]);
   const toggleSidebarOverlay = useCallback(() => setSidebarOpen((open) => !open), [setSidebarOpen]);
 
   const wb = useWorkbench({
+    atHome,
     activeWs,
     activeProject,
     workspaces,
@@ -242,8 +251,39 @@ export function App() {
     closeAgentPopover();
     closeStatusSurface();
     setSidebarOpen(false);
-    setBoardProjectId((cur) => (cur === activeProject.id ? null : activeProject.id));
-  }, [activeProject, closeAgentPopover, closeStatusSurface, setBoardProjectId, setSidebarOpen]);
+    if (boardProjectId === activeProject.id) closeBoard();
+    else openBoard(activeProject.id);
+  }, [
+    activeProject,
+    boardProjectId,
+    closeAgentPopover,
+    closeStatusSurface,
+    openBoard,
+    closeBoard,
+    setSidebarOpen,
+  ]);
+
+  const selectInbox = useMemo(() => createInboxSelector(projects), [projects]);
+  const inbox = useMemo(() => selectInbox(workspaces), [selectInbox, workspaces]);
+  const { revealComposer } = wb;
+  const enterSession = useCallback(
+    (id: string) => {
+      closeStatusSurface();
+      openWorkspace(id);
+      revealComposer();
+    },
+    [closeStatusSurface, openWorkspace, revealComposer],
+  );
+  const openInboxItem = (row: InboxItem) => {
+    if (server.snapshot !== "current") return;
+    closeStatusSurface();
+    setSidebarOpen(false);
+    if ("workspaceId" in row) {
+      enterSession(row.workspaceId);
+    } else {
+      openBoard(row.projectId, row.objectiveId, row.taskId, row.decisionId);
+    }
+  };
 
   const handleToggleSidebar = useCallback(() => {
     if (wb.layout.sidebarOverlay) {
@@ -491,13 +531,11 @@ export function App() {
       ? { width: wb.layout.chatWidth, flex: "0 0 auto" }
       : undefined;
 
-  return (
-    <SessionLinkContext.Provider value={sessionLinks}>
-      <div className="app" ref={appRef}>
-        <UiBuilds builds={builds} />
-        <Notices overlays={overlays} server={server} />
-
+  const renderSession = () => {
+    return (
+      <>
         <TitleBar
+          onHome={() => goHome()}
           projectName={activeProject?.name ?? activeWs?.project}
           workspaceName={activeWs?.name}
           activeRoot={wb.activeRoot}
@@ -527,6 +565,34 @@ export function App() {
             collapsed={wb.sidebarCollapsed}
             width={wb.layout.sidebarWidth}
           >
+            <button
+              type="button"
+              className="home-return"
+              aria-label="返回项目工作台"
+              onClick={() => goHome()}
+            >
+              <Icon name="chevronLeft" /> 项目工作台
+            </button>
+            <button
+              type="button"
+              className="inbox-trigger"
+              aria-haspopup="dialog"
+              aria-expanded={statusSurface?.mode === "inbox"}
+              onClick={(e) => {
+                closeAgentPopover();
+                const anchor = e.currentTarget;
+                setStatusSurface((cur) =>
+                  cur?.mode === "inbox" ? null : { mode: "inbox", anchor, placement: "header" },
+                );
+              }}
+            >
+              <Icon name="checklist" />
+              待办中心
+              {server.snapshot === "stale" && <span className="inbox-stale">离线</span>}
+              <span className={`inbox-count${inbox.count ? " has-items" : ""}`} aria-live="polite">
+                {server.snapshot === "loading" ? "…" : inbox.count}
+              </span>
+            </button>
             <Sidebar
               workspaces={workspaces}
               projects={projects}
@@ -717,7 +783,7 @@ export function App() {
                     >
                       <Icon name="menu" />
                     </button>
-                    <span className="empty-header-title">Agent Team</span>
+                    <span className="empty-header-title">Hienteam</span>
                     {builds.isPreview && (
                       <PreviewHeaderControl
                         builds={builds}
@@ -787,7 +853,60 @@ export function App() {
             />
           </LazyView>
         )}
+      </>
+    );
+  };
 
+  if (server.loginRequired) {
+    return (
+      <div className="dialog-overlay">
+        <section className="dialog" role="alertdialog" aria-labelledby="session-expired">
+          <h1 id="session-expired" className="dialog-title">
+            请重新登录
+          </h1>
+          <p className="dialog-body">登录状态已失效。请在新标签页登录，然后回到这里继续。</p>
+          <div className="dialog-actions">
+            <a
+              className="btn-primary"
+              href={builds.isPreview ? "../../login" : "./login"}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              重新登录
+            </a>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  return (
+    <SessionLinkContext.Provider value={sessionLinks}>
+      <div className="app" ref={appRef}>
+        <UiBuilds builds={builds} />
+        <Notices overlays={overlays} server={server} />
+        {atHome ? (
+          <ProjectHome
+            projects={projects}
+            groups={wsGroups}
+            project={homeProject}
+            workspaces={workspaces}
+            inbox={inbox}
+            snapshot={server.snapshot}
+            onProject={goHome}
+            onBoard={openBoard}
+            onSession={enterSession}
+            onItem={openInboxItem}
+            onCreate={onCreateWorkspace}
+            onStatus={(anchor) =>
+              setStatusSurface((cur) =>
+                cur?.mode === "status" ? null : { mode: "status", anchor, placement: "sidebar" },
+              )
+            }
+          />
+        ) : (
+          renderSession()
+        )}
         <StatusPopover
           open={statusSurface !== null}
           mode={statusSurface?.mode ?? "status"}
@@ -796,7 +915,9 @@ export function App() {
           onClose={closeStatusSurface}
           onRefreshPreviews={() => void builds.refresh()}
         >
-          {statusSurface?.mode === "previews" ? (
+          {statusSurface?.mode === "inbox" ? (
+            <InboxList inbox={inbox} snapshot={server.snapshot} onOpen={openInboxItem} />
+          ) : statusSurface?.mode === "previews" ? (
             <PreviewsList
               builds={builds}
               workspaces={workspaces}
@@ -818,7 +939,7 @@ export function App() {
           overlays={overlays}
           server={server}
           activeWs={activeWs}
-          openWorkspace={openWorkspace}
+          openWorkspace={atHome ? enterSession : openWorkspace}
           composer={composer}
         />
       </div>
