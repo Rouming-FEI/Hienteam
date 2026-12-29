@@ -260,6 +260,7 @@ export function TaskBoard({
                   const run = t.id === "t1" ? settings?.runs[o.area] : undefined;
                   const scheduled = !!run?.automatic && !!run.roles[o.id];
                   const held = run?.held[o.id];
+                  const progress = settings?.reviews?.[o.id + "/" + t.id];
                   const blockedIds = scheduled
                     ? o.dependsOn.filter((dep) => parents.get(dep)?.status !== "done")
                     : blockedBy;
@@ -297,6 +298,18 @@ export function TaskBoard({
                             .join("、")}
                         </span>
                       )}
+                      {progress &&
+                        (t.state === "review" ||
+                          (t.state === "doing" && progress.phase === "returned")) && (
+                          <div className="task-automation" data-phase={progress.phase}>
+                            <span>{progress.message}</span>
+                            {!!progress.history.length && (
+                              <small>
+                                已返工 {progress.history.length} / {progress.maxReworks} 次
+                              </small>
+                            )}
+                          </div>
+                        )}
                       {paused && <span className="task-paused">已暂停</span>}
                       {t.state === "todo" && held ? (
                         <div className="task-blocked">

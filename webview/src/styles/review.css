@@ -57,6 +57,54 @@
   color: var(--text-secondary);
   white-space: pre-wrap;
 }
+.rv-auto {
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  padding: 12px;
+  margin-bottom: 14px;
+  font-size: var(--fs-meta);
+  overflow-wrap: anywhere;
+}
+.rv-auto-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.rv-auto-head span {
+  color: var(--text-secondary);
+}
+.rv-auto-head button {
+  margin-left: auto;
+}
+.rv-auto [role="status"] {
+  color: var(--info);
+}
+.rv-auto[data-phase="manual"] [role="status"] {
+  color: var(--warning);
+}
+.rv-auto[data-phase="ready"] [role="status"] {
+  color: var(--accent);
+}
+.rv-verdict,
+.rv-auto details {
+  margin-top: 12px;
+  border-top: 1px solid var(--divider);
+  padding-top: 10px;
+}
+.rv-verdict ol {
+  margin: 6px 0 0;
+  padding-left: 21px;
+  line-height: 1.7;
+  color: var(--text-primary);
+}
+.rv-auto pre {
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: 170px;
+  color: var(--text-secondary);
+}
 .rv-report {
   margin: 14px 0;
   border-left: 2px solid var(--accent-edge);

@@ -85,6 +85,70 @@
   gap: 16px;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+.team-review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(155px, 24%) minmax(135px, 18%);
+  gap: 14px 18px;
+  align-items: center;
+  margin-bottom: 20px;
+  padding: 14px 16px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background: var(--bg-secondary);
+}
+.team-review > :only-child,
+.team-review > .team-flow {
+  grid-column: 1/-1;
+}
+.team-review .team-flow {
+  margin: 0;
+}
+.team-review .team-toggle {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  color: var(--text-strong);
+  font-weight: 600;
+  cursor: pointer;
+}
+.team-review .team-toggle input {
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  accent-color: var(--accent);
+  margin: 0;
+  padding: 0;
+}
+.team-review select {
+  background: var(--bg-primary);
+}
+@media (max-width: 970px) {
+  .team-review {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    padding: 12px;
+  }
+  .team-review > :first-child {
+    grid-column: 1/-1;
+  }
+}
+.task-automation {
+  font-size: var(--fs-meta);
+  color: var(--info);
+  display: grid;
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+.task-automation[data-phase="ready"] {
+  color: var(--accent);
+}
+.task-automation:is([data-phase="returned"], [data-phase="manual"]) {
+  color: var(--warning);
+}
+.task-automation small {
+  font-size: inherit;
+  color: var(--text-secondary);
+}
 .team-general {
   grid-template-columns: minmax(0, 1fr) minmax(120px, 24%);
   margin: 22px 0;

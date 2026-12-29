@@ -1,5 +1,9 @@
 import { useEffect, useState, useRef } from "react";
-import type { ReviewCheckState, ReviewEvidence } from "../../../shared/review";
+import {
+  isReviewRunning,
+  type ReviewCheckState,
+  type ReviewEvidence,
+} from "../../../shared/review";
 import type { Objective, ObjectiveTask } from "../state/types/projects";
 import { Icon } from "../panels/Icon";
 import type { SessionInfo } from "./boardShared";
@@ -130,6 +134,8 @@ function ReviewActions({
   const viewed = useRef<string | undefined>(undefined);
   const check = data?.check;
   const running = check?.state === "running";
+  const flow = data?.automation;
+  const automatic = isReviewRunning(flow);
   const results = data?.results ?? (check ? [check] : []);
   const current = results.filter(
     (r) => !data?.results || data.checks.some((c) => c.id === r.checkId),
@@ -141,6 +147,7 @@ function ReviewActions({
     data?.allPassed === undefined
       ? !check || check.state !== "passed" || data?.stale === true
       : !data.allPassed;
+  const override = manual || !!(flow && flow.phase !== "ready");
   const failed = current.find((r) => !r.stale && (r.state === "failed" || r.state === "timeout"));
   const incomplete = current.find((r) => !r.stale && r.state !== "passed");
   const summary = running
@@ -185,7 +192,10 @@ function ReviewActions({
         viewed.current = value.version;
         setData(value);
         setError("");
-        timer = setTimeout(() => void inspect(), value.check?.state === "running" ? 1200 : 10000);
+        timer = setTimeout(
+          () => void inspect(),
+          value.check?.state === "running" || isReviewRunning(value.automation) ? 1200 : 10000,
+        );
       } catch (e) {
         if (!disposed && id === latest.current) setError(errorMessage(e));
       } finally {
@@ -208,7 +218,9 @@ function ReviewActions({
     };
   }, [projectId, objectiveId, taskId, updatedAt, refresh]);
 
-  const submit = async (action: "run" | "cancel" | "accept" | "return") => {
+  const submit = async (
+    action: "run" | "cancel" | "accept" | "return" | "automate" | "takeover",
+  ) => {
     if (lock.current || !data) return;
     if (action === "accept" || action === "return") onSubmit(taskId);
     lock.current = true;
@@ -222,8 +234,10 @@ function ReviewActions({
             ...(action === "run"
               ? { checkId: choice?.id }
               : action === "accept"
-                ? { manual }
-                : { feedback: feedback.trim() }),
+                ? { manual: override }
+                : action === "return"
+                  ? { feedback: feedback.trim() }
+                  : {}),
           };
     try {
       const response = await reviewRequest<{ action: string }>({
@@ -238,7 +252,7 @@ function ReviewActions({
       if (response.action !== action) throw new Error("未收到确认，请刷新查看最新状态。");
       setDecision(null);
       setData(undefined);
-      if (action === "run" || action === "cancel") reload((n) => n + 1);
+      if (action !== "accept" && action !== "return") reload((n) => n + 1);
       else setError("已提交，正在等待看板同步。");
     } catch (e) {
       if (latest.current === seq) {
@@ -252,7 +266,7 @@ function ReviewActions({
   };
 
   const tree = data?.tree;
-  const blocked = pending || running || !!error;
+  const blocked = pending || running || automatic || !!error;
   return (
     <>
       {error && (
@@ -267,6 +281,52 @@ function ReviewActions({
             <strong>Worker 汇报</strong>
             <p>{data.report || "没有关联的汇报，请查阅原会话。"}</p>
           </div>
+          {(data.automationEnabled || flow) && (
+            <div className="rv-auto" data-phase={flow?.phase}>
+              <div className="rv-auto-head">
+                <strong>自动验收</strong>
+                {flow && (
+                  <span>
+                    返工 {flow.history.length} / {flow.maxReworks} 次
+                  </span>
+                )}
+                {(data.automationEnabled || automatic) && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    disabled={pending || (!automatic && (running || !tree))}
+                    onClick={() => void submit(automatic ? "takeover" : "automate")}
+                  >
+                    {automatic ? "接管验收" : flow ? "重新自动验收" : "启动自动验收"}
+                  </button>
+                )}
+              </div>
+              {flow && <p role="status">{flow.message}</p>}
+              {flow?.ai && (
+                <div className="rv-verdict">
+                  <strong>
+                    {flow.ai.reviewer} · {flow.ai.verdict === "pass" ? "审查通过" : "建议修改"}
+                  </strong>
+                  <p>{flow.ai.summary}</p>
+                  {!!flow.ai.issues.length && (
+                    <ol>
+                      {flow.ai.issues.map((issue, i) => (
+                        <li key={i}>{issue}</li>
+                      ))}
+                    </ol>
+                  )}
+                </div>
+              )}
+              {flow?.history.map((entry, i) => (
+                <details key={i}>
+                  <summary>
+                    第 {i + 1} 次返工 · {new Date(entry.at).toLocaleString()}
+                  </summary>
+                  <pre>{entry.feedback}</pre>
+                </details>
+              ))}
+            </div>
+          )}
           {tree ? (
             <details className="rv-changes">
               <summary>
@@ -322,7 +382,7 @@ function ReviewActions({
                       : states[summary]}
               </span>
             </div>
-            {choice && !running && (
+            {choice && !running && !automatic && (
               <>
                 <div className="rv-row">
                   <select
@@ -355,7 +415,7 @@ function ReviewActions({
                 </details>
               </>
             )}
-            {running && (
+            {running && !automatic && (
               <button
                 className="btn-secondary"
                 disabled={pending}
@@ -430,9 +490,9 @@ function ReviewActions({
                   />
                 </label>
               ) : (
-                <p className={manual ? "rv-warning" : ""}>
-                  {manual
-                    ? "仍有检查未通过、未运行或已过期。确认已手动核对并完成此任务？"
+                <p className={override ? "rv-warning" : ""}>
+                  {override
+                    ? "检查或审查未通过、未完成或已过期。确认已手动核对并完成此任务？"
                     : "确认将此任务标记为已完成？"}
                 </p>
               )}
@@ -449,7 +509,11 @@ function ReviewActions({
                   disabled={blocked || (decision === "return" && !feedback.trim())}
                   onClick={() => void submit(decision)}
                 >
-                  {decision === "return" ? "发送给原 Worker" : manual ? "确认手动验收" : "确认验收"}
+                  {decision === "return"
+                    ? "发送给原 Worker"
+                    : override
+                      ? "确认手动验收"
+                      : "确认验收"}
                 </button>
               </div>
             </div>

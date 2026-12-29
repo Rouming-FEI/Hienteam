@@ -1,3 +1,4 @@
+import { isReviewRunning } from "../../../shared/review";
 import type { Project, Workspace } from "../state/useServer";
 import { isBroken } from "./board";
 
@@ -67,7 +68,8 @@ export function createInboxSelector(projects: Project[]) {
         }
       }
       for (const t of o.tasks) {
-        if (t.state !== "review") continue;
+        if (t.state !== "review" || isReviewRunning(project.team?.reviews?.[o.id + "/" + t.id]))
+          continue;
         review.push({
           ...base,
           key: JSON.stringify(["review", project.id, o.id, t.id]),

@@ -6,12 +6,14 @@ import {
   type TeamConfig,
   type WorkerRole,
 } from "../../../shared/teams";
+import { defaultReview, type ReviewPolicy } from "../../../shared/review";
 import { Icon } from "../panels/Icon";
 import type { ModelOption } from "../state/useServer";
 import type { WorkProps } from "./work";
 import { request } from "./usePlanDraft";
 
 type Catalog = {
+  checks?: string[];
   templates: TeamConfig[];
   models: Pick<ModelOption, "id" | "label" | "effortLevels">[];
 };
@@ -38,7 +40,16 @@ export function TeamSettings({ project, fixture, ready }: WorkProps) {
   const member = config.roles[selected];
   const choices = catalog.models.find((m) => m.id === member.model)?.effortLevels ?? [];
   const current = template.startsWith("user:") ? template.slice(5) : "";
+  const review = config.review ?? {
+    ...defaultReview,
+    reviewer: config.roles.find((r) => r.name === "代码审查员")?.name ?? config.roles[0].name,
+  };
+  const missingReviewer =
+    review.enabled &&
+    !!review.reviewer &&
+    !config.roles.some((r) => r.name.trim() === review.reviewer);
   const valid =
+    !missingReviewer &&
     config.name.trim() &&
     config.roles.every((r) => r.name.trim()) &&
     new Set(config.roles.map((r) => r.name.trim())).size === config.roles.length;
@@ -63,8 +74,16 @@ export function TeamSettings({ project, fixture, ready }: WorkProps) {
     setNotice("");
     setConfirm(null);
   }
+  function changeReview(patch: Partial<ReviewPolicy>) {
+    edit({ review: { ...review, ...patch } });
+  }
   function change(patch: Partial<WorkerRole>) {
-    edit({ roles: config.roles.map((r, i) => (i === selected ? { ...r, ...patch } : r)) });
+    edit({
+      ...(config.review && member.name.trim() === review.reviewer && patch.name !== undefined
+        ? { review: { ...review, reviewer: patch.name.trim() } }
+        : {}),
+      roles: config.roles.map((r, i) => (i === selected ? { ...r, ...patch } : r)),
+    });
   }
   function loadTemplate(key: string) {
     const item = key.startsWith("user:")
@@ -194,7 +213,12 @@ export function TeamSettings({ project, fixture, ready }: WorkProps) {
           </button>
         </div>
       )}
-      {(!valid || error) && <p role="alert">{error || "请填写团队和角色名称，角色不能重名。"}</p>}
+      {(!valid || error) && (
+        <p role="alert">
+          {error ||
+            (missingReviewer ? "请选择新的审查角色。" : "请填写团队和角色名称，角色不能重名。")}
+        </p>
+      )}
       {(notice || fixture) && <p role="status">{fixture ? "静态预览不保存配置。" : notice}</p>}
       <fieldset className="team-fields" disabled={busy}>
         <div className="team-general">
@@ -220,6 +244,66 @@ export function TeamSettings({ project, fixture, ready }: WorkProps) {
               ))}
             </select>
           </label>
+        </div>
+        <div className="team-review">
+          <div>
+            <label className="team-toggle">
+              <input
+                type="checkbox"
+                checked={review.enabled}
+                onChange={(e) => changeReview({ enabled: e.target.checked })}
+              />
+              提交后自动验收
+            </label>
+            <p>
+              {catalog.checks?.length
+                ? "Git 空白检查 · " + catalog.checks.join(" · ")
+                : "仅有 Git 空白检查。可在服务端 config.toml 的 [[review.checks]] 添加编译和测试命令。"}
+            </p>
+          </div>
+          {review.enabled && (
+            <>
+              <label>
+                AI 审查角色
+                <select
+                  aria-label="AI 审查角色"
+                  value={review.reviewer}
+                  onChange={(e) => changeReview({ reviewer: e.target.value })}
+                >
+                  <option value="">仅运行检查</option>
+                  {missingReviewer && (
+                    <option disabled value={review.reviewer}>
+                      角色已删除
+                    </option>
+                  )}
+                  {config.roles.map((r, i) => (
+                    <option key={i} value={r.name.trim()}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                自动返工上限
+                <select
+                  aria-label="自动返工上限"
+                  value={review.maxReworks}
+                  onChange={(e) => changeReview({ maxReworks: Number(e.target.value) })}
+                >
+                  {[0, 1, 2, 3].map((n) => (
+                    <option key={n} value={n}>
+                      {n ? n + " 次" : "不自动返工"}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p className="team-flow">
+                {review.reviewer ? "检查通过后由独立 Agent 审查。" : ""}
+                {review.maxReworks ? "发现问题时将日志和修改意见退回原 Worker。" : ""}
+                最终验收由你确认。
+              </p>
+            </>
+          )}
         </div>
         <div className="team-columns">
           <div className="team-list">

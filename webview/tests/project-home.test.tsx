@@ -105,9 +105,18 @@ it("configures a team, saves a reusable template and applies a role profile with
   fireEvent.change(screen.getByLabelText("思考强度"), { target: { value: "high" } });
   fireEvent.change(screen.getByLabelText("角色提示词"), { target: { value: "给出复现步骤" } });
   fireEvent.change(screen.getByLabelText("项目工具"), { target: { value: "read" } });
+  fireEvent.click(screen.getByLabelText("提交后自动验收"));
+  fireEvent.change(screen.getByLabelText("自动返工上限"), { target: { value: "3" } });
+  expect(screen.getByLabelText<HTMLSelectElement>("AI 审查角色").value).toBe("代码审查员");
   click("保存为模板");
   await waitFor(() =>
-    expect(requests[1]).toMatchObject({ action: "saveTemplate", config: { name: "验收团队" } }),
+    expect(requests[1]).toMatchObject({
+      action: "saveTemplate",
+      config: {
+        name: "验收团队",
+        review: { enabled: true, maxReworks: 3, reviewer: "代码审查员" },
+      },
+    }),
   );
   await waitFor(() => expect(button("应用到项目").hasAttribute("disabled")).toBe(false));
   click("应用到项目");
@@ -677,6 +686,77 @@ it("shows pending decisions on fully accepted objectives and releases dependenci
   update([]);
   expect(screen.queryByRole("button", { name: /全项目改写的应用.*待开始/ })).toBeNull();
   expect(button(/后续任务.*待开始/)).toBeTruthy();
+});
+
+it("keeps the developer in charge of review, shows AI feedback and supports takeover", async () => {
+  let running = true;
+  const requests = fakeReview((body) => {
+    if (body.action === "takeover") {
+      running = false;
+      return { action: "takeover" };
+    }
+    return {
+      ...evidence,
+      automationEnabled: true,
+      allPassed: true,
+      automation: {
+        phase: running ? "reviewing" : "manual",
+        message: running ? "审查员正在核对" : "请人工处理",
+        history: [{ at: 1, feedback: "首次测试失败" }],
+        maxReworks: 1,
+        ai: running
+          ? undefined
+          : {
+              reviewer: "代码审查员",
+              verdict: "changes",
+              summary: "需要修复",
+              issues: ["退出按钮无响应"],
+            },
+      },
+    };
+  });
+  boot();
+  click(/原子落盘.*全项目改写/);
+  await act(() => vi.dynamicImportSettled());
+  await screen.findByText("审查员正在核对");
+  expect(button("验收通过").hasAttribute("disabled")).toBe(true);
+  click("接管验收");
+  await screen.findByText("退出按钮无响应");
+  expect(requests.some((r) => r.action === "takeover" && r.version === "v1")).toBe(true);
+  expect(screen.getByText("首次测试失败")).toBeTruthy();
+  click("验收通过");
+  expect(button("确认手动验收")).toBeTruthy();
+});
+it("keeps automated reviews visible on the board and out of the human inbox until ready", () => {
+  const socket = boot();
+  const update = (phase: string) =>
+    socket.receive({
+      type: "project_updated",
+      project: {
+        ...project,
+        team: {
+          config: builtInTeams[0],
+          workers: {},
+          runs: {},
+          paused: false,
+          reviews: {
+            "cli/edits/t1": {
+              phase,
+              history: [],
+              maxReworks: 2,
+              message: phase === "reviewing" ? "独立审查进行中" : "等待确认",
+            },
+          },
+        },
+      },
+    });
+  update("reviewing");
+  expect(screen.queryByRole("button", { name: /原子落盘.*全项目改写/ })).toBeNull();
+  click("任务看板");
+  expect(screen.getByText("独立审查进行中")).toBeTruthy();
+  update("ready");
+  click("项目概览");
+  expect(button(/原子落盘.*全项目改写/)).toBeTruthy();
 });
 
 it("refreshes the evidence on demand without accepting a different result", async () => {
