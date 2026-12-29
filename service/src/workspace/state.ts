@@ -220,6 +220,15 @@ function readMetadata(file: string, id: string): WorkspaceState | undefined {
   return ws;
 }
 
+export function verifyWorkspaceMetadata(baseDir: string): number {
+  const ids = readIndex(baseDir);
+  for (const id of ids) {
+    const meta = readMetadata(metaPath(baseDir, id), id);
+    if (!meta || meta.messages !== undefined) throw new Error(`Invalid workspace metadata: ${id}`);
+  }
+  return ids.length;
+}
+
 export function checkWorkspaceMembership(
   baseDir: string,
   workspace: (id: string) => Workspace | undefined,
