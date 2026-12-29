@@ -1,5 +1,5 @@
 import type { Objective, ObjectiveTask, Project, Workspace } from "../state/useServer";
-import { agentState } from "../workspace/agents";
+import { agentState, runLabels } from "../workspace/agents";
 import type { FileRoot } from "./FilesPanel";
 
 // What the side panels cover: every session of the active workspace's
@@ -86,12 +86,12 @@ export function primaryObjectiveId(
 // "2 working · 1 waiting", or "idle": the counts of sessions (or agents, for
 // a single workspace) by state, busiest first.
 export function stateSummary(states: SessionState[]): string {
-  const order: SessionState[] = ["working", "waiting", "sleeping"];
+  const order = ["working", "waiting", "sleeping"] as const;
   const parts = order
     .map((s) => [s, states.filter((x) => x === s).length] as const)
     .filter(([, n]) => n > 0)
-    .map(([s, n]) => `${n} ${s}`);
-  return parts.length ? parts.join(" · ") : "idle";
+    .map(([s, n]) => `${n} ${runLabels[s]}`);
+  return parts.length ? parts.join(" · ") : runLabels.idle;
 }
 
 // The branch a project usually sits on: not worth a word on every row.

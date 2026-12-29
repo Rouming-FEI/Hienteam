@@ -1,4 +1,4 @@
-/* ---- Sidebar (VS Code One Dark unified surface) ------------------------- */
+/* ---- Session and file navigation ------------------------- */
 
 .sidebar {
   flex-shrink: 0;
@@ -120,7 +120,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 28px;
+  height: 36px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -138,7 +138,7 @@
 
 .sidebar-pane-title {
   flex-shrink: 0;
-  text-transform: uppercase;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -472,7 +472,7 @@
 }
 
 .ws-group {
-  margin: 0;
+  margin: 0 6px;
 }
 .ws-group + .ws-group {
   margin-top: 4px;
@@ -485,11 +485,11 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 28px;
+  height: 40px;
   padding: 0 8px;
   margin: 0;
   border: 0;
-  border-radius: 0;
+  border-radius: var(--radius);
   cursor: pointer;
   user-select: none;
   font-size: var(--fs-name);
@@ -504,7 +504,6 @@
 }
 .ws-group-header.active {
   background: var(--control-selected);
-  box-shadow: inset 2px 0 0 var(--accent);
   color: var(--text-strong);
 }
 
@@ -644,11 +643,11 @@
 .task-item {
   position: relative;
   --row-bg: var(--bg-secondary);
-  height: 30px;
+  height: 38px;
   padding: 0 8px 0 28px;
   margin: 0;
   border: 0;
-  border-radius: 0;
+  border-radius: var(--radius);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -680,9 +679,9 @@
   }
 }
 .task-item.active {
-  --row-bg: color-mix(in srgb, #9cb4ed 14%, var(--bg-secondary));
+  --row-bg: var(--control-selected);
   background: var(--control-selected);
-  box-shadow: inset 2px 0 0 var(--accent);
+  color: var(--accent);
 }
 .task-item:hover .task-name,
 .task-item.active .task-name {
@@ -716,7 +715,7 @@
   color: var(--text-secondary);
 }
 .task-status.running {
-  color: var(--accent);
+  color: var(--info);
 }
 .task-running-pip {
   position: absolute;
@@ -725,7 +724,7 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--info);
   box-shadow: 0 0 0 1.5px var(--row-bg);
   animation: pulse 2s infinite;
 }
@@ -1088,7 +1087,7 @@
   font-size: var(--fs-name);
   white-space: nowrap;
   color: var(--text-strong);
-  background: #242932;
+  background: var(--bg-elevated);
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 12px;
   box-shadow: var(--shadow-lg);

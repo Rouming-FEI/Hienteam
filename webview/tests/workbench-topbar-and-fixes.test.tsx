@@ -295,9 +295,9 @@ describe("desktop TitleBar, Command Center, AnchoredMenu, and workbench P1 fixes
     expect(document.querySelector(".sidebar")!.classList.contains("sidebar-collapsed")).toBe(false);
   });
 
-  it("t1: defines desktop 34px --titlebar-h and hides TitleBar on mobile", () => {
+  it("t1: defines desktop 56px --titlebar-h and hides TitleBar on mobile", () => {
     const css = loadStylesCss();
-    expect(css).toMatch(/--titlebar-h:\s*34px/);
+    expect(css).toMatch(/--titlebar-h:\s*56px/);
     expect(css).toMatch(/--titlebar-h:\s*0px/);
     expect(css).toMatch(/\.titlebar\s*\{[^}]*display:\s*none;/);
     expect(css).toMatch(

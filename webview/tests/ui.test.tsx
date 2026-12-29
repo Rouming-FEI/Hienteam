@@ -319,7 +319,7 @@ describe("Sidebar archived section", () => {
     expect(header.querySelector(".ws-group-count")!.textContent).toBe("1");
     const item = container.querySelector(".task-item-archived")!;
     expect(item.textContent).toContain("dusty");
-    expect(item.textContent).toContain("20d ago");
+    expect(item.textContent).toContain("20 天前");
     fireEvent.click(item);
     expect(props.onSelect).toHaveBeenCalledWith("dusty");
 
@@ -376,7 +376,7 @@ describe("ConfirmDialog", () => {
     fireEvent.click(getByText("Do it"));
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
-    fireEvent.click(getByText("Cancel"));
+    fireEvent.click(getByText("取消"));
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(2);
   });
@@ -403,10 +403,10 @@ describe("ConfirmDialog", () => {
     );
     const { getByText, rerender } = render(dialog(() => {}));
     expect(document.activeElement).toBe(getByText("Delete all"));
-    getByText("Cancel").focus();
+    getByText("取消").focus();
     const onClose = vi.fn();
     rerender(dialog(onClose));
-    expect(document.activeElement).toBe(getByText("Cancel"));
+    expect(document.activeElement).toBe(getByText("取消"));
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).toHaveBeenCalled();
   });
@@ -515,7 +515,7 @@ describe("CreateWorkspaceDialog initial path", () => {
     );
     expect(getByDisplayValue("/home/me/repo")).toBeTruthy();
     expect(getByPlaceholderText("repo")).toBeTruthy();
-    fireEvent.click(getByText("Create"));
+    fireEvent.click(getByText("创建"));
     expect(onCreate).toHaveBeenCalledWith("repo", "/home/me/repo", "local", undefined);
   });
 });
@@ -971,6 +971,6 @@ describe("SystemStatusPanel quota", () => {
     expect(footer.querySelector(".status-footer-provider")?.textContent).toBe("Codex");
     expect(footer.querySelector(".status-footer-win")?.textContent).toBe("7d");
     expect(footer.querySelector(".status-footer-pct")?.textContent).toBe("84% left");
-    expect(footer.querySelector(".status-footer-host")?.textContent).toBe("CPU 1% · Mem 9%");
+    expect(footer.querySelector(".status-footer-host")?.textContent).toBe("CPU 1% · 内存 9%");
   });
 });

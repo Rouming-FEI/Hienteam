@@ -1,5 +1,12 @@
 import type { AgentInfo, RunState } from "../state/useServer";
 
+export const runLabels: Record<RunState, string> = {
+  working: "工作中",
+  waiting: "后台等待",
+  sleeping: "定时唤醒",
+  idle: "空闲",
+};
+
 // Effective run state of an agent. Servers that predate `state` only send
 // the busy flag, so derive from it.
 export function agentState(a: AgentInfo): RunState {
@@ -25,10 +32,8 @@ export function agentQueues(a: AgentInfo): boolean {
 // the transcript, not squeezed into the pill.
 export function pillLabel(a: AgentInfo, connected: boolean): string {
   const s = agentState(a);
-  if (s === "working") return a.activity ?? "working";
-  if (s === "waiting") return "waiting";
-  if (s === "sleeping") return "sleeping";
-  return connected ? "online" : "offline";
+  if (s === "working" && a.activity) return a.activity;
+  return s === "idle" && !connected ? "离线" : runLabels[s];
 }
 
 // Full label for the message header: includes the activity text.

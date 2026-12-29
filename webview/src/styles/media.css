@@ -157,7 +157,7 @@
   justify-content: space-between;
   gap: 10px;
   padding: calc(8px + env(safe-area-inset-top, 0px)) 10px 8px 16px;
-  background: rgba(33, 37, 43, 0.84);
+  background: color-mix(in srgb, var(--bg-primary) 84%, transparent);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }
@@ -249,7 +249,7 @@
   height: 44px;
   padding: 4px 6px;
   border-radius: 14px;
-  background: rgba(36, 41, 50, 0.88);
+  background: color-mix(in srgb, var(--bg-elevated) 88%, transparent);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   border: 1px solid rgba(255, 255, 255, 0.1);
@@ -315,7 +315,7 @@
 .media-lb-pill.active,
 .media-lb-pill:disabled {
   background: var(--control-selected);
-  border-color: rgba(156, 180, 237, 0.24);
+  border-color: var(--accent-edge);
   color: var(--action-top);
   cursor: default;
 }

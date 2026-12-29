@@ -17,13 +17,13 @@ const NOW = 1_800_000_000_000;
 
 describe("formatRelative", () => {
   it("rounds to the coarsest sensible unit", () => {
-    expect(formatRelative(NOW - 10_000, NOW)).toBe("just now");
-    expect(formatRelative(NOW - 5 * 60_000, NOW)).toBe("5m ago");
-    expect(formatRelative(NOW - 3 * 3_600_000, NOW)).toBe("3h ago");
-    expect(formatRelative(NOW - 16 * 86_400_000, NOW)).toBe("16d ago");
-    expect(formatRelative(NOW - 70 * 86_400_000, NOW)).toBe("2mo ago");
-    expect(formatRelative(NOW - 400 * 86_400_000, NOW)).toBe("1y ago");
-    expect(formatRelative(NOW + 60_000, NOW)).toBe("just now");
+    expect(formatRelative(NOW - 10_000, NOW)).toBe("刚刚");
+    expect(formatRelative(NOW - 5 * 60_000, NOW)).toBe("5 分钟前");
+    expect(formatRelative(NOW - 3 * 3_600_000, NOW)).toBe("3 小时前");
+    expect(formatRelative(NOW - 16 * 86_400_000, NOW)).toBe("16 天前");
+    expect(formatRelative(NOW - 70 * 86_400_000, NOW)).toBe("2 个月前");
+    expect(formatRelative(NOW - 400 * 86_400_000, NOW)).toBe("1 年前");
+    expect(formatRelative(NOW + 60_000, NOW)).toBe("刚刚");
   });
 });
 

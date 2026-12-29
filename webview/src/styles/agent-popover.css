@@ -14,9 +14,9 @@
   width: min(440px, calc(100vw - 24px));
   max-height: min(560px, calc(100dvh - 24px));
   font-size: var(--fs-text);
-  background: var(--bg-elevated);
+  background: var(--bg-primary);
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
+  border-radius: var(--radius-panel);
   box-shadow: var(--shadow-lg);
 }
 .ap-tabs {
@@ -32,8 +32,8 @@
   align-items: center;
   gap: 5px;
   max-width: 140px;
-  height: 24px;
-  padding: 0 8px;
+  height: 32px;
+  padding: 0 10px;
   font: inherit;
   font-size: var(--fs-meta);
   color: var(--text-secondary);
@@ -49,9 +49,8 @@
   }
 }
 .ap-tab.active {
-  color: var(--text-strong);
-  background: var(--bg-primary);
-  border-color: color-mix(in srgb, var(--border-strong) 75%, transparent);
+  color: var(--accent);
+  background: var(--control-selected);
 }
 .ap-body {
   flex: 1;
@@ -394,15 +393,15 @@
 }
 .tp-type.t-local_agent {
   color: var(--success);
-  background: rgba(152, 195, 121, 0.12);
+  background: var(--accent-soft);
 }
 .tp-type.t-monitor {
   color: var(--warning);
-  background: rgba(229, 192, 123, 0.12);
+  background: var(--warning-soft);
 }
 .tp-type.t-wake {
   color: var(--purple);
-  background: rgba(198, 120, 221, 0.12);
+  background: var(--review-soft);
 }
 .tp-desc {
   grid-area: desc;
@@ -448,7 +447,6 @@
     align-items: center;
     gap: 2px;
     margin-left: auto;
-    margin-right: -6px;
   }
   .header-rail .rail-btn {
     width: 40px;

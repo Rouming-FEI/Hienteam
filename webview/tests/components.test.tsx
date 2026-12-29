@@ -265,7 +265,7 @@ describe("CreateWorkspaceDialog", () => {
   it("submits name + path, defaulting the name to the folder basename", () => {
     const { pathInput, onCreate, getByText } = setup();
     fireEvent.change(pathInput, { target: { value: "/home/ykiko/clice" } });
-    fireEvent.click(getByText("Create"));
+    fireEvent.click(getByText("创建"));
     expect(onCreate).toHaveBeenCalledWith("clice", "/home/ykiko/clice", "local", undefined);
   });
 
@@ -284,12 +284,12 @@ describe("CreateWorkspaceDialog", () => {
     const pathInput = getByPlaceholderText("~/workspace/...");
     for (const known of ["/repo/clice", "/repo/clice/src/", "/wt/clice-x"]) {
       fireEvent.change(pathInput, { target: { value: known } });
-      expect(queryByLabelText("Project")).toBeNull();
+      expect(queryByLabelText("项目名称")).toBeNull();
     }
     fireEvent.change(pathInput, { target: { value: "/repo/clice2" } });
-    expect((getByLabelText("Project") as HTMLInputElement).placeholder).toBe("clice2");
-    fireEvent.change(getByLabelText("Project"), { target: { value: " Clice Two " } });
-    fireEvent.click(getByText("Create"));
+    expect((getByLabelText("项目名称") as HTMLInputElement).placeholder).toBe("clice2");
+    fireEvent.change(getByLabelText("项目名称"), { target: { value: " Clice Two " } });
+    fireEvent.click(getByText("创建"));
     expect(onCreate).toHaveBeenCalledWith("clice2", "/repo/clice2", "local", "Clice Two");
   });
 

@@ -502,12 +502,12 @@ export const Sidebar = memo(function Sidebar(p: SidebarProps) {
                   ▸
                 </span>
                 <span className="sidebar-pane-title sidebar-title">
-                  WORKSPACES {!p.connected && <span className="disconnected">offline</span>}
+                  会话 {!p.connected && <span className="disconnected">离线</span>}
                 </span>
               </button>
             ) : (
               <span className="sidebar-pane-title sidebar-title">
-                WORKSPACES {!p.connected && <span className="disconnected">offline</span>}
+                会话 {!p.connected && <span className="disconnected">离线</span>}
               </span>
             )}
             <span className="sidebar-pane-actions sidebar-actions">
@@ -652,7 +652,7 @@ export const Sidebar = memo(function Sidebar(p: SidebarProps) {
               ) : (
                 <div className="task-list">
                   {groups.length === 0 && !hasArchived && (
-                    <div className="sidebar-empty">No workspaces yet</div>
+                    <div className="sidebar-empty">暂无会话</div>
                   )}
                   {live.map((g) => renderGroup(g))}
                   {renderArchives(renderGroup)}

@@ -94,12 +94,12 @@
 }
 .chip-thinking {
   color: var(--warning);
-  background: rgba(229, 192, 123, 0.12);
+  background: var(--warning-soft);
   border-color: transparent;
 }
 .chip-tool_result {
   color: var(--success);
-  background: rgba(152, 195, 121, 0.12);
+  background: var(--accent-soft);
   border-color: transparent;
 }
 .chip-error {
@@ -112,7 +112,7 @@
 }
 .chip-schedule {
   color: var(--purple);
-  background: rgba(198, 120, 221, 0.12);
+  background: var(--review-soft);
   border-color: transparent;
 }
 /* A call's path or pattern: whole, in a block under its row like a
@@ -324,8 +324,8 @@
 /* The panel's actions: a session started, a message sent, a report. */
 .banner-action {
   color: var(--text-primary);
-  border-color: rgba(82, 139, 255, 0.35);
-  background: rgba(82, 139, 255, 0.06);
+  border-color: var(--accent-edge);
+  background: var(--bg-active);
 }
 .banner-action .banner-icon {
   background: transparent;

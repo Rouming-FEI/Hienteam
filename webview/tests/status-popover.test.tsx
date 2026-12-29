@@ -131,7 +131,7 @@ describe("StatusPopover", () => {
     expect(within(dialog).getByText("Claude · local")).toBeTruthy();
     expect(within(dialog).getByText("Claude · work")).toBeTruthy();
     expect(within(dialog).getByText("12 / 32 GB")).toBeTruthy();
-    expect(within(dialog).getByText("16 cores · Up 3d 2h")).toBeTruthy();
+    expect(within(dialog).getByText("16 核 · 运行 3d 2h")).toBeTruthy();
 
     const select = screen.getByLabelText<HTMLSelectElement>("Default account");
     expect(select.value).toBe("");

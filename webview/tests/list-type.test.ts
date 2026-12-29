@@ -290,9 +290,8 @@ describe("the lists' type", () => {
       (r) => r.media === PHONE && r.selectors.includes(".sidebar-panes"),
     )!;
     const s = scale(mobilePanes.body);
-    expect(s["fs-name"]).toBeLessThanOrEqual(13);
-    expect(s["fs-text"]).toBeLessThanOrEqual(12);
-    expect(s["fs-meta"]).toBeLessThanOrEqual(11);
+    const phone = scale(all.find((r) => r.selectors[0] === ":root" && r.media === PHONE)!.body);
+    for (const key of Object.keys(phone)) expect(s[key]).toBe(phone[key] - 1);
     const mobileRows = all.find((r) => r.media === PHONE && r.selectors.includes(".task-name"))!;
     expect(mobileRows.selectors).toContain(".explorer-row");
     expect(mobileRows.body).toMatch(/font-size:\s*var\(--fs-text\)/);
@@ -316,7 +315,7 @@ describe("the lists' type", () => {
     const MOBILE = "@media (max-width: 768px)";
     const mRule = (sel: string) =>
       all.find((r) => r.media === MOBILE && r.selectors.includes(sel))!;
-    expect(mRule(".panel-title").body).toMatch(/font-size:\s*13px/);
+    expect(mRule(".panel-title").body).toMatch(/font-size:\s*var\(--fs-name\)/);
     expect(mRule(".ws-info-branch .git-dirty").body).toMatch(/display:\s*none/);
     expect(mRule(".sidebar").body).toMatch(/min\(320px,\s*calc\(100vw - 56px\)\)/);
     expect(mRule(".message-content .event-content .code-card > pre").body).toMatch(

@@ -179,7 +179,7 @@ export function WorkspaceHeader({
             onClick={boardAction.onClick}
           >
             <Icon name="board" />
-            <span>Board</span>
+            <span>目标看板</span>
             {boardAction.count > 0 && <span className="ws-inline-count">{boardAction.count}</span>}
           </button>
         )}
@@ -197,14 +197,14 @@ export function WorkspaceHeader({
             disabled={isAnyRunning}
             onClick={() => archiveWorkspace(activeWs.id)}
           >
-            Archive
+            归档
           </button>
         ) : null}
       </div>
       {activeWs.archivedAt != null && (
         <div className="archived-banner">
           <span>
-            Archived {formatRelative(activeWs.archivedAt)}
+            已归档 · {formatRelative(activeWs.archivedAt)}
             {archiveAfterDays > 0 ? ` · idle for over ${archiveAfterDays} days` : ""}. Sending a
             message restores it.
           </span>
@@ -226,16 +226,16 @@ function headerTitle(ws: Workspace): string {
 // The header chip for the open workspace's agents: one agent's own state, or
 // the counts for several.
 function chipLabel(ws: Workspace, connected: boolean): string {
-  if (ws.agents.length === 0) return "No agents";
+  if (ws.agents.length === 0) return "暂无 Agent";
   if (ws.agents.length === 1) return pillLabel(ws.agents[0], connected);
-  if (!connected) return `${ws.agents.length} agents · offline`;
+  if (!connected) return `${ws.agents.length} 个 Agent · 离线`;
   const busy = stateSummary(
     ws.agents.map((a) => {
       const s = agentState(a);
       return s === "working" || s === "waiting" || s === "sleeping" ? s : "idle";
     }),
   );
-  return `${ws.agents.length} agents · ${busy}`;
+  return `${ws.agents.length} 个 Agent · ${busy}`;
 }
 
 function chipDot(ws: Workspace, connected: boolean): string {

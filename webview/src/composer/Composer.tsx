@@ -360,11 +360,11 @@ function ComposerInput({
           placeholder={
             window.matchMedia?.(PHONE).matches
               ? activeWs.agents.length > 1
-                ? "Message, or @ an agent"
-                : "Message, or / for commands"
+                ? "输入消息，@ 提及 Agent"
+                : "输入消息，/ 查看命令"
               : activeWs.agents.length > 1
-                ? "Type / for commands, @ to mention an agent..."
-                : "Type / for commands, or send a message..."
+                ? "输入消息，/ 查看命令，@ 提及 Agent"
+                : "输入消息，/ 查看命令"
           }
           rows={1}
         />
@@ -413,7 +413,7 @@ function ComposerInput({
             aria-label="Stop all agents"
             onClick={() => interrupt(activeWs.id)}
           >
-            <span className="btn-text">Stop all</span>
+            <span className="btn-text">全部停止</span>
             <span className="btn-icon" aria-hidden="true">
               <Icon name="stopAll" />
             </span>
@@ -451,7 +451,7 @@ function ComposerInput({
           aria-label={uploading ? "Uploading" : targetBusy ? "Queue" : "Send"}
         >
           <span className="btn-text">
-            {uploading ? "Uploading..." : targetBusy ? "Queue" : "Send"}
+            {uploading ? "上传中…" : targetBusy ? "加入队列" : "发送"}
           </span>
           <span className="btn-icon" aria-hidden="true">
             {uploading ? (

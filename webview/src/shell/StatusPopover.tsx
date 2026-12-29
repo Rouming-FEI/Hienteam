@@ -11,7 +11,12 @@ import { Icon } from "../panels/Icon";
 
 const PHONE = "(max-width: 768px), (max-height: 500px)";
 
-export type StatusPopoverMode = "status" | "previews";
+const surfaces = {
+  status: { title: "系统状态", label: "System status", width: 304, height: 500 },
+  previews: { title: "界面预览", label: "UI Previews", width: 304, height: 420 },
+  inbox: { title: "待办中心", label: "待办中心", width: 416, height: 600 },
+};
+export type StatusPopoverMode = keyof typeof surfaces;
 export type StatusPopoverPlacement = "sidebar" | "header";
 
 export interface StatusPopoverProps {
@@ -67,10 +72,10 @@ export function StatusPopover({
       const titlebarBottom =
         document.querySelector(".titlebar")?.getBoundingClientRect().bottom ?? 0;
       const topMargin = Math.max(margin, Math.round(titlebarBottom) + 6);
-      const width = Math.min(304, window.innerWidth - margin * 2);
+      const width = Math.min(surfaces[mode].width, window.innerWidth - margin * 2);
       const maxH = Math.max(
         180,
-        Math.min(mode === "previews" ? 420 : 500, window.innerHeight - topMargin - margin),
+        Math.min(surfaces[mode].height, window.innerHeight - topMargin - margin),
       );
       const el = anchor;
       if (!el || !el.isConnected) {
@@ -78,7 +83,7 @@ export function StatusPopover({
         return;
       }
       const rect = el.getBoundingClientRect();
-      const style: CSSProperties = { maxHeight: maxH };
+      const style: CSSProperties = { maxHeight: maxH, width };
 
       if (placement === "header") {
         const gap = 6;
@@ -182,15 +187,13 @@ export function StatusPopover({
         tabIndex={-1}
         role="dialog"
         aria-modal={isPhone ? "true" : undefined}
-        aria-label={mode === "previews" ? "UI Previews" : "System status"}
+        aria-label={surfaces[mode].label}
         className={`status-popover${mode === "previews" ? " is-previews" : ""}`}
         style={pos}
       >
         <div className="status-popover-handle" aria-hidden="true" />
         <header className="status-popover-head">
-          <span className="status-popover-title">
-            {mode === "previews" ? "Previews" : "Status"}
-          </span>
+          <span className="status-popover-title">{surfaces[mode].title}</span>
           <div className="status-popover-actions">
             {mode === "previews" && onRefreshPreviews && (
               <button

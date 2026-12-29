@@ -2,16 +2,16 @@
   position: relative;
   word-break: break-word;
   overflow-wrap: anywhere;
-  font-size: 13px;
+  font-size: 15px;
 }
 .md-prose {
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   color: var(--text-primary);
   overflow-wrap: anywhere;
 }
 .md-chat {
-  font-size: 13px;
-  line-height: 1.55;
+  font-size: 15px;
+  line-height: 1.65;
 }
 .message-content p {
   margin: 4px 0;
@@ -35,28 +35,29 @@
   scroll-margin-block-start: 18px;
 }
 .message-content h1 {
-  font-size: 18px;
+  font-size: 22px;
 }
 .message-content h2 {
-  font-size: 16px;
+  font-size: 19px;
 }
 .message-content h3 {
-  font-size: 14px;
+  font-size: 17px;
 }
 .message-content h4,
 .message-content h5 {
-  font-size: 13px;
+  font-size: 15px;
 }
 .message-content h6 {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--text-secondary);
 }
 .message-content code {
+  font-family: var(--font-mono);
   background: var(--bg-tertiary);
   border: 1px solid var(--border);
   border-radius: 4px;
   padding: 1px 5px;
-  font-size: 12px;
+  font-size: 13px;
   /* A path broken across lines stays two whole boxes. */
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
@@ -69,7 +70,7 @@
   padding: 10px 12px;
   margin: 8px 0;
   overflow-x: auto;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
 }
 .message-content pre code {

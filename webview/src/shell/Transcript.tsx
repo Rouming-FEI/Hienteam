@@ -1,3 +1,4 @@
+import { SessionAvatar } from "./Identity";
 import { useRef, useCallback, useMemo } from "react";
 import { type Message, type AgentInfo, type Workspace } from "../state/useServer";
 import { FileOpenContext } from "../chat/fileRef";
@@ -107,9 +108,17 @@ export function Transcript({
             if (total === 0) {
               return (
                 <div className="empty-state">
-                  {activeWs.agents.length === 0
-                    ? "Add an agent to get started."
-                    : "Send a message to start working."}
+                  <div className="empty-state-card">
+                    <SessionAvatar workspace={activeWs} />
+                    <h2>{activeWs.name}</h2>
+                    <p className="empty-state-text">
+                      {!activeWs.agents.length
+                        ? "添加 Agent 后即可开始对话"
+                        : activeWs.projectLink?.role === "lead"
+                          ? "向 Lead 说明项目目标，讨论下一步任务"
+                          : "发送消息，开始协作"}
+                    </p>
+                  </div>
                 </div>
               );
             }

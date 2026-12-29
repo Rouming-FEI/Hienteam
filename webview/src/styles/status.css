@@ -157,7 +157,7 @@
 .status-footer-preview.is-active,
 .status-footer-preview.is-open {
   background: var(--control-selected);
-  border-color: rgba(169, 188, 240, 0.3);
+  border-color: var(--accent-edge);
 }
 .status-footer-preview:focus-visible {
   outline: 2px solid var(--control-focus);
@@ -193,9 +193,9 @@
   flex-direction: column;
   width: min(304px, calc(100vw - 24px));
   max-height: min(500px, calc(100dvh - 24px));
-  background: var(--bg-elevated);
+  background: var(--bg-primary);
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-panel);
   box-shadow: var(--shadow-lg);
   outline: none;
   overflow: hidden;
@@ -218,13 +218,13 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 36px;
-  padding: 6px 8px 6px 10px;
+  min-height: 48px;
+  padding: 8px 12px;
   border-bottom: 1px solid color-mix(in srgb, var(--border-strong) 45%, transparent);
 }
 .status-popover-title {
   padding-left: 4px;
-  font-size: var(--fs-text);
+  font-size: var(--fs-name);
   font-weight: 600;
   color: var(--text-strong);
 }

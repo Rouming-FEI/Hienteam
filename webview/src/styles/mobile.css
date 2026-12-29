@@ -248,7 +248,7 @@
     padding: 4px 16px;
   }
   .message-content {
-    font-size: 13px;
+    font-size: 15px;
   }
   .step-group {
     padding-left: 6px;
@@ -299,11 +299,8 @@
   }
   .input-row {
     align-items: center;
-    border-radius: 22px;
     padding: 0 5px 5px;
     gap: 0;
-    background: #2e333c;
-    border-color: rgba(255, 255, 255, 0.09);
   }
   .input-row .chat-input {
     font-size: 16px;
@@ -317,7 +314,7 @@
   }
   .input-row .chat-input::placeholder {
     font-size: inherit;
-    color: #7e8796;
+    color: var(--text-muted);
   }
   .composer-icon-btn {
     width: 44px;
@@ -363,7 +360,7 @@
     position: absolute;
     inset: 4px;
     border-radius: 50%;
-    background: linear-gradient(180deg, #a6baf0, #8ca5e3);
+    background: var(--action-top);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
     z-index: -1;
     transition: background 0.12s;
@@ -377,7 +374,7 @@
   }
   .btn-primary-slot:disabled {
     background: transparent;
-    color: #7d8696;
+    color: var(--control-disabled);
   }
   .btn-primary-slot:disabled::before {
     background: rgba(255, 255, 255, 0.07);

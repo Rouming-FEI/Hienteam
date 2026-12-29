@@ -36,15 +36,15 @@ describe("agent state helpers", () => {
   });
 
   it("keeps the header pill to one word per state", () => {
-    expect(pillLabel(a(), true)).toBe("online");
+    expect(pillLabel(a(), true)).toBe("空闲");
     expect(pillLabel(a({ state: "working", activity: "compacting context" }), true)).toBe(
       "compacting context",
     );
     expect(pillLabel(a({ state: "waiting", activity: "2 background tasks" }), true)).toBe(
-      "waiting",
+      "后台等待",
     );
     expect(pillLabel(a({ state: "sleeping", activity: "sleeping until 03:01 AM" }), true)).toBe(
-      "sleeping",
+      "定时唤醒",
     );
   });
 

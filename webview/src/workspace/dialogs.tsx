@@ -47,7 +47,7 @@ export function ConfirmDialog({
         <p className="dialog-body">{body}</p>
         <div className="dialog-actions">
           <button type="button" className="btn-secondary" onClick={onClose}>
-            Cancel
+            取消
           </button>
           <button
             ref={confirmRef}
@@ -128,7 +128,7 @@ export function AddAgentDialog({
   return (
     <div className="dialog-overlay" {...overlay}>
       <div className="dialog" onClick={(e) => e.stopPropagation()}>
-        <div className="dialog-title">Add Agent</div>
+        <div className="dialog-title">添加 Agent</div>
 
         <div className="preset-grid">
           {presets.map((p, i) => (
@@ -165,7 +165,7 @@ export function AddAgentDialog({
         </div>
 
         <label className="dialog-field">
-          <span>Name (or use preset)</span>
+          <span>名称（可使用预设）</span>
           <input
             ref={nameRef}
             value={customName}
@@ -175,7 +175,7 @@ export function AddAgentDialog({
         </label>
 
         <div className="dialog-field">
-          <span>Model</span>
+          <span>模型</span>
           <ModelPicker
             models={models}
             value={model}
@@ -187,7 +187,7 @@ export function AddAgentDialog({
 
         {effortOf(models, model).levels.length > 0 && (
           <label className="dialog-field">
-            <span>Effort</span>
+            <span>推理强度</span>
             <EffortSelect
               {...effortOf(models, model)}
               value={effort}
@@ -200,7 +200,7 @@ export function AddAgentDialog({
 
         {accounts.length > 0 && onAccount && (
           <label className="dialog-field">
-            <span>Account</span>
+            <span>账号</span>
             <select value={account} onChange={(e) => setAccount(e.target.value)}>
               <option value="">local (default)</option>
               {accounts.map((a) => (
@@ -213,7 +213,7 @@ export function AddAgentDialog({
         )}
         <div className="dialog-actions">
           <button type="button" className="btn-secondary" onClick={onClose}>
-            Cancel
+            取消
           </button>
           <button
             type="button"
@@ -230,7 +230,7 @@ export function AddAgentDialog({
               onClose();
             }}
           >
-            Add
+            添加
           </button>
         </div>
       </div>
@@ -345,18 +345,18 @@ export function CreateWorkspaceDialog({
   return (
     <div className="dialog-overlay" {...overlay}>
       <form className="dialog" onClick={(e) => e.stopPropagation()} onSubmit={handleSubmit}>
-        <div className="dialog-title">New Workspace</div>
+        <div className="dialog-title">新建项目或会话</div>
         <label className="dialog-field">
-          <span>Name</span>
+          <span>会话名称</span>
           <input
             ref={nameRef}
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder={defaultName || "Workspace name..."}
+            placeholder={defaultName || "输入会话名称"}
           />
         </label>
         <label className="dialog-field path-field">
-          <span>Path</span>
+          <span>工作目录</span>
           <input
             value={dirPath}
             onChange={(e) => handlePathChange(e.target.value)}
@@ -397,7 +397,7 @@ export function CreateWorkspaceDialog({
         </label>
         {newProject && (
           <label className="dialog-field">
-            <span>Project</span>
+            <span>项目名称</span>
             <input
               value={projectName}
               onChange={(e) => setProjectName(e.target.value)}
@@ -407,7 +407,7 @@ export function CreateWorkspaceDialog({
         )}
         {hosts.length > 1 && (
           <label className="dialog-field">
-            <span>Host</span>
+            <span>主机</span>
             <select value={hostId} onChange={(e) => setHostId(e.target.value)}>
               {hosts.map((h) => (
                 <option key={h.id} value={h.id}>
@@ -419,10 +419,10 @@ export function CreateWorkspaceDialog({
         )}
         <div className="dialog-actions">
           <button type="button" className="btn-secondary" onClick={onClose}>
-            Cancel
+            取消
           </button>
           <button type="submit" className="btn-primary" disabled={!canSubmit}>
-            Create
+            创建
           </button>
         </div>
       </form>

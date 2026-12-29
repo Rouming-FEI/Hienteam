@@ -176,7 +176,7 @@ describe("adding an agent", () => {
     d.pickModel("cursor/gemini-4-argon");
     expect(d.effort()!.value).toBe("");
     fireEvent.change(d.effort()!, { target: { value: "low" } });
-    fireEvent.click(d.getByText("Add"));
+    fireEvent.click(d.getByText("添加"));
     expect(d.onAdd).toHaveBeenCalledWith(
       "Kisara",
       "cursor/gemini-4-argon",
@@ -289,7 +289,7 @@ describe("adding an agent", () => {
 
   it("leaves the effort to the model when none is chosen", () => {
     const d = dialog();
-    fireEvent.click(d.getByText("Add"));
+    fireEvent.click(d.getByText("添加"));
     expect(d.onAdd.mock.calls[0][1]).toBe("agy/gemini-4-carbon");
     expect(d.onAdd.mock.calls[0][5]).toBeUndefined();
   });

@@ -1,6 +1,6 @@
 /* ==========================================================================
    Mobile Sizing & Proportions (<= 768px only)
-   Calibrated for Sarasa Mono SC on mobile viewports (320-430px, iOS standalone
+   Calibrated for mobile viewports (320-430px, iOS standalone
    402x874 baseline). Strictly scoped to max-width: 768px so desktop and short
    desktop windows remain untouched.
    ========================================================================== */
@@ -23,7 +23,7 @@
     gap: 6px;
   }
   .panel-title {
-    font-size: 13px;
+    font-size: var(--fs-name);
     line-height: 18px;
     font-weight: 600;
   }
@@ -155,7 +155,7 @@
     gap: 6px;
   }
   .message-author {
-    font-size: 13px;
+    font-size: 15px;
   }
   .message-model {
     font-size: 11px;
@@ -175,8 +175,8 @@
   }
 
   .message-content:not(.md-doc) {
-    font-size: 13px;
-    line-height: 20px;
+    font-size: var(--fs-text);
+    line-height: 1.6;
   }
   .message-content:not(.md-doc) p {
     margin: 5px 0;
@@ -799,6 +799,7 @@
     gap: 6px;
   }
   .bp-search {
+    height: 42px;
     font-size: var(--mobile-input-size);
   }
   .bp-detail {
@@ -810,7 +811,7 @@
     border-radius: 12px;
   }
   .dialog-title {
-    font-size: 14px;
+    font-size: 19px;
   }
   .dialog-field input,
   .dialog-field select {

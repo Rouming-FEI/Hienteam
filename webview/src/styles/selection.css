@@ -8,10 +8,10 @@
   position: relative;
 }
 .btn-pick-toggle.is-active {
-  color: #b4c9fa;
+  color: var(--accent);
 }
 .btn-pick-toggle.is-active::before {
-  background: rgba(156, 180, 237, 0.16);
+  background: var(--accent-soft);
 }
 .btn-pick-toggle.has-picks:not(.is-active) {
   color: var(--warning);
@@ -264,7 +264,7 @@
 .pick-box-hint {
   padding: 5px 12px;
   border-radius: 999px;
-  background: rgba(35, 40, 49, 0.92);
+  background: color-mix(in srgb, var(--bg-elevated) 92%, transparent);
   border: 1px solid rgba(255, 255, 255, 0.12);
   color: var(--control-fg);
   font-size: 12px;
@@ -288,7 +288,7 @@
   width: min(440px, calc(100vw - 16px));
   max-width: 440px;
   pointer-events: auto;
-  background: #242932;
+  background: var(--bg-elevated);
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 16px;
   overflow: hidden;
@@ -530,8 +530,7 @@
   height: 52px;
   padding: 3px 6px 3px 2px;
   pointer-events: auto;
-  background: #262b34;
-  background: rgba(35, 40, 49, 0.88);
+  background: color-mix(in srgb, var(--bg-elevated) 88%, transparent);
   border: 1px solid rgba(255, 255, 255, 0.105);
   border-radius: 18px;
   backdrop-filter: blur(18px) saturate(125%);
@@ -579,7 +578,7 @@
   color: var(--action-top);
 }
 .pick-bar.is-box-armed {
-  border-color: rgba(169, 188, 240, 0.35);
+  border-color: var(--accent-edge);
 }
 .pick-dock-text {
   height: 36px;
@@ -602,7 +601,7 @@
   flex-shrink: 0;
   border: 0;
   border-radius: 12px;
-  background: linear-gradient(180deg, var(--action-top), var(--action-bottom));
+  background: var(--action-top);
   color: var(--action-ink);
   cursor: pointer;
 }
@@ -674,7 +673,7 @@
 }
 .pick-adjust-btn.is-active {
   background: var(--control-selected);
-  border-color: rgba(183, 204, 254, 0.35);
+  border-color: var(--accent-edge);
   color: var(--control-fg);
 }
 
@@ -755,7 +754,7 @@
   border: 0;
   border-radius: 12px;
   color: var(--action-ink);
-  background: linear-gradient(180deg, var(--action-top), var(--action-bottom));
+  background: var(--action-top);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.22),
     0 2px 5px rgba(0, 0, 0, 0.13);
@@ -837,7 +836,7 @@
 .attached-picks-bar {
   margin-bottom: 6px;
   padding: 4px 10px;
-  background: #242932;
+  background: var(--bg-elevated);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 12px;
   display: flex;

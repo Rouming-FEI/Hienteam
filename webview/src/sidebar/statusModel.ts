@@ -145,7 +145,7 @@ function buildHostSummary(status: SystemStatus | null): HostSummary {
       cpuText: "—",
       memPctText: "—",
       memDetail: "—",
-      footerLine: "CPU — · Mem —",
+      footerLine: "CPU — · 内存 —",
       compactFooterLine: "—",
       metaLine: null,
     };
@@ -162,10 +162,10 @@ function buildHostSummary(status: SystemStatus | null): HostSummary {
   const memDetail = formatCompactBytePair(status.memUsed, status.memTotal);
   const metaParts: string[] = [];
   if (Number.isFinite(status.cpuCores) && status.cpuCores > 0) {
-    metaParts.push(`${status.cpuCores} core${status.cpuCores === 1 ? "" : "s"}`);
+    metaParts.push(`${status.cpuCores} 核`);
   }
   if (Number.isFinite(status.uptime) && status.uptime > 0) {
-    metaParts.push(`Up ${formatUptime(status.uptime)}`);
+    metaParts.push(`运行 ${formatUptime(status.uptime)}`);
   }
   return {
     cpuPct,
@@ -173,7 +173,7 @@ function buildHostSummary(status: SystemStatus | null): HostSummary {
     cpuText,
     memPctText,
     memDetail,
-    footerLine: `CPU ${cpuText} · Mem ${memPctText}`,
+    footerLine: `CPU ${cpuText} · 内存 ${memPctText}`,
     compactFooterLine: `${cpuText} · ${memPctText}`,
     metaLine: metaParts.length > 0 ? metaParts.join(" · ") : null,
   };
@@ -346,12 +346,12 @@ export function buildStatusModel(
   } else {
     summary = {
       kind: "unavailable",
-      label: "AI quota unavailable",
-      providerLabel: "AI quota unavailable",
-      shortProviderLabel: "No AI quota",
+      label: "暂无 AI 额度数据",
+      providerLabel: "暂无 AI 额度数据",
+      shortProviderLabel: "暂无额度数据",
       windowLabel: null,
-      shortLabel: "No AI quota",
-      compactLabel: "No quota",
+      shortLabel: "暂无额度数据",
+      compactLabel: "暂无数据",
       pctText: null,
       severity: "unknown",
       secondary: host.footerLine,

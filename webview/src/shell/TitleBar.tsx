@@ -1,4 +1,5 @@
 import { Icon } from "../panels/Icon";
+import { BrandMark } from "./Identity";
 import {
   fileBasename,
   type FileRootDescriptor,
@@ -6,6 +7,7 @@ import {
 } from "../workbench/model";
 
 export interface TitleBarProps {
+  onHome?: () => void;
   projectName?: string;
   workspaceName?: string;
   activeRoot: FileRootDescriptor | null;
@@ -22,6 +24,7 @@ export interface TitleBarProps {
 }
 
 export function TitleBar({
+  onHome,
   projectName,
   workspaceName,
   activeRoot,
@@ -36,7 +39,7 @@ export function TitleBar({
   onSetLayoutMode,
   boardAction,
 }: TitleBarProps) {
-  const brandLabel = projectName || workspaceName || "Agent Team";
+  const brandLabel = projectName || workspaceName || "Hienteam";
   const commandCenterLabel = activeRoot
     ? fileBasename(activeRoot.path)
     : hasActiveWorkspace
@@ -46,6 +49,18 @@ export function TitleBar({
   return (
     <header className="titlebar" aria-label="Workspace title bar">
       <div className="titlebar-left">
+        {onHome && (
+          <button
+            type="button"
+            className="titlebar-home"
+            onClick={onHome}
+            aria-label="项目工作台"
+            title="返回项目工作台"
+          >
+            <BrandMark />
+            Hienteam
+          </button>
+        )}
         <button
           type="button"
           className={`titlebar-icon-btn${sidebarVisible ? " is-active" : ""}`}
@@ -75,7 +90,7 @@ export function TitleBar({
           onClick={onOpenQuickOpen}
         >
           <Icon name="search" className="titlebar-cc-icon" />
-          <span className="titlebar-cc-label clip">{commandCenterLabel}</span>
+          <span className="titlebar-cc-label clip">{onHome ? "搜索文件" : commandCenterLabel}</span>
           <kbd className="titlebar-cc-kbd">⌘P</kbd>
         </button>
       </div>

@@ -105,8 +105,8 @@ describe("panel scope", () => {
     expect(sessionState(w1)).toBe("working");
     expect(sessionState(w2)).toBe("archived");
     expect(sessionState(ws("s", { agents: [agent("x", { state: "sleeping" })] }))).toBe("sleeping");
-    expect(stateSummary(["working", "idle", "working", "waiting"])).toBe("2 working · 1 waiting");
-    expect(stateSummary(["idle"])).toBe("idle");
+    expect(stateSummary(["working", "idle", "working", "waiting"])).toBe("2 工作中 · 1 后台等待");
+    expect(stateSummary(["idle"])).toBe("空闲");
     const [work] = sessionWork("w1", project.objectives);
     expect([work.objective.id, work.task?.id]).toEqual(["core/modules", "t1"]);
     // A dropped task does not override current doing work, and archived links
@@ -173,7 +173,7 @@ describe("AgentPopover", () => {
     expect(pop.getByText("ctx 850k / 1M · 85%")).toBeTruthy();
     expect(container.querySelector(".ctx-chip")!.className).toContain("ctx-warn");
     fireEvent.click(pop.getByText("Stop"));
-    fireEvent.click(pop.getByText("+ Agent"));
+    fireEvent.click(pop.getByText("+ 添加 Agent"));
     fireEvent.click(pop.getByLabelText("Clear kisara's context"));
     fireEvent.click(pop.getByLabelText("Remove kisara"));
     expect(a.onStop).toHaveBeenCalledWith("w1");
@@ -204,7 +204,7 @@ describe("AgentPopover", () => {
     const shown = () =>
       [...container.querySelectorAll(".ap-agent-name")].map((el) => el.textContent);
     expect(shown()).toEqual(["Isla"]);
-    fireEvent.click(within(container).getByRole("tab", { name: "All · 2" }));
+    fireEvent.click(within(container).getByRole("tab", { name: "全部 · 2" }));
     expect(shown()).toEqual(["Alice", "Isla"]);
     fireEvent.click(within(container).getByRole("tab", { name: /Alice/ }));
     expect(shown()).toEqual(["Alice"]);
@@ -224,8 +224,8 @@ describe("AgentPopover", () => {
         onClose={vi.fn()}
       />,
     );
-    expect(container.querySelector(".ap-none")!.textContent).toContain("No agents");
-    fireEvent.click(within(container).getByText("+ Agent"));
+    expect(container.querySelector(".ap-none")!.textContent).toContain("暂无 Agent");
+    fireEvent.click(within(container).getByText("+ 添加 Agent"));
     expect(a.onAddAgent).toHaveBeenCalledWith("empty");
   });
 
@@ -295,10 +295,12 @@ describe("AgentPopover", () => {
       return names;
     };
     expect(footButtons(ws("s", { agents: [agent("a", { state: "working" })] }))).toEqual([
-      "+ Agent",
+      "+ 添加 Agent",
       "Stop",
     ]);
-    expect(footButtons(ws("s", { agents: [agent("a", { state: "idle" })] }))).toEqual(["+ Agent"]);
+    expect(footButtons(ws("s", { agents: [agent("a", { state: "idle" })] }))).toEqual([
+      "+ 添加 Agent",
+    ]);
     expect(footButtons(w2)).toEqual([]);
   });
 });
@@ -479,7 +481,7 @@ describe("the agent popover and board auto-selection in the app", () => {
     fireEvent.click(chip);
     const pop = document.querySelector(".agent-popover")!;
     expect(pop).not.toBeNull();
-    fireEvent.click(within(pop as HTMLElement).getByText("+ Agent"));
+    fireEvent.click(within(pop as HTMLElement).getByText("+ 添加 Agent"));
     expect(document.querySelector(".dialog")).not.toBeNull();
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     expect(document.querySelector(".dialog")).toBeNull();
@@ -687,7 +689,7 @@ describe("the agent popover and board auto-selection in the app", () => {
       { workspaceId: "w1", content: "/effort high", target: "kisara" },
     ]);
 
-    fireEvent.click(within(pop as HTMLElement).getByText("+ Agent"));
+    fireEvent.click(within(pop as HTMLElement).getByText("+ 添加 Agent"));
     const accountSelect = document.querySelector<HTMLSelectElement>(".dialog select")!;
     fireEvent.change(accountSelect, { target: { value: "work" } });
     fireEvent.click(document.querySelector(".model-picker-trigger")!);

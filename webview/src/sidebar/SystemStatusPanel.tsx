@@ -150,16 +150,12 @@ export function StatusDetails({
     <div className="status-details">
       <div className="status-details-quotas">
         <div className="status-section-head">
-          <span className="status-section-title">AI quotas</span>
-          <span className="status-section-sub">Remaining</span>
+          <span className="status-section-title">AI 额度</span>
+          <span className="status-section-sub">剩余</span>
         </div>
         {model.groups.length === 0 ? (
           <div className="status-quota-empty">
-            {!connected
-              ? "Offline — last known quota unavailable."
-              : !status
-                ? "Connecting…"
-                : "No AI quota windows reported."}
+            {!connected ? "已离线，暂无可用的额度数据" : !status ? "正在连接…" : "暂无额度数据"}
           </div>
         ) : (
           <div className="status-groups">
@@ -260,14 +256,14 @@ export function StatusDetails({
           </div>
         )}
         <div className="status-host-strip">
-          <div className="status-host-head">Host</div>
+          <div className="status-host-head">主机</div>
           <div className="status-host-metrics">
             <span>
               <span className="status-host-key">CPU</span>{" "}
               <strong className="status-host-val">{model.host.cpuText}</strong>
             </span>
             <span>
-              <span className="status-host-key">Mem</span>{" "}
+              <span className="status-host-key">内存</span>{" "}
               <strong className="status-host-val">{model.host.memDetail}</strong>
             </span>
           </div>

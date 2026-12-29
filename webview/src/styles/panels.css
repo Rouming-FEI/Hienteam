@@ -541,7 +541,7 @@
   padding-right: 16px;
 }
 .diff-add {
-  background: rgba(152, 195, 121, 0.12);
+  background: var(--accent-soft);
 }
 .diff-add .diff-sign {
   color: var(--success);

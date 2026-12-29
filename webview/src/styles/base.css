@@ -1,77 +1,83 @@
 /* ==========================================================================
-   Agent Team — theme
-   One Dark palette, monospace throughout (matches VS Code's editor chrome,
-   which is where this UI usually lives).
+   Hienteam — shared project, board and conversation theme
    ========================================================================== */
 
 :root {
   /* Native controls follow it: a <select>'s option list is drawn by the
      browser, light unless the page says it is dark. */
   color-scheme: dark;
-  --bg-primary: #282c34;
-  --bg-secondary: #21252b;
-  --bg-tertiary: #1d1f23;
+  --bg-primary: #12171c;
+  --bg-secondary: #0d1217;
+  --bg-tertiary: #0a1015;
   --bg-hover: rgba(255, 255, 255, 0.04);
-  --bg-active: rgba(82, 139, 255, 0.1);
-  --bg-elevated: #2c313a;
-  /* Contrast on the backgrounds above (WCAG): titles 9+, text 6+,
-     secondary 4.5+, muted 3+; the steps far enough apart to tell. */
-  --text-strong: #d7dae0;
-  --text-primary: #abb2bf;
-  --text-secondary: #959ba6;
-  --text-muted: #767d8a;
-  --border: #181a1f;
-  --border-strong: #363c47;
-  --accent: #528bff;
-  --accent-hover: #6da0ff;
-  --accent-soft: rgba(82, 139, 255, 0.14);
-  --success: #98c379;
-  --warning: #e5c07b;
-  --error: #e06c75;
-  --purple: #c678dd;
-  --action-top: #a9bcf0;
-  --action-bottom: #93aae1;
-  --action-pressed: #839ad4;
-  --action-ink: #151c2b;
-  --control-bg: #313946;
-  --control-hover: #394352;
-  --control-pressed: #414d60;
+  --bg-active: rgba(98, 239, 189, 0.1);
+  --bg-elevated: #1a222a;
+  --text-strong: #f2f5f9;
+  --text-primary: #d5dde5;
+  --text-secondary: #aeb9c5;
+  --text-muted: #8795a3;
+  --border: #293139;
+  --border-strong: #414a53;
+  --accent: #62efbd;
+  --accent-hover: #88f7cf;
+  --accent-soft: rgba(98, 239, 189, 0.12);
+  --accent-edge: color-mix(in srgb, var(--accent) 35%, transparent);
+  --success: var(--accent);
+  --info: #70d2ff;
+  --warning: #ffc35b;
+  --error: #f58189;
+  --purple: #c8a6ff;
+  --info-soft: color-mix(in srgb, var(--info) 12%, transparent);
+  --warning-soft: color-mix(in srgb, var(--warning) 12%, transparent);
+  --review-soft: color-mix(in srgb, var(--purple) 12%, transparent);
+  --track: #414850;
+  --divider: #323a43;
+  --surface-selected: #1b3133;
+  --reading-width: 880px;
+  --action-top: var(--accent);
+  --action-bottom: #59dfb0;
+  --action-pressed: #51cca1;
+  --action-ink: #071811;
+  --control-bg: #212b34;
+  --control-hover: #29353f;
+  --control-pressed: #354451;
   --control-edge: rgba(255, 255, 255, 0.075);
   --control-fg: #dde4f1;
   --control-icon: #b4bed0;
   --control-disabled: #808a9b;
-  --control-selected: rgba(156, 180, 237, 0.14);
-  --control-focus: #b7ccfe;
+  --control-selected: var(--surface-selected);
+  --control-focus: var(--accent-hover);
   --danger-fg: #f19597;
   --danger-soft: rgba(224, 108, 117, 0.13);
   --meta-fg: #9da8ba;
-  --radius-control: 10px;
+  --radius-control: 9px;
   --ink-ask: rgba(229, 192, 123, 0.24);
   --ink-adopt: rgba(152, 195, 121, 0.24);
   --ink-fix: rgba(224, 108, 117, 0.28);
   --radius: 8px;
-  --radius-sm: 5px;
-  /* Bundled (src/fonts): one font for Latin and Chinese, drawn to sit
-     together, the same on every device. */
+  --radius-sm: 6px;
+  --radius-panel: 14px;
+  /* Keep the bundled Latin and Chinese monospace face for code and paths. */
   --font-mono: "Sarasa Mono SC", "Cascadia Code", Consolas, "JetBrains Mono", Menlo, monospace;
-  --font-ui: var(--font-mono);
-  --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.45);
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  --shadow-lg: 0 12px 40px rgb(0 0 0 / 45%);
   /* The lists' type: the sidebar, the side panels and the board. Names,
      their text, the details under them, tags and counts; phones take each a
-     size up, the chat's 13px for text. */
-  --fs-name: 13px;
-  --fs-text: 12px;
-  --fs-meta: 11px;
-  --fs-tag: 10px;
-  --titlebar-h: 34px;
+     size up, the chat's 15px for text. */
+  --fs-name: 15px;
+  --fs-text: 14px;
+  --fs-meta: 13px;
+  --fs-tag: 12px;
+  --titlebar-h: 56px;
+  --titlebar-inset: 22px;
 }
 
 @media (max-width: 768px), (max-height: 500px) {
   :root {
-    --fs-name: 14px;
-    --fs-text: 13px;
-    --fs-meta: 12px;
-    --fs-tag: 11px;
+    --fs-name: 16px;
+    --fs-text: 15px;
+    --fs-meta: 14px;
+    --fs-tag: 13px;
     --titlebar-h: 0px;
   }
 }
@@ -135,8 +141,43 @@ kbd {
   font-family: var(--font-mono);
 }
 
-button {
+button,
+input,
+select,
+textarea {
   font-family: inherit;
+}
+
+:where(button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--control-focus);
+  outline-offset: -2px;
+}
+
+.brand-mark {
+  display: block;
+  flex: none;
+  width: 1.12em;
+  color: var(--accent);
+}
+.session-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.22em;
+  height: 2.22em;
+  border-radius: var(--radius);
+  background: #ced7e1;
+  color: #122030;
+  font-weight: 700;
+}
+.session-avatar[data-role="lead"] {
+  background: #8bedca;
+}
+.session-avatar[data-role="worker"] {
+  background: #87d6ff;
+}
+.session-avatar[data-role="worker"][data-state="waiting"] {
+  background: #c0a6f4;
 }
 
 #root {

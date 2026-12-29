@@ -26,7 +26,8 @@
 }
 .panel-title {
   flex: 1 1 auto;
-  font-size: 13px;
+  color: var(--text-strong);
+  font-size: 18px;
   font-weight: 600;
   min-width: 0;
   overflow: hidden;
@@ -203,7 +204,7 @@
   line-height: 15px;
   border-radius: 8px;
   color: var(--purple);
-  background: rgba(198, 120, 221, 0.16);
+  background: var(--review-soft);
 }
 
 .agent-status-dot {
@@ -219,7 +220,7 @@
   background: var(--error);
 }
 .agent-status-dot.agent-status-busy {
-  background: var(--accent);
+  background: var(--info);
   animation: pulse 1.5s infinite;
 }
 .agent-status-dot.agent-status-waiting {
@@ -232,9 +233,7 @@
   gap: 10px;
   width: 100%;
   min-height: 24px;
-  padding-top: 6px;
   margin-top: 6px;
-  border-top: 1px solid rgba(255, 255, 255, 0.05);
   min-width: 0;
 }
 .workspace-info-bar .ws-report-btn {
@@ -244,7 +243,9 @@
 .workspace-info-bar .report-switch {
   display: inline-flex;
   align-items: center;
-  height: 24px;
+  height: 30px;
+  border-radius: var(--radius);
+  font-size: var(--fs-meta);
   padding: 0 8px;
   line-height: 1;
   flex-shrink: 0;

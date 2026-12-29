@@ -349,7 +349,7 @@ describe("the composer on a phone", () => {
       },
     );
     boot("lead");
-    expect(document.querySelector("textarea")!.placeholder).toBe("Message, or / for commands");
+    expect(document.querySelector("textarea")!.placeholder).toBe("输入消息，/ 查看命令");
 
     const el = document.querySelector(".messages") as HTMLElement;
     const resized = () => observers.get(el)!();

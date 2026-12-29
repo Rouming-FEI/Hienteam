@@ -95,10 +95,10 @@ describe("buildStatusModel", () => {
       label: "Codex 7d",
       pctText: "84% left",
       severity: "healthy",
-      secondary: "CPU 1% · Mem 9%",
+      secondary: "CPU 1% · 内存 9%",
     });
     expect(model.host.memDetail).toBe("5.8 / 62.5 GB");
-    expect(model.host.metaLine).toBe("32 cores · Up 12d 4h");
+    expect(model.host.metaLine).toBe("32 核 · 运行 12d 4h");
     expect(model.groups[0].windows[0].resetDisplay).toBe("Resets in 6d 14h");
     expect(model.groups[0].windows[0].isMostConstrained).toBe(true);
     expect(model.groups[1].metaTag).toBe("agy");
@@ -210,6 +210,6 @@ describe("buildStatusModel", () => {
         defaultAccount: null,
         now: NOW,
       }).summary.label,
-    ).toBe("AI quota unavailable");
+    ).toBe("暂无 AI 额度数据");
   });
 });

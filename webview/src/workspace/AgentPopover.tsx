@@ -169,7 +169,7 @@ export function AgentPopover({
               className={`ap-tab${activeFocus === null ? " active" : ""}`}
               onClick={() => setFocusId(null)}
             >
-              All · {w.agents.length}
+              全部 · {w.agents.length}
             </button>
             {w.agents.map((a) => (
               <button
@@ -190,7 +190,7 @@ export function AgentPopover({
         )}
         <div className="ap-body">
           {shownAgents.length === 0 ? (
-            <div className="ap-none">No agents in this session.</div>
+            <div className="ap-none">此会话暂无 Agent</div>
           ) : (
             shownAgents.map((a) => {
               const showTasks = !archived && hasWork(a);
@@ -228,7 +228,7 @@ export function AgentPopover({
               className="panel-btn ap-add"
               onClick={() => actions.onAddAgent(w.id)}
             >
-              + Agent
+              + 添加 Agent
             </button>
             <span className="ap-actions">
               {tasks > 0 && (
