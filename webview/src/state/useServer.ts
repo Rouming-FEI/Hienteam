@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback, useReducer } from "react";
+import type { ServerMessage } from "../../../shared/protocol/server";
 import type {
   AgentPreset,
   ModelOption,
@@ -7,8 +8,6 @@ import type {
   HostConfig,
   SystemStatus,
   SearchHit,
-  QuotaEntry,
-  StreamEvent,
 } from "./types";
 import type { PendingEvent } from "./stream";
 import { workspaceReducer, type DetailRequests } from "./workspaceReducer";
@@ -65,10 +64,10 @@ export function useServer() {
   const loaded = useRef(build?.loaded);
   const initSeq = useRef(0);
   const handleServerMessage = useCallback(
-    (msg: Record<string, unknown>) => {
+    (msg: ServerMessage) => {
       switch (msg.type) {
         case "init": {
-          const buildId = msg.buildId as string | undefined;
+          const { buildId, config } = msg;
           if (buildId && !import.meta.env.DEV) {
             loaded.current ||= buildId;
             initSeq.current += 1;
@@ -78,16 +77,6 @@ export function useServer() {
           scheduler.flush();
           dispatch({ type: "frame", frame: msg });
           dispatchProject(msg);
-          const config = msg.config as {
-            presets: AgentPreset[];
-            models: ModelOption[];
-            commands: CommandInfo[];
-            hosts: Record<string, HostConfig>;
-            accounts?: string[];
-            defaultAccount?: string | null;
-            archiveAfterDays?: number;
-            voiceEnabled?: boolean;
-          };
           setPresets(config.presets);
           setModels(config.models);
           setAccounts(config.accounts ?? []);
@@ -96,7 +85,7 @@ export function useServer() {
           setVoiceEnabled(Boolean(config.voiceEnabled));
           if (config.commands) setCommands(config.commands);
           if (config.hosts) setHostConfigs(config.hosts);
-          if (msg.hosts) setHosts(msg.hosts as HostInfo[]);
+          if (msg.hosts) setHosts(msg.hosts);
           break;
         }
 
@@ -106,64 +95,57 @@ export function useServer() {
           dispatchProject(msg);
           break;
         case "hosts_update":
-          setHosts(msg.hosts as HostInfo[]);
+          setHosts(msg.hosts);
           break;
 
         case "commands_update":
-          setCommands(msg.commands as CommandInfo[]);
+          setCommands(msg.commands);
           break;
 
         case "stream_event": {
           if (!msg.event) break;
           scheduler.enqueue({
-            wsId: msg.workspaceId as string,
-            messageId: msg.messageId as string,
-            event: msg.event as StreamEvent,
+            wsId: msg.workspaceId,
+            messageId: msg.messageId,
+            event: msg.event,
           });
           break;
         }
         case "config_update":
-          setAccounts((msg.accounts as string[]) ?? []);
-          setDefaultAccountState((msg.defaultAccount as string | null) ?? null);
+          setAccounts(msg.accounts ?? []);
+          setDefaultAccountState(msg.defaultAccount ?? null);
           if (typeof msg.voiceEnabled === "boolean") setVoiceEnabled(msg.voiceEnabled);
           break;
 
         case "default_account":
-          setDefaultAccountState((msg.account as string | null) ?? null);
+          setDefaultAccountState(msg.account ?? null);
           break;
 
         case "search_results":
           if (latest.current.query !== undefined && latest.current.query !== msg.query) break;
-          setSearchResults({ query: msg.query as string, hits: msg.hits as SearchHit[] });
+          setSearchResults({ query: msg.query, hits: msg.hits });
           break;
 
         case "dirs":
           if (latest.current.prefix !== undefined && latest.current.prefix !== msg.prefix) break;
-          setDirSuggestions({ prefix: msg.prefix as string, dirs: msg.dirs as string[] });
+          setDirSuggestions({ prefix: msg.prefix, dirs: msg.dirs });
           break;
 
-        case "system_status":
-          setSystemStatus({
-            osName: msg.osName as string,
-            osArch: msg.osArch as string,
-            cpuModel: msg.cpuModel as string,
-            cpuCores: msg.cpuCores as number,
-            cpuUsage: msg.cpuUsage as number,
-            memTotal: msg.memTotal as number,
-            memUsed: msg.memUsed as number,
-            uptime: msg.uptime as number,
-            hostname: msg.hostname as string,
-            quota: (msg.quota as QuotaEntry[]) ?? [],
-          });
+        case "system_status": {
+          const { type: _type, ...status } = msg;
+          status.quota ??= [];
+          setSystemStatus(status);
           break;
+        }
 
+        case "message_receipt":
         case "pong":
           // Answer to a liveness probe; receipt alone clears the timer.
           break;
 
         case "error":
           console.error("[server]", msg.message);
-          setLastError(String(msg.message));
+          setLastError(msg.message);
           break;
 
         default:
@@ -179,18 +161,16 @@ export function useServer() {
     },
     [scheduler],
   );
+  const handleReplay = useCallback(
+    (frame: Record<string, unknown>) => handleServerMessage(frame as ServerMessage),
+    [handleServerMessage],
+  );
   const useMock = import.meta.env.DEV && new URLSearchParams(window.location.search).has("mock");
   const useReplay =
     import.meta.env.DEV && new URLSearchParams(window.location.search).has("replay");
 
   const connection = useConnection(!useMock && !useReplay, handleServerMessage);
-  const actions = useServerActions(
-    connection,
-    handleServerMessage,
-    markLoading,
-    setLastError,
-    latest,
-  );
+  const actions = useServerActions(connection, handleReplay, markLoading, setLastError, latest);
   const { loadMessageDetails } = actions;
   const [demoConnected, setDemoConnected] = useState(false);
   const connected = connection.connected || demoConnected;
@@ -241,14 +221,14 @@ export function useServer() {
       void import("../dev/replay").then(({ startReplay }) => {
         if (!disposed)
           void startReplay((frame) => {
-            if (!disposed) handleServerMessage(frame);
+            if (!disposed) handleReplay(frame);
           }).catch((e) => console.error("[replay]", e));
       });
     }
     return () => {
       disposed = true;
     };
-  }, [useMock, useReplay, handleServerMessage]);
+  }, [useMock, useReplay, handleReplay]);
 
   return {
     build,

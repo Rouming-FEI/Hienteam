@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import type { SendMessage } from "../../../shared/protocol/client";
 import type { useConnection } from "./connection";
 
 export function useServerActions(
@@ -10,6 +11,11 @@ export function useServerActions(
 ) {
   return {
     clearError: useCallback(() => setLastError(null), [setLastError]),
+    viewWorkspace: useCallback(
+      (id: string | null, refresh?: boolean) =>
+        send({ type: "view_workspace", workspaceId: id, refresh }),
+      [send],
+    ),
     loadMessages: useCallback(
       (wsId: string, before?: number, pageSize?: number) => {
         // Small screens get smaller first pages; scrolling back fetches more.
@@ -109,18 +115,15 @@ export function useServerActions(
       (wsId: string, agentId: string) => send({ type: "remove_agent", workspaceId: wsId, agentId }),
       [send],
     ),
-    // Resolves to whether the message went out; the caller keeps the draft
-    // otherwise. A socket under probe may be dead (the phone just woke up),
-    // so a send waits for the verdict rather than writing into it.
     sendMessage: useCallback(
       async (
         wsId: string,
         content: string,
         target?: string,
-        images?: Array<{ name: string; url: string }>,
-        quote?: { messageId: string; agentId: string | null; content: string },
+        images?: SendMessage["images"],
+        quote?: SendMessage["quote"],
       ): Promise<boolean> => {
-        const sent = await sendWhenLive({
+        const error = await sendWhenLive({
           type: "send_message",
           workspaceId: wsId,
           content,
@@ -128,8 +131,8 @@ export function useServerActions(
           images,
           quote,
         });
-        if (!sent) setLastError("Not connected: the message was not sent");
-        return sent;
+        if (error) setLastError(error);
+        return !error;
       },
 
       [sendWhenLive, setLastError],

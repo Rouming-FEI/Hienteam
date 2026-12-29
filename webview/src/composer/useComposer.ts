@@ -31,6 +31,7 @@ export interface WorkspaceDraft {
   text: string;
   context: ContextItem[];
   uploading: boolean;
+  sending: boolean;
 }
 
 const empty: WorkspaceDraft = {
@@ -39,13 +40,13 @@ const empty: WorkspaceDraft = {
   text: "",
   context: [],
   uploading: false,
+  sending: false,
 };
 
 class Drafts {
   private entries = new Map<string, WorkspaceDraft>();
   private listeners = new Set<() => void>();
   private nextImageId = 0;
-  private sending = new Set<string>();
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -55,7 +56,8 @@ class Drafts {
   };
 
   isSending() {
-    return this.sending.size > 0;
+    for (const draft of this.entries.values()) if (draft.sending) return true;
+    return false;
   }
 
   hasDraft() {
@@ -69,7 +71,10 @@ class Drafts {
     return this.entries.get(id) ?? empty;
   }
 
-  update(id: string, patch: Partial<Pick<WorkspaceDraft, "text" | "context" | "uploading">>) {
+  update(
+    id: string,
+    patch: Partial<Pick<WorkspaceDraft, "text" | "context" | "uploading" | "sending">>,
+  ) {
     const draft = this.get(id);
     const revision = draft.revision + 1;
     const next = {
@@ -125,8 +130,8 @@ class Drafts {
     selection?: PickItem[] | AnnotationSend,
     defaultRecipientToken?: string,
   ) {
-    if (this.sending.has(id)) return false;
-    const { revision, text, context } = this.get(id);
+    const { revision, text, context, sending } = this.get(id);
+    if (sending) return false;
     const attached = attachments(context);
     const isDirect = selection !== undefined;
     const directPicks = Array.isArray(selection) ? selection : selection?.picks;
@@ -149,7 +154,7 @@ class Drafts {
     const replacedPicks = new Set(
       !Array.isArray(selection) && selection?.replacedPicks ? selection.replacedPicks : [],
     );
-    this.sending.add(id);
+    this.update(id, { sending: true });
     try {
       let images;
       let snapshotPath: string | null = null;
@@ -213,7 +218,7 @@ class Drafts {
       });
       return true;
     } finally {
-      this.sending.delete(id);
+      if (this.entries.has(id)) this.update(id, { sending: false });
     }
   }
 }

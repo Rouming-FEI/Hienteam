@@ -811,6 +811,188 @@ describe("sending", () => {
   const sentMessages = () =>
     FakeSocket.instances.flatMap((s) => s.frames()).filter((f) => f.type === "send_message");
 
+  const modern = {
+    ...init,
+    capabilities: { messageReceipts: true, viewWorkspace: true },
+    workspaces: [W],
+  };
+
+  it("negotiates view subscriptions and exposes diagnostic updates", () => {
+    const { result, ws } = connected();
+    result.current.viewWorkspace("w");
+    expect(ws.frames()).toEqual([]);
+    ws.receive(modern);
+    result.current.viewWorkspace("w", true);
+    result.current.viewWorkspace(null);
+    expect(ws.frames()).toEqual([
+      { type: "view_workspace", workspaceId: "w", refresh: true },
+      { type: "view_workspace", workspaceId: null },
+    ]);
+    const health = { connections: 3, uptimeSeconds: 240 };
+    ws.receive({ type: "system_status", health });
+    expect(result.current.systemStatus?.health).toEqual(health);
+  });
+
+  it("checks the original workspace on timeout without replaying the prompt", async () => {
+    const { result, ws } = connected();
+    ws.receive(modern);
+    const pending = result.current.sendMessage("w", "once");
+    const clientMessageId = sentMessages()[0].clientMessageId;
+    expect(clientMessageId).toEqual(expect.any(String));
+    const receipt = { type: "message_receipt", workspaceId: "w", clientMessageId };
+    ws.receive({ ...receipt, status: "accepted" });
+    ws.receive({ ...receipt, workspaceId: "another", status: "accepted", messageId: "other" });
+    act(() => {
+      vi.advanceTimersByTime(10_001);
+    });
+    expect(ws.frames().at(-1)).toEqual({
+      type: "lookup_message",
+      workspaceId: "w",
+      clientMessageId,
+    });
+    expect(sentMessages()).toHaveLength(1);
+    await act(async () => {
+      ws.receive({ ...receipt, status: "rejected", reason: "No such agent" });
+      expect(await pending).toBe(false);
+    });
+    expect(result.current.lastError).toBe("No such agent");
+    const retry = result.current.sendMessage("w", "revised");
+    const retryId = sentMessages()[1].clientMessageId;
+    expect(retryId).not.toBe(clientMessageId);
+    ws.receive({ ...receipt, status: "rejected", reason: "stale" });
+    ws.receive({ ...receipt, clientMessageId: retryId, status: "accepted", messageId: "m2" });
+    expect(await retry).toBe(true);
+    expect(result.current.lastError).not.toBe("stale");
+  });
+
+  it.each(["online", "offline"])(
+    "releases a draft if confirmation stalls while %s",
+    async (state) => {
+      const { result, ws } = connected();
+      ws.receive(modern);
+      const pending = result.current.sendMessage("w", "keep me");
+      act(() => {
+        vi.advanceTimersByTime(10_001);
+        if (state === "offline") ws.drop();
+      });
+      expect(ws.frames().at(-1)).toMatchObject({ type: "lookup_message" });
+      await act(async () => {
+        vi.advanceTimersByTime(20_000);
+        if (state === "online") ws.receive({ type: "pong" });
+        vi.advanceTimersByTime(30_000);
+        expect(await pending).toBe(false);
+      });
+      expect(result.current.lastError).toMatch(/check the conversation/i);
+      expect(sentMessages()).toHaveLength(1);
+    },
+  );
+
+  it.each(["accepted", "rejected"])(
+    "reconciles a lost %s receipt after reconnect",
+    async (status) => {
+      const { result, ws } = connected();
+      ws.receive(modern);
+      const pending = result.current.sendMessage("w", "uncertain");
+      const clientMessageId = sentMessages()[0].clientMessageId;
+      act(() => ws.drop());
+      act(() => {
+        vi.advanceTimersByTime(2001);
+      });
+      const next = FakeSocket.instances.at(-1)!;
+      act(() => next.open());
+      act(() => {
+        vi.advanceTimersByTime(10_001);
+      });
+      expect(next.frames()).toEqual([]);
+      const key = { workspaceId: "w", clientMessageId };
+      ws.receive({ type: "message_receipt", ...key, status: "accepted", messageId: "stale" });
+      next.receive({ type: "message_receipt", ...key, status: "accepted", messageId: "pre-init" });
+      next.receive(modern);
+      expect(next.frames()).toEqual([{ type: "lookup_message", ...key }]);
+      await act(async () => {
+        next.receive({
+          type: "message_receipt",
+          ...key,
+          status,
+          ...(status === "accepted" ? { messageId: "persisted" } : { reason: "Unknown delivery" }),
+        });
+        expect(await pending).toBe(status === "accepted");
+      });
+      act(() => next.drop());
+      act(() => {
+        vi.advanceTimersByTime(2001);
+      });
+      const final = FakeSocket.instances.at(-1)!;
+      act(() => final.open());
+      final.receive(modern);
+      expect(final.frames()).toEqual([]);
+      expect(sentMessages()).toHaveLength(1);
+    },
+  );
+
+  it("does not let a receipt for another tab clear its own draft", async () => {
+    const a = connected();
+    const b = connected();
+    a.ws.receive(modern);
+    b.ws.receive(modern);
+    const first = a.result.current.sendMessage("w", "same");
+    const second = b.result.current.sendMessage("w", "same");
+    const [one, two] = sentMessages();
+    expect(one.clientMessageId).not.toEqual(two.clientMessageId);
+    const receipt = {
+      type: "message_receipt",
+      workspaceId: "w",
+      clientMessageId: one.clientMessageId,
+      status: "accepted",
+      messageId: "first",
+    };
+    a.ws.receive(receipt);
+    b.ws.receive(receipt);
+    expect(await first).toBe(true);
+    await act(async () => {
+      b.ws.receive({
+        type: "message_receipt",
+        workspaceId: "w",
+        clientMessageId: two.clientMessageId,
+        status: "rejected",
+        reason: "bad target",
+      });
+      expect(await second).toBe(false);
+    });
+  });
+
+  it("bounds unresolved inputs and frees capacity as soon as one is admitted", async () => {
+    const { result, ws } = connected();
+    ws.receive(modern);
+    const batch = Array.from({ length: 65 }, (_, i) =>
+      result.current.sendMessage("w", `input ${i}`),
+    );
+    await act(async () => {
+      expect(await batch.at(-1)).toBe(false);
+    });
+    const messages = sentMessages();
+    expect(messages).toHaveLength(64);
+    ws.receive({
+      type: "message_receipt",
+      status: "accepted",
+      messageId: "first",
+      workspaceId: "w",
+      clientMessageId: messages[0].clientMessageId,
+    });
+    expect(await batch[0]).toBe(true);
+    const next = result.current.sendMessage("w", "next");
+    const final = sentMessages().at(-1)!;
+    expect(final.content).toBe("next");
+    ws.receive({
+      type: "message_receipt",
+      status: "accepted",
+      messageId: "next",
+      workspaceId: "w",
+      clientMessageId: final.clientMessageId,
+    });
+    expect(await next).toBe(true);
+  });
+
   it("reports a message it could not send instead of dropping it silently", async () => {
     const { result, ws } = connected();
     act(() => ws.drop());

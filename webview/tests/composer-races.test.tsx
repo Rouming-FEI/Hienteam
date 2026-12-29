@@ -91,6 +91,107 @@ it("retains each workspace's quote, picks and previews until removal or deletion
   expect(revoke.mock.calls).toEqual([["blob:1"], ["blob:2"]]);
   expect(document.querySelector(".image-preview-item img")?.getAttribute("alt")).toBe("three.png");
 });
+it("keeps rejected text, picks, quote and image; accepts only the submitted revision", async () => {
+  openWorkspaces({ messageReceipts: true });
+  vi.stubGlobal(
+    "Image",
+    class {
+      onerror?: () => void;
+      set src(_value: string) {
+        this.onerror?.();
+      }
+    },
+  );
+  vi.stubGlobal("fetch", () => Promise.resolve(Response.json({ url: "uploads/one.png" })));
+  edit("draft");
+  attach("m20");
+  click("#msg-m20 .btn-quote");
+  image("one.png");
+  const frames = () => socket.frames().filter((f) => f.type === "send_message");
+  await act(async () => {
+    key("Enter");
+    await Promise.resolve();
+  });
+  expect(frames()).toHaveLength(1);
+  expect(input().value).toBe("draft");
+  expect(document.querySelector<HTMLButtonElement>(".btn-primary-slot")?.disabled).toBe(true);
+  key("Enter");
+  const receipt = { type: "message_receipt", workspaceId: "alpha" };
+  await act(async () => {
+    socket.receive({
+      ...receipt,
+      clientMessageId: frames()[0].clientMessageId,
+      status: "rejected",
+      reason: "Agent not found",
+    });
+    await Promise.resolve();
+  });
+  expect(frames()).toHaveLength(1);
+  expect(input().value).toBe("draft");
+  expect(document.querySelector(".quote-bar")?.textContent).toContain("text 20");
+  expect(document.querySelector(".attached-picks-bar")).not.toBeNull();
+  expect(document.querySelector(".image-preview-item img")?.getAttribute("alt")).toBe("one.png");
+  await act(async () => {
+    key("Enter");
+    await Promise.resolve();
+  });
+  expect(frames()).toHaveLength(2);
+  edit("next");
+  image("two.png");
+  select("beta");
+  edit("unrelated");
+  await act(async () => {
+    socket.receive({
+      ...receipt,
+      clientMessageId: frames()[1].clientMessageId,
+      status: "accepted",
+      messageId: "ok",
+    });
+    await Promise.resolve();
+  });
+  expect(input().value).toBe("unrelated");
+  select("alpha");
+  expect(input().value).toBe("next");
+  expect(document.querySelector(".quote-bar,.attached-picks-bar")).toBeNull();
+  expect(document.querySelectorAll(".image-preview-item")).toHaveLength(1);
+  expect(document.querySelector(".image-preview-item img")?.getAttribute("alt")).toBe("two.png");
+});
+
+it.each(["accepted", "rejected"])(
+  "handles a late %s direct selection in the original workspace",
+  async (status) => {
+    openWorkspaces({ messageReceipts: true });
+    edit("unrelated");
+    click(".btn-pick-toggle");
+    pickMsg("m20");
+    click(".pick-btn-send");
+    const sent = socket.frames().find((f) => f.type === "send_message")!;
+    expect(sent.content).toContain("text 20");
+    select("beta");
+    edit("other");
+    await act(async () => {
+      socket.receive({
+        type: "message_receipt",
+        status,
+        ...(status === "accepted" ? { messageId: "admitted" } : { reason: "Agent not found" }),
+        workspaceId: "alpha",
+        clientMessageId: sent.clientMessageId,
+      });
+      await Promise.resolve();
+    });
+    expect(input().value).toBe("other");
+    expect(document.querySelector(".attached-picks-bar")).toBeNull();
+    select("alpha");
+    expect(input().value).toBe("unrelated");
+    if (status === "accepted") {
+      expect(document.querySelector(".attached-picks-bar")).toBeNull();
+    } else {
+      expandAttached();
+      expect(document.querySelector(".attached-picks-list")?.textContent).toContain("text 20");
+    }
+  },
+);
+
 it("preserves edits and added attachments after a delayed pong in another workspace", async () => {
   edit("first");
   attach("m20");

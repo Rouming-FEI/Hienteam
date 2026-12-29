@@ -1,3 +1,5 @@
+import type { RuntimeHealth } from "../health";
+
 export interface HostInfo {
   id: string;
   label: string;
@@ -35,6 +37,7 @@ export interface SystemStatus {
   uptime: number;
   hostname: string;
   quota: QuotaEntry[];
+  health?: RuntimeHealth;
 }
 
 export interface AgentPreset {

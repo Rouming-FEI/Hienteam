@@ -1,3 +1,4 @@
+import type { ServerMessage } from "../../../shared/protocol/server";
 import type { ProjectTeam } from "../../../shared/teams";
 import type { HistoryService } from "../workspace/history-service";
 import type { ProjectLink, Workspace } from "../workspace/workspace";
@@ -34,7 +35,7 @@ export interface ProjectHost {
   saveWorkspaceNow(workspace: Workspace): void;
   // Its name or project link changed.
   workspaceChanged(workspace: Workspace): void;
-  broadcast(msg: unknown): void;
+  broadcast(msg: ServerMessage): void;
 }
 
 export type ProjectInfo = Project & {

@@ -1,15 +1,17 @@
+import type { InitMessage, ProjectMessage } from "../../../shared/protocol/server";
 import type { IssueModules, Project } from "./types";
 interface ProjectState {
   projects: Project[];
   issues: Record<string, IssueModules>;
 }
-export function projectReducer(state: ProjectState, msg: Record<string, unknown>): ProjectState {
+type ProjectFrame = ProjectMessage | Pick<InitMessage, "type" | "projects" | "issues">;
+export function projectReducer(state: ProjectState, msg: ProjectFrame): ProjectState {
   const { projects, issues } = state;
   switch (msg.type) {
     case "init":
       return {
-        projects: (msg.projects as Project[] | undefined) ?? [],
-        issues: (msg.issues as ProjectState["issues"] | undefined) ?? {},
+        projects: msg.projects ?? [],
+        issues: msg.issues ?? {},
       };
     case "project_deleted":
       return {
@@ -19,10 +21,10 @@ export function projectReducer(state: ProjectState, msg: Record<string, unknown>
     case "project_issues":
       return {
         projects,
-        issues: { ...issues, [msg.projectId as string]: msg.modules as IssueModules },
+        issues: { ...issues, [msg.projectId]: msg.modules },
       };
     case "project_updated": {
-      const project = msg.project as Project;
+      const { project } = msg;
       return {
         issues,
         projects: projects.some((p) => p.id === project.id)

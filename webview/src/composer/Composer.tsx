@@ -101,7 +101,7 @@ function ComposerInput({
   composer,
   picks,
   textareaRef,
-  draft: { text, uploading },
+  draft: { text, uploading, sending },
   voice,
 }: ComposerProps & { activeWs: Workspace; draft: WorkspaceDraft; voice: VoiceRecorderController }) {
   const { models, commands, voiceEnabled, interrupt } = server;
@@ -305,7 +305,7 @@ function ComposerInput({
           onSendNow={() => {
             void handleSendPicksNow();
           }}
-          canSend={hasAgents && !uploading}
+          canSend={hasAgents && !sending}
           targetBusy={targetBusy}
           targetName={targetAgent?.name}
           voice={voice}
@@ -431,22 +431,32 @@ function ComposerInput({
           disabled={
             (!hasInput && pendingImages.length === 0 && attachedPicks.length === 0) ||
             !hasAgents ||
-            uploading
+            sending
           }
           title={
-            targetBusy
-              ? `${targetAgent.name} is busy — message will run next`
-              : targetAgent && activeWs.agents.length > 1
-                ? `Send to ${targetAgent.name}`
-                : "Send"
+            sending
+              ? "等待服务器确认"
+              : targetBusy
+                ? `${targetAgent.name} is busy — message will run next`
+                : targetAgent && activeWs.agents.length > 1
+                  ? `Send to ${targetAgent.name}`
+                  : "Send"
           }
-          aria-label={uploading ? "Uploading" : targetBusy ? "Queue" : "Send"}
+          aria-label={
+            uploading
+              ? "Uploading"
+              : sending
+                ? "Awaiting confirmation"
+                : targetBusy
+                  ? "Queue"
+                  : "Send"
+          }
         >
           <span className="btn-text">
-            {uploading ? "上传中…" : targetBusy ? "加入队列" : "发送"}
+            {uploading ? "上传中…" : sending ? "确认中…" : targetBusy ? "加入队列" : "发送"}
           </span>
           <span className="btn-icon" aria-hidden="true">
-            {uploading ? (
+            {sending ? (
               <span className="composer-spinner" />
             ) : (
               <Icon name={targetBusy ? "queue" : "send"} />

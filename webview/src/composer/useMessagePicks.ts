@@ -78,7 +78,7 @@ export function useMessagePicks(
   messagesContainerRef: React.RefObject<HTMLDivElement | null>,
   externalPaintingRef?: React.MutableRefObject<boolean>,
 ) {
-  const { attachedPicks, setPicks, send, getText, setText } = composer;
+  const { attachedPicks, setPicks, send, getText, setText, drafts } = composer;
   const activeWsId = activeWs?.id;
   const activeWsRef = useRef(activeWs);
   activeWsRef.current = activeWs;
@@ -222,6 +222,14 @@ export function useMessagePicks(
     if (removed.length) setDraftPicks((current) => current.filter((p) => !removed.includes(p)));
   }, [pickMode, attachedPicks]);
 
+  useLayoutEffect(
+    () => () => {
+      if (activeWsId && drafts.get(activeWsId).sending && draftPicksRef.current.length) {
+        setPicks(draftPicksRef.current);
+      }
+    },
+    [activeWsId, drafts, setPicks],
+  );
   useLayoutEffect(exitPickMode, [activeWsId, exitPickMode]);
 
   useLayoutEffect(() => {
@@ -1020,9 +1028,10 @@ export function useMessagePicks(
       if (!ws) return false;
       const snapshotWsId = ws.id;
       const snapshotPicks = draftPicksRef.current;
+      const snapshotNote = annotationNoteRef.current;
       const combinedNote = extraNote
-        ? appendTranscriptToDraft(annotationNoteRef.current, extraNote)
-        : annotationNoteRef.current;
+        ? appendTranscriptToDraft(snapshotNote, extraNote)
+        : snapshotNote;
       const trimmedNote = combinedNote.trim();
       if (!snapshotPicks.length && !trimmedNote) return false;
       const { token } = recipientFor(ws.agents, trimmedNote);
@@ -1032,20 +1041,26 @@ export function useMessagePicks(
         recipientToken: token,
         replacedPicks: originAttachedRef.current,
       });
-      if (!sent) return false;
+      if (!sent) {
+        if (activeWsRef.current?.id !== snapshotWsId && trimmedNote) {
+          setText(appendTranscriptToDraft(getText(snapshotWsId), trimmedNote), snapshotWsId);
+        }
+        return false;
+      }
       if (activeWsRef.current?.id !== snapshotWsId) return true;
       const remaining = draftPicksRef.current.filter((p) => !snapshotPicks.includes(p));
-      if (remaining.length === 0) {
+      const noteChanged = annotationNoteRef.current !== snapshotNote;
+      if (remaining.length === 0 && !noteChanged) {
         exitPickMode();
       } else {
         setDraftPicks(remaining);
-        if (annotationNoteRef.current === combinedNote || !extraNote) {
+        if (!noteChanged) {
           setAnnotationNote("");
         }
       }
       return true;
     },
-    [exitPickMode, send],
+    [exitPickMode, send, getText, setText],
   );
 
   const toggleBoxArmed = useCallback(() => {

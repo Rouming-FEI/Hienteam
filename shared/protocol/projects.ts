@@ -1,3 +1,5 @@
+import type { ProjectTeam } from "../teams";
+
 export type ProjectRole = "lead" | "worker";
 
 export interface ProjectLink {
@@ -99,7 +101,7 @@ export type IssueModules = Array<IssueModule | BrokenIssueModule>;
 
 export interface Project {
   timelineVersion?: number;
-  team?: import("../../../../shared/teams").ProjectTeam;
+  team?: ProjectTeam;
   id: string;
   name: string;
   root: string;

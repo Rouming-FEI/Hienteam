@@ -40,7 +40,7 @@ export class FakeSocket {
   }
 }
 
-export function openWorkspaces() {
+export function openWorkspaces(capabilities?: { messageReceipts: boolean }) {
   const socket = FakeSocket.instances.at(-1)!;
   const agents = ["Alice", "Bob"].map((name, i) => ({
     id: name,
@@ -53,6 +53,7 @@ export function openWorkspaces() {
   act(() => socket.open());
   socket.receive({
     type: "init",
+    capabilities,
     workspaces: ["alpha", "beta"].map((id, i) => ({
       id,
       name: id,

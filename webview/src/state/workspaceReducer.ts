@@ -1,14 +1,9 @@
 import type {
-  Workspace,
-  Message,
-  AgentInfo,
-  StreamEvent,
-  ContextUsage,
-  ThinkingStats,
-  RunState,
-  GitInfo,
-  PrInfo,
-} from "./types";
+  InitMessage,
+  WorkspaceMessage,
+  WorkspaceUpdate,
+} from "../../../shared/protocol/server";
+import type { Workspace, Message, AgentInfo } from "./types";
 import {
   applyStreamBatch,
   downgradedMessageIds,
@@ -25,8 +20,9 @@ interface WorkspaceState {
   workspaces: Workspace[];
   refetch: DetailRequests;
 }
+type WorkspaceFrame = WorkspaceMessage | Pick<InitMessage, "type" | "workspaces">;
 type Action =
-  | { type: "frame"; frame: Record<string, unknown> }
+  | { type: "frame"; frame: WorkspaceFrame }
   | { type: "batch"; batch: PendingEvent[] }
   | { type: "loading"; wsId: string };
 
@@ -47,12 +43,11 @@ export function workspaceReducer(state: WorkspaceState, action: Action): Workspa
   }
 }
 
-function reduceFrame(state: WorkspaceState, msg: Record<string, unknown>): WorkspaceState {
+function reduceFrame(state: WorkspaceState, msg: WorkspaceFrame): WorkspaceState {
   const { workspaces, refetch } = state;
-  const wsId = msg.workspaceId as string;
   switch (msg.type) {
     case "init": {
-      const incoming = msg.workspaces as Workspace[];
+      const incoming = msg.workspaces;
       const prevMap = new Map(workspaces.map((w) => [w.id, w]));
       return {
         refetch: new Map(
@@ -78,14 +73,15 @@ function reduceFrame(state: WorkspaceState, msg: Record<string, unknown>): Works
       };
     }
     case "workspace_created":
-      return { refetch, workspaces: [...workspaces, msg.workspace as Workspace] };
+      return { refetch, workspaces: [...workspaces, msg.workspace] };
     case "workspace_deleted": {
+      const wsId = msg.workspaceId;
       const pending = new Map(refetch);
       pending.delete(wsId);
       return { refetch: pending, workspaces: workspaces.filter((w) => w.id !== wsId) };
     }
     case "workspace_updated": {
-      const info = msg.workspace as Workspace;
+      const info = msg.workspace;
       return {
         refetch,
         workspaces: workspaces.map((w) =>
@@ -104,6 +100,7 @@ function reduceFrame(state: WorkspaceState, msg: Record<string, unknown>): Works
       };
     }
   }
+  const wsId = msg.workspaceId;
   const index = workspaces.findIndex((w) => w.id === wsId);
   if (index < 0) return state;
   const w = workspaces[index];
@@ -140,14 +137,12 @@ function reduceFrame(state: WorkspaceState, msg: Record<string, unknown>): Works
   return { workspaces: next, refetch };
 }
 
-function updateWorkspace(w: Workspace, msg: Record<string, unknown>): Workspace {
-  const messageId = msg.messageId as string;
-  const agentId = msg.agentId as string;
+function updateWorkspace(w: Workspace, msg: WorkspaceUpdate): Workspace {
   const updateAgent = (id: string, patch: Partial<AgentInfo>) => ({
     ...w,
     agents: w.agents.map((a) => (a.id === id ? { ...a, ...patch } : a)),
   });
-  const updateMessage = (apply: (m: Message) => Message) => ({
+  const updateMessage = (messageId: string, apply: (m: Message) => Message) => ({
     ...w,
     messages: w.messages.map((m) => (m.id === messageId ? apply(m) : m)),
   });
@@ -155,10 +150,9 @@ function updateWorkspace(w: Workspace, msg: Record<string, unknown>): Workspace 
     case "workspace_seen":
       return { ...w, unread: 0, seenTick: (w.seenTick ?? 0) + 1 };
     case "workspace_messages": {
-      const incoming = msg.messages as Message[];
-      const hasMore = msg.hasMore as boolean;
+      const { messages: incoming, hasMore } = msg;
       // Set on older-page replies; null/absent on a fetch of the newest page.
-      const before = (msg.before as number | null | undefined) ?? null;
+      const before = msg.before ?? null;
       if (!w.messagesLoaded) {
         // An older page for a history that was dropped since (archived)
         // is not a first page.
@@ -198,15 +192,15 @@ function updateWorkspace(w: Workspace, msg: Record<string, unknown>): Workspace 
       };
     }
     case "agent_added":
-      return { ...w, agents: [...w.agents, msg.agent as AgentInfo] };
+      return { ...w, agents: [...w.agents, msg.agent] };
     case "agent_updated": {
-      const agent = msg.agent as AgentInfo;
+      const { agent } = msg;
       return updateAgent(agent.id, agent);
     }
     case "agent_removed":
-      return { ...w, agents: w.agents.filter((a) => a.id !== agentId) };
+      return { ...w, agents: w.agents.filter((a) => a.id !== msg.agentId) };
     case "new_message": {
-      const message = msg.message as Message;
+      const { message } = msg;
       return {
         ...w,
         messages: [...w.messages, message],
@@ -215,13 +209,8 @@ function updateWorkspace(w: Workspace, msg: Record<string, unknown>): Workspace 
       };
     }
     case "message_done": {
-      const status = msg.status as Message["status"];
-      const content = msg.content as string;
-      const events = msg.events as StreamEvent[] | undefined;
-      const context = msg.context as ContextUsage | undefined;
-      const effort = msg.effort as string | undefined;
-      const thinking = msg.thinking as ThinkingStats | undefined;
-      return updateMessage((m) => {
+      const { status, content, events, context, effort, thinking } = msg;
+      return updateMessage(msg.messageId, (m) => {
         const merged = events ? mergeDetailEvents(m.events, events) : undefined;
         return {
           ...withoutLiveThinking(m),
@@ -237,13 +226,13 @@ function updateWorkspace(w: Workspace, msg: Record<string, unknown>): Workspace 
     }
     case "agent_busy":
     case "agent_idle":
-      return updateAgent(agentId, { busy: msg.type === "agent_busy" });
+      return updateAgent(msg.agentId, { busy: msg.type === "agent_busy" });
     case "agent_activity":
-      return updateAgent(agentId, { activity: (msg.activity as string | null) ?? null });
+      return updateAgent(msg.agentId, { activity: msg.activity ?? null });
     case "agent_state":
-      return updateAgent(agentId, { state: msg.state as RunState });
+      return updateAgent(msg.agentId, { state: msg.state });
     case "agent_context": {
-      const context = msg.context as ContextUsage;
+      const { context, agentId, messageId } = msg;
       const next = updateAgent(agentId, { context });
       return messageId
         ? { ...next, messages: w.messages.map((m) => (m.id === messageId ? { ...m, context } : m)) }
@@ -252,7 +241,7 @@ function updateWorkspace(w: Workspace, msg: Record<string, unknown>): Workspace 
     case "workspace_archived":
       return {
         ...w,
-        archivedAt: msg.archivedAt as number,
+        archivedAt: msg.archivedAt,
         messages: [],
         messagesLoaded: false,
         hasMore: false,
@@ -261,15 +250,14 @@ function updateWorkspace(w: Workspace, msg: Record<string, unknown>): Workspace 
     case "workspace_unarchived":
       return { ...w, archivedAt: null };
     case "message_details":
-      return updateMessage((m) => ({
+      return updateMessage(msg.messageId, (m) => ({
         ...m,
-        events: mergeDetailEvents(m.events, msg.events as StreamEvent[]),
+        events: mergeDetailEvents(m.events, msg.events),
         detail: undefined,
       }));
     case "subagent_events": {
-      const taskId = msg.taskId as string;
-      const saEvents = msg.events as StreamEvent[];
-      return updateMessage((m) => {
+      const { taskId, events: saEvents } = msg;
+      return updateMessage(msg.messageId, (m) => {
         if (!m.events) return m;
         return {
           ...m,
@@ -284,12 +272,10 @@ function updateWorkspace(w: Workspace, msg: Record<string, unknown>): Workspace 
       });
     }
     case "workspace_git_update": {
-      const git = (msg.git as GitInfo | null) ?? null;
-      const pr = (msg.pr as PrInfo | null) ?? null;
-      return { ...w, git, pr };
+      return { ...w, git: msg.git ?? null, pr: msg.pr ?? null };
     }
     case "message_removed":
-      return { ...w, messages: w.messages.filter((m) => m.id !== messageId) };
+      return { ...w, messages: w.messages.filter((m) => m.id !== msg.messageId) };
     default:
       return w;
   }

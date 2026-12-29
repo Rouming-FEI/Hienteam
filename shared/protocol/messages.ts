@@ -20,9 +20,6 @@ export interface SubAgentInfo {
   summary?: string;
   eventCount?: number;
   events?: StreamEvent[];
-  // Client-only, on a card whose transcript was never loaded: nested tasks
-  // whose progress entry it gained live (the next one replaces it).
-  liveProgress?: string[];
   hasPrompt?: boolean;
   summaryLength?: number;
 }
@@ -89,6 +86,7 @@ export interface MessageOrigin {
 
 export interface Message {
   id: string;
+  clientMessageId?: string;
   kind: "user" | "agent" | "system";
   agentId: string | null;
   content: string;
@@ -112,10 +110,6 @@ export interface Message {
   thinking?: ThinkingStats;
   // History pages arrive as summaries; full events load on first expand.
   detail?: "summary";
-  // A thinking block streaming in right now, and when it started (client
-  // clock). Client-only: the finished block arrives as a "thinking" event.
-  liveThinking?: string;
-  liveThinkingSince?: number;
 }
 
 export interface SearchHit {
