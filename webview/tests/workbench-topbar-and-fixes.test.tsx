@@ -344,8 +344,10 @@ describe("desktop TitleBar, Command Center, AnchoredMenu, and workbench P1 fixes
     fireEvent.click(await view.findByTitle("worker.ts"));
     await act(() => vi.dynamicImportSettled());
     const diff = () => document.querySelector(".diff-view")?.textContent;
-    await waitFor(() => expect(diff()).toContain("change since release c"));
-    expect(view.getByTitle("Change comparison scope").textContent).toBe("vs release");
+    await waitFor(() => {
+      expect(diff()).toContain("change since release c");
+      expect(view.getByTitle("Change comparison scope").textContent).toBe("vs release");
+    });
 
     against = "d".repeat(40);
     fireEvent.click(view.getByLabelText("More Explorer actions"));
@@ -365,9 +367,11 @@ describe("desktop TitleBar, Command Center, AnchoredMenu, and workbench P1 fixes
       git: worker.git,
       pr: { ...pr, base },
     });
-    await waitFor(() => expect(diff()).toContain("change since stable e"));
-    expect(view.getByTitle("Change comparison scope").textContent).toBe("vs stable");
-    expect(document.querySelector(".wb-pill-diff")?.textContent).toBe("vs stable");
+    await waitFor(() => {
+      expect(diff()).toContain("change since stable e");
+      expect(view.getByTitle("Change comparison scope").textContent).toBe("vs stable");
+      expect(document.querySelector(".wb-pill-diff")?.textContent).toBe("vs stable");
+    });
     expect(document.querySelector(".ws-info-path")?.textContent).toBe(
       active === "lead" ? lead.cwd : worker.cwd,
     );
@@ -386,8 +390,11 @@ describe("desktop TitleBar, Command Center, AnchoredMenu, and workbench P1 fixes
         git: worker.git,
         pr: { ...pr, base },
       });
-      await waitFor(() => expect(diff()).toContain("change since next f"));
-      expect(document.querySelector(".wb-pill-diff")?.textContent).toBe("vs next");
+      await waitFor(() => {
+        expect(diff()).toContain("change since next f");
+        expect(view.getByTitle("Change comparison scope").textContent).toBe("vs main");
+        expect(document.querySelector(".wb-pill-diff")?.textContent).toBe("vs next");
+      });
       fireEvent.change(folder, { target: { value: worker.cwd } });
       await waitFor(() =>
         expect(view.getByTitle("Change comparison scope").textContent).toBe("vs next"),
