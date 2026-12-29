@@ -240,9 +240,11 @@ export class ReviewService {
     return this.checks.filter((c) => path.relative(c.root, root) === "").map((c) => c.name);
   }
 
-  async batch(target: ReviewTarget, signal: AbortSignal) {
+  async batch(target: ReviewTarget, signal: AbortSignal, expected?: string | null) {
     if (!target.cwd) throw Error("原 Worker 的工作目录不可用。");
     const tree = await snapshot(target.root, target.cwd);
+    if (expected !== undefined && expected !== tree.fingerprint)
+      throw Error("排队期间工作树已变化，请人工核对或重新验收。");
     this.verify(target, true);
     if (signal.aborted || [...this.jobs.values()].some((j) => j.cwd === tree.cwd))
       throw Error("该工作树已有检查正在运行。");

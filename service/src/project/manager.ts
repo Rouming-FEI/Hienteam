@@ -115,6 +115,12 @@ export class ProjectManager {
           (!worker.agents.size || !worker.isIdle || !this.host.restoreWorkspace(worker))
         )
           throw new Error("原 Worker 正忙或无法恢复，请稍后再试。");
+        if (
+          worker?.projectLink?.isolated &&
+          hasAssignment(this.registry.objectives(projectId), worker.id)
+        )
+          throw new Error("原 Worker 正在处理其他任务，请待其完成或暂停后退回。");
+        if (worker) this.dispatch.checkAssignment(projectId, objective, taskId);
         const state = request.action === "accept" ? ("done" as const) : ("doing" as const);
         this.objectives.saveObjective(projectId, {
           ...objective,
@@ -857,7 +863,14 @@ export class ProjectManager {
         { role: "panel", workspaceId: w.id, name: REVIEW_PROMPT },
         prompt,
       );
-      return w;
+      return {
+        reviewer: w,
+        abort: () => {
+          this.reports.dropQueuedFromLead(w);
+          w.abortAll();
+          this.host.persistWorkspace(w);
+        },
+      };
     } catch (err) {
       this.host.removeWorkspace(w.id);
       throw err;

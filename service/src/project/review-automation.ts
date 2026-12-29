@@ -1,3 +1,5 @@
+import { hasAssignment } from "../../../shared/progress";
+import { snapshot } from "../repo/review";
 import { isReviewRunning, type ReviewProgress } from "../../../shared/review";
 import { dispatchedCount, type WorkerRole } from "../../../shared/teams";
 import { clean } from "../repo/review";
@@ -14,14 +16,22 @@ const taskKey = (t: ReviewTarget) => t.objectiveId + "/" + t.taskId;
 const jobKey = (t: ReviewTarget) => t.projectId + "/" + taskKey(t);
 const attempt = (t: ReviewTarget) => t.attempt ?? String(t.updatedAt);
 
-function prompt(target: ReviewTarget, role: WorkerRole, { tree, results, report }: Evidence) {
+function prompt(
+  target: ReviewTarget,
+  role: WorkerRole,
+  { tree, results, report }: Evidence,
+  goal: string,
+  history: ReviewProgress["history"],
+) {
   return [
     REVIEW_PROMPT,
     role.prompt,
-    "只审查本任务相关改动，不修改文件、不运行命令、不代为验收。以任务要求和实际证据为准。查找影响正确性或回归的问题，给出文件、复现场景和修复建议。证据不足时说明还需要人工核对的内容。",
+    "只审查本任务相关改动，不修改文件、不运行命令、不代为验收。依据原始需求和实际证据核对任务。复审时逐项核实之前的返工意见是否已解决。查找影响正确性或回归的问题，给出文件、复现场景和修复建议。证据不足时说明还需要人工核对的内容。",
     '仅返回 JSON。通过时 {"verdict":"pass","summary":"简要依据","issues":[]}，需修改时 {"verdict":"changes","summary":"结论","issues":["具体问题"]}。最多 8 项。',
     JSON.stringify({
+      goal,
       task: target.text,
+      previousFeedback: history.map((h) => h.feedback),
       report,
       checks: results.map((r) => ({ name: r.name, state: r.state, output: r.output.slice(-800) })),
       base: tree.base,
@@ -66,7 +76,11 @@ export class ReviewAutomation {
     private registry: BoardRegistry,
     private reviews: ReviewService,
     private host: ProjectHost,
-    private launch: (target: ReviewTarget, role: WorkerRole, prompt: string) => Workspace,
+    private launch: (
+      target: ReviewTarget,
+      role: WorkerRole,
+      prompt: string,
+    ) => { reviewer: Workspace; abort: () => void },
   ) {}
 
   enabled(pid: string) {
@@ -113,9 +127,19 @@ export class ReviewAutomation {
   begin(t: ReviewTarget) {
     const config = this.teams.get(t.projectId)?.config;
     const policy = config?.review;
-    if (this.closed || !policy?.enabled) return;
+    if (this.closed) return;
     const id = jobKey(t);
     const existing = this.teams.get(t.projectId)?.reviews?.[taskKey(t)];
+    if (!policy?.enabled) {
+      if (existing && existing.attempt !== attempt(t)) {
+        this.jobs.get(id)?.abort();
+        this.teams.update(t.projectId, (team) => {
+          delete team.reviews![taskKey(t)];
+        });
+        this.registry.changed(t.projectId);
+      }
+      return;
+    }
     if (this.jobs.has(id) && existing?.attempt === attempt(t)) throw Error("自动验收进行中。");
     this.jobs.get(id)?.abort();
     const control = new AbortController();
@@ -138,9 +162,17 @@ export class ReviewAutomation {
     this.save(t, state);
     // Serialize checks in a shared checkout. Other repositories proceed independently.
     const before = this.queues.get(worktree);
+    // Pin the submitted checkout before waiting for another job to release it.
+    const initial =
+      before && t.cwd
+        ? snapshot(t.root, t.cwd).then(
+            (tree) => tree.fingerprint,
+            () => null,
+          )
+        : undefined;
     const batch = Promise.resolve(before).then(async () => {
       change({ phase: "testing", message: "正在运行项目检查" });
-      return this.reviews.batch(t, signal);
+      return this.reviews.batch(t, signal, await initial);
     });
     const done = batch
       .then(
@@ -167,12 +199,13 @@ export class ReviewAutomation {
         .join("\n\n");
       if (!feedback && policy.reviewer) {
         if (!role) throw Error("审查角色不可用，请检查团队配置。");
-        const reviewer = this.launch(t, role, prompt(t, role, evidence));
+        const { goal } = this.registry.objective(t.projectId, t.objectiveId);
+        const { reviewer, abort } = this.launch(
+          t,
+          role,
+          prompt(t, role, evidence, goal, state.history),
+        );
         change({ phase: "reviewing", message: role.name + " 正在独立审查" });
-        const abort = () => {
-          reviewer.abortAll();
-          this.host.persistWorkspace(reviewer);
-        };
         signal.addEventListener("abort", abort, { once: true });
         try {
           const until = Date.now() + 10 * 60_000;
@@ -219,6 +252,7 @@ export class ReviewAutomation {
         return (
           !team.paused &&
           worker.isQuiet &&
+          !hasAssignment(this.registry.objectives(t.projectId), worker.id) &&
           (!team.runs[t.objectiveId.split("/")[0]]?.automatic ||
             dispatchedCount(team, this.registry.objectives(t.projectId)) < team.config.concurrency)
         );
