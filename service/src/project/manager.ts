@@ -279,6 +279,7 @@ export class ProjectManager {
       update("todo", task.session);
       return { action: request.action };
     }
+    this.dispatch.checkAssignment(projectId, o, task.id);
     const blockers = dependencies(this.registry.objectives(projectId)).get(o.id);
     if (blockers?.blockedBy.length) throw new Error("请先完成依赖目标再派发任务。");
     if (task.state === "doing" && task.session) throw new Error("请先暂停原任务，再重新分配。");
@@ -842,7 +843,12 @@ export class ProjectManager {
         )
           return false;
         const agent = w.resolveAgent();
-        if (!agent || agent.info.model !== model) return false;
+        if (
+          !agent ||
+          agent.info.model !== model ||
+          (w.agentInfo(agent).effort ?? "") !== profile.effort
+        )
+          return false;
         return !this.registry
           .objectivesOf(pid, w.id)
           .some(
@@ -924,6 +930,7 @@ export class ProjectManager {
     if (a.taskId && objective?.tasks.some((t) => t.id === a.taskId && t.state === "review"))
       throw new Error("Only the developer can resolve a task in review");
     if (a.taskId && !objective) throw new Error("task_id needs objective_id");
+    if (objective && a.taskId) this.dispatch.checkAssignment(projectId, objective, a.taskId);
     if (a.taskId && !objective!.tasks.some((t) => t.id === a.taskId)) {
       throw new Error(`No task ${a.taskId} in ${objective!.id}`);
     }
@@ -1082,6 +1089,8 @@ export class ProjectManager {
     },
     updateItem: (pid, oid, itemId, patch, sid) => {
       this.require(pid);
+      if (patch.state === "doing")
+        this.dispatch.checkAssignment(pid, this.registry.objective(pid, oid), itemId);
       return this.objectives.updateItem(pid, oid, itemId, patch, sid);
     },
     deleteObjective: (pid, id) => {

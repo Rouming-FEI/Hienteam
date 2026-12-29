@@ -149,6 +149,16 @@ export function applyRole(tools: PanelToolset, r?: WorkerRole): PanelToolset {
     ]
       .filter(Boolean)
       .join("\n\n"),
-    tools: r.tools === "read" ? tools.tools.filter((t) => !writes.has(t.name)) : tools.tools,
+    tools:
+      r.tools === "read"
+        ? tools.tools
+            .filter((t) => !writes.has(t.name))
+            .map((t) => {
+              if (t.name !== "finish_task") return t;
+              const shape = { ...t.shape };
+              delete shape.context;
+              return { ...t, shape, handler: (args) => t.handler({ ...args, context: undefined }) };
+            })
+        : tools.tools,
   };
 }

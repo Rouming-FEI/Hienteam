@@ -1,4 +1,4 @@
-import { resolveRole, type WorkerRole } from "../../../shared/teams";
+import { dispatchedCount, resolveRole, type WorkerRole } from "../../../shared/teams";
 import type { BoardRegistry } from "./board-registry";
 import type { Objective } from "./objectives";
 import type { ProjectStore } from "./store";
@@ -66,19 +66,25 @@ export class PlanDispatcher {
     });
   }
 
+  checkAssignment(pid: string, objective: Objective, taskId: string) {
+    const team = this.teams.get(pid);
+    const run = team?.runs[objective.area];
+    if (!team || !run?.automatic || taskId !== "t1" || !run.roles[objective.id]) return;
+    const all = this.registry.objectives(pid);
+    if (objective.dependsOn.some((id) => !all.some((o) => o.id === id && o.status === "done")))
+      throw Error("请先完成依赖目标再派发任务。");
+    if (objective.tasks.some((t) => t.id === taskId && t.state === "doing")) return;
+    if (dispatchedCount(team, all) >= team.config.concurrency)
+      throw Error("自动计划已达到项目并发上限，请等待空闲名额。");
+  }
+
   private dispatch(pid: string) {
     const p = this.projects.get(pid);
     const team = this.teams.get(pid);
     if (!p || p.archivedAt != null || !team || team.paused) return;
     const all = new Map(this.registry.objectives(pid).map((o) => [o.id, o]));
     const runs = Object.values(team.runs).filter((r) => r.automatic);
-    let available = team.config.concurrency;
-    for (const run of runs)
-      for (const id of Object.keys(run.roles)) {
-        const o = all.get(id);
-        if (o && !o.archived && o.tasks.some((t) => t.id === "t1" && t.state === "doing"))
-          available--;
-      }
+    let available = team.config.concurrency - dispatchedCount(team, all.values());
     for (const run of runs)
       for (const [id, name] of Object.entries(run.roles)) {
         if (available <= 0) return;

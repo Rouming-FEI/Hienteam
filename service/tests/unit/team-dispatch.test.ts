@@ -115,6 +115,76 @@ it("respects the project cap, waits for acceptance, pauses dispatch and reuses a
   ).toHaveLength(1);
 });
 
+it("applies the automatic plan limit to manual dispatch and to the Lead", async () => {
+  const h = demo();
+  await h.call(h.lead, "start_session", { title: "idle", cwd: "." });
+  const idle = h.workers()[0];
+  h.endTurn(idle);
+  h.send({ action: "configureTeam", config: { ...config, concurrency: 1 } });
+  h.start();
+  await tick();
+  const o = h.get("t2");
+  expect(() =>
+    h.send({
+      action: "assign",
+      sessionId: idle.id,
+      objectiveId: o.id,
+      taskId: "t1",
+      updatedAt: o.updatedAt,
+    }),
+  ).toThrow(/并发上限/);
+  await expect(
+    h.call(h.lead, "start_session", {
+      title: "api",
+      cwd: ".",
+      task: "接口",
+      objective_id: o.id,
+      task_id: "t1",
+    }),
+  ).rejects.toThrow("并发上限");
+  expect(h.get("t2").tasks[0].state).toBe("todo");
+});
+it("keeps the project context untouched when a read-only Worker submits for review", async () => {
+  const h = demo();
+  h.send({ action: "configureTeam", config });
+  h.start(steps.slice(0, 1));
+  await tick();
+  const w = h.workers()[0];
+  const o = h.get("t1");
+  await h.call(w, "finish_task", {
+    summary: "done",
+    objective_id: o.id,
+    task_id: "t1",
+    context: "overwrite",
+  });
+  const after = h.get("t1");
+  expect(after.tasks[0].state).toBe("review");
+  expect(after.context).toBe(o.context);
+  expect(
+    h.session(w).panelTools!.tools.find((t) => t.name === "finish_task")!.shape,
+  ).not.toHaveProperty("context");
+});
+
+it("does not reuse a Worker after its effort was changed during a session", async () => {
+  const h = demo();
+  h.send({ action: "configureTeam", config });
+  h.start([steps[0], { ...steps[1], dependsOn: ["t1"] }]);
+  await tick();
+  const w = h.workers()[0];
+  await h.call(w, "finish_task", { summary: "done", objective_id: h.get("t1").id, task_id: "t1" });
+  h.session(w).emit("event", {
+    kind: "tool_use",
+    toolName: "mcp__panel__finish_task",
+    toolResult: "Reported",
+    content: "done",
+  });
+  h.endTurn(w);
+  h.session(w).setModel(role.model, undefined, false);
+  await h.accept("t1");
+  expect(h.get("t2").tasks[0].state).toBe("doing");
+  expect(h.get("t2").tasks[0].session).not.toBe(w.id);
+});
+
 it("limits concurrent starts across plans and does not auto-resume a task paused by its owner", async () => {
   const h = demo();
   h.send({ action: "configureTeam", config: { ...config, concurrency: 1 } });

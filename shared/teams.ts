@@ -24,6 +24,29 @@ export interface ProjectTeam {
   workers: Record<string, WorkerRole>;
 }
 
+export function dispatchedCount(
+  team: ProjectTeam,
+  objectives: Iterable<{
+    id: string;
+    area: string;
+    archived?: boolean;
+    tasks: { id: string; state: string }[];
+  }>,
+) {
+  let count = 0;
+  for (const o of objectives) {
+    const run = team.runs[o.area];
+    if (
+      !o.archived &&
+      run?.automatic &&
+      run.roles[o.id] &&
+      o.tasks.some((t) => t.id === "t1" && t.state === "doing")
+    )
+      count++;
+  }
+  return count;
+}
+
 export const roleTools = { standard: "项目协作", read: "只读看板", isolated: "仅当前任务" };
 export function role(name: string, prompt = "", tools: ToolScope = "standard"): WorkerRole {
   return { name, model: "", effort: "", prompt, tools };
