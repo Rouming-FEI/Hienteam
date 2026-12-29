@@ -21,6 +21,7 @@
 
 - **启动与请求**：[服务入口](../service/src/index.ts) 解析环境变量。[Server](../service/src/server/server.ts) 管理连接、工作区和项目的生命周期，向 [HTTP 路由](../service/src/server/http.ts) 传入目录和查询函数。文件列表以 `ws`、`root` 选择授权检出目录；看板路径使用项目根目录和笔记目录。不要把普通会话的任意路径预览复用为受限文件接口。
 - **消息链路**：`service/src/session/` 的各后端适配器产生事件，[Workspace](../service/src/workspace/workspace.ts) 维护消息、排队和任务状态。客户端从 [useServer](../webview/src/state/useServer.ts) 接收批次，在 [stream](../webview/src/state/stream.ts) 合并，再由 [消息视图](../webview/src/chat/messages.tsx) 展示。相同录制输入在服务端和客户端应得到一致的消息。
+- **投递与保存**：[共享协议](../shared/protocol/) 区分客户端命令和服务事件；[路由](../service/src/server/socket-router.ts) 校验命令，[投递](../service/src/server/input-delivery.ts) 按工作区和客户端消息 ID 合并请求。收到确认前客户端只查询，已写入的消息可在重启后核对。旧服务未声明回执能力时仍沿用旧发送语义。[保存调度](../service/src/server/persistence.ts) 单独报告写入失败，不把消息接收等同于写盘。
 - **项目协作**：[ProjectManager](../service/src/project/manager.ts) 负责项目、派发和会话衔接。目标和任务从项目存储读取；`shared/` 放前后端共用的计划、进度、协作和验收规则。排查错派时同时核对目标 ID、任务 ID、Worker 会话和当前 worktree，不能只匹配任务短名。
 - **页面状态**：[App](../webview/src/App.tsx) 连接项目首页、会话、输入区和工作台。`webview/src/workbench/` 管理文件树、标签和差异比较；`webview/src/documents/` 管理文档分类、链接和阅读。检查刷新问题时区分页面本地状态和服务器返回的工作树内容。
 
@@ -45,7 +46,17 @@ npm test
 npm run build
 ```
 
-`check` 包含根目录和两个工作区的类型检查、ESLint 与 Prettier。前端交互还应在演示页实际走一遍，尤其是会话切换、文件刷新与返回导航。
+`check` 包含根目录和两个工作区的类型检查、ESLint 与 Prettier。浏览器验收使用 Playwright 的 Chromium；首次运行前安装浏览器及系统依赖。
+
+```sh
+npx playwright install --only-shell chromium
+npm run test:e2e
+npm run bench:runtime
+```
+
+`test:e2e` 独立构建演示页面，在临时 Git 仓库中验证接收与拒绝、排队取消、回执丢失、重连和重启、文件差异、项目决策、派发返工与移动视口。设置 `HIENTEAM_E2E_OUTPUT` 可保存截图。移动场景用触摸和缩小视口模拟键盘出现，不能替代真机输入法验证。
+
+`bench:runtime` 使用临时数据测量长历史翻页、日志追加与多工作树扫描。比较同一机器、同一文件系统的多次结果；耗时不是上线阈值。两个命令均不调用付费模型。
 
 ## 故障排查
 
