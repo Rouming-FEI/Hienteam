@@ -1493,6 +1493,48 @@ describe("server restart with projects", () => {
     await removeFixture(base);
   });
 
+  it.each(["ws-lead", "ws-live"])(
+    "keeps the project and pending retry live when %s cannot be archived",
+    async (blocked) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      const { base, web } = seed({ livePaused: 60_000, orphanPaused: 3600_000 });
+      const file = path.join(base, ".agent-team", "cache", "workspaces", `${blocked}.json`);
+      const { frames, send, stop } = await start(base, web);
+      try {
+        fs.renameSync(file, file + ".bak");
+        fs.mkdirSync(file);
+        try {
+          send({ type: "archive_project", projectId: "proj-1", archived: true });
+          send({ type: "ping" });
+          await until(() => frames.some((f) => f.type === "pong"), "archive attempt");
+        } finally {
+          fs.rmdirSync(file);
+          fs.renameSync(file + ".bak", file);
+        }
+        expect(frames).toContainEqual(expect.objectContaining({ type: "error" }));
+        expect(frames.some((f) => f.type === "workspace_archived")).toBe(false);
+        await vi.advanceTimersByTimeAsync(5000);
+      } finally {
+        stop();
+      }
+      expect(readState(base, "ws-lead").archivedAt).toBeNull();
+      const worker = readState(base, "ws-live");
+      expect(worker.archivedAt).toBeNull();
+      expect(worker.agents[0].lastPrompt).toBe("carry on");
+      const again = await start(base, web);
+      try {
+        const projects = again.frames[0].projects as Project[];
+        expect(projects.find((p) => p.id === "proj-1")?.archivedAt).toBeFalsy();
+        await vi.advanceTimersByTimeAsync(55_000);
+        await until(() => launches.length === 1, "paused worker resumed");
+        expect(launches[0].panel).toBeDefined();
+      } finally {
+        again.stop();
+        await removeFixture(base);
+      }
+    },
+  );
+
   it.each(["project", "worker"])(
     "keeps the project archived when the lead cannot be saved on %s restore",
     async (source) => {

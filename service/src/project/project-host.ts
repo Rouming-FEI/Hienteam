@@ -23,8 +23,8 @@ export interface ProjectHost {
   projectDefaults?(): { model?: string; effort?: string; disabled_backends?: string[] };
   // Deletes a workspace without the project bookkeeping of a user delete.
   removeWorkspace(id: string): void;
-  // False when the workspace is still busy.
-  archiveWorkspace(workspace: Workspace): boolean;
+  // False if any member is busy. No member is stopped until the entire batch saves.
+  archiveWorkspaces(...members: Workspace[]): boolean;
   // Unarchives and loads the history; false when it cannot be read.
   restoreWorkspace(workspace: Workspace): boolean;
   loadWorkspace(workspace: Workspace): boolean;

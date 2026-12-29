@@ -78,6 +78,23 @@ export class WorkspacePersistence {
     if (error) throw error;
   }
 
+  saveArchives(live: readonly Workspace[], archivedAt: number): void {
+    for (const [i, ws] of live.entries()) {
+      ws.archivedAt = archivedAt;
+      const error = this.attempt(ws.id, true);
+      if (!error) continue;
+      // The failed write already has a retry. Roll back earlier writes through
+      // the same scheduler so a second disk error stays visible and retryable.
+      ws.archivedAt = null;
+      for (let j = 0; j < i; j++) {
+        const saved = live[j];
+        saved.archivedAt = null;
+        this.attempt(saved.id, false);
+      }
+      throw error;
+    }
+  }
+
   private attempt(id: string, all: boolean): Error | undefined {
     clearTimeout(this.timers.get(id));
     this.timers.delete(id);

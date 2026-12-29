@@ -806,8 +806,8 @@ export class ProjectManager {
     const lead = this.sessions.leadOf(id);
     try {
       if (archived) {
-        for (const w of live) if (w !== lead) this.host.archiveWorkspace(w);
-        if (lead && live.includes(lead)) this.host.archiveWorkspace(lead);
+        if (!this.host.archiveWorkspaces(...live))
+          throw new Error("A project session is still busy");
       } else if (lead?.isArchived && !this.host.restoreWorkspace(lead)) {
         throw new Error(`Cannot restore the lead of "${project.name}"`);
       }
@@ -825,7 +825,7 @@ export class ProjectManager {
     for (const project of this.store.list()) {
       if (!project.archivedAt) continue;
       for (const w of this.sessions.members(project.id)) {
-        if (!w.isArchived) this.host.archiveWorkspace(w);
+        if (!w.isArchived) this.host.archiveWorkspaces(w);
       }
     }
   }
@@ -1391,7 +1391,7 @@ export class ProjectManager {
     archiveSession: (pid, sid) => {
       const w = this.sessions.managed(pid, sid);
       if (w.isArchived) return `"${w.name}" is already archived.`;
-      if (!this.host.archiveWorkspace(w)) {
+      if (!this.host.archiveWorkspaces(w)) {
         throw new Error(`"${w.name}" is still working or has queued messages; stop it first`);
       }
       return `Archived "${w.name}".`;

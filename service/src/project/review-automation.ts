@@ -243,7 +243,7 @@ export class ReviewAutomation {
         } finally {
           signal.removeEventListener("abort", abort);
           if (!this.closed && this.host.workspace(reviewer.id) && reviewer.isIdle)
-            this.host.archiveWorkspace(reviewer);
+            this.host.archiveWorkspaces(reviewer);
         }
       }
       confirmPolicy();

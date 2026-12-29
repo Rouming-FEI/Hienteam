@@ -106,7 +106,7 @@ export class Delivery {
         )
       )
         return false;
-      return attached.every((w) => this.host.archiveWorkspace(w));
+      return this.host.archiveWorkspaces(...attached);
     });
     this.update(pid, key, "recycled", tree.head);
     return "工作树已回收，分支和验收差异已保留。";

@@ -226,7 +226,7 @@ export class Coordination {
       this.helping.delete(helper.id);
       if (!helper.isQuiet) abort();
       if (!this.closed && this.store.get(pid)) {
-        if (helper.isIdle && !helper.isArchived) this.host.archiveWorkspace(helper);
+        if (helper.isIdle && !helper.isArchived) this.host.archiveWorkspaces(helper);
         this.teams.update(pid, (t) => {
           const request = t.assistance?.[o.id];
           if (request?.helper === helper.id)
@@ -456,7 +456,7 @@ export class Coordination {
             )
               continue;
             this.hooks.stopConsultant(w);
-            if (w.isIdle) this.host.archiveWorkspace(w);
+            if (w.isIdle) this.host.archiveWorkspaces(w);
           }
           this.teams.update(pid, (t) => {
             for (const [id, a] of interrupted)

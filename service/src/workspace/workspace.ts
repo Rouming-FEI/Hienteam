@@ -1620,11 +1620,20 @@ export class Workspace {
         // restore, never written to the state files.
         return {
           ...a.info,
-          session: { ...session, config: { ...session.config, providerEnv: undefined } },
+          session: {
+            ...session,
+            config: { ...session.config, providerEnv: undefined },
+            ...(this.isArchived && { pendingTaskNotes: undefined }),
+          },
           ...(a.delivered && {
-            delivered: { ...a.delivered, ...(a.input !== a.delivered && { since: true }) },
+            delivered: {
+              ...a.delivered,
+              ...(a.input !== a.delivered && { since: true }),
+              ...(this.isArchived && { answered: true, waiting: undefined }),
+            },
           }),
-          ...(a.retryPending &&
+          ...(!this.isArchived &&
+            a.retryPending &&
             !a.retryTaskIds && { pausedUntil: a.pausedUntil, lastPrompt: a.lastPrompt }),
         };
       }),

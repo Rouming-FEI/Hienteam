@@ -877,9 +877,9 @@ systemctl --user restart agent-team-server
         this.addAgentTo(w, name, model, avatar, color, undefined, undefined, effort),
       projectDefaults: () => this.config.projects,
       removeWorkspace: (id) => this.removeWorkspace(id),
-      archiveWorkspace: (w) => {
-        if (!w.isIdle) return false;
-        if (!w.isArchived) this.archive(w);
+      archiveWorkspaces: (...members) => {
+        if (members.some((w) => !w.isIdle)) return false;
+        this.archive(members.filter((w) => !w.isArchived));
         return true;
       },
       restoreWorkspace: (w) => this.unarchiveWorkspace(w),
@@ -943,21 +943,19 @@ systemctl --user restart agent-team-server
       if (!auto) this.broadcastUI({ type: "error", message: "Workspace is still busy" });
       return;
     }
-    this.archive(ws);
+    this.archive([ws]);
   }
 
-  private archive(ws: Workspace): void {
-    ws.abortAll();
-    ws.settleForArchive();
-    for (const id of ws.agents.keys()) this.cancelStart(ws.id, id);
-    ws.archivedAt = Date.now();
-    try {
-      this.unload(ws);
-    } catch (error) {
-      ws.archivedAt = null;
-      throw error;
+  private archive(live: readonly Workspace[]): void {
+    const archivedAt = Date.now();
+    this.persistence.saveArchives(live, archivedAt);
+    for (const ws of live) {
+      ws.settleForArchive();
+      ws.abortAll();
+      for (const id of ws.agents.keys()) this.cancelStart(ws.id, id);
+      ws.unloadMessages();
+      this.broadcastUI({ type: "workspace_archived", workspaceId: ws.id, archivedAt });
     }
-    this.broadcastUI({ type: "workspace_archived", workspaceId: ws.id, archivedAt: ws.archivedAt });
   }
 
   private unarchiveWorkspace(ws: Workspace): boolean {

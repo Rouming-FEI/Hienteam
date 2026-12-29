@@ -90,10 +90,13 @@ export function setupProjects(
       workspaces.get(id)?.dispose();
       workspaces.delete(id);
     },
-    archiveWorkspace: (w) => {
-      if (!w.isIdle) return false;
-      w.settleForArchive();
-      w.archivedAt = Date.now();
+    archiveWorkspaces: (...members) => {
+      if (members.some((w) => !w.isIdle)) return false;
+      for (const w of members) {
+        if (w.isArchived) continue;
+        w.archivedAt = Date.now();
+        w.settleForArchive();
+      }
       return true;
     },
     restoreWorkspace: (w) => {
