@@ -134,9 +134,10 @@ Acceptance criteria
 - **Usage and limits.** Reconcile per-session counters against recorded turns. Separate token usage,
   context occupancy and account quotas. Show unknown costs explicitly. Test retries, account changes
   and reconnects for double counting before adding budgets or model routing.
-- **Scheduling and Git.** Surface dependency blockers and overlapping file edits before automating
-  dispatch. Keep the existing start spacing. Require explicit scope, a concurrency cap, bounded
-  retries and cancellation before allowing automatic review or rework. Pause on ambiguous ownership.
+- **Scheduling and Git.** Plans can opt into dependency-based dispatch with a project-wide
+  concurrency limit, existing start spacing and manual acceptance. Team templates configure the
+  Worker profiles for new plans. New Workers share the project directory. Check overlapping edits,
+  ownership, cancellation and retry limits before adding automatic review or rework.
 - **Project memory.** Start with existing notes, context timestamps, commit references and searchable
   history. Measure retrieval on real past decisions and check stale references before adding another
   index. Defer direct worker messaging, a team graph and desktop packaging until a trial shows need.

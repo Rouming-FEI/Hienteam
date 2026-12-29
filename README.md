@@ -67,9 +67,23 @@ them.
   request. Edit the proposed tasks, roles and prerequisites. The preview
   groups independent tasks by execution order. Drafts stay in the current
   browser tab across reloads. 开始执行 saves the plan to the project's
-  board and starts a new Worker in the project directory for the first
-  ready task. Assign the remaining tasks from the board as prerequisites
-  pass review. Reopen a started plan from 已启动的计划.
+  board. By default only the first ready task starts. Assign the rest
+  manually or enable 自动调度. Reopen a plan from 已启动的计划 to change
+  its dispatch mode.
+- **Team settings (团队配置)** — start with a Web, UE or refactoring team.
+  Configure each role's model, effort, instructions and Hienteam tools.
+  Tool scope applies to the project panel only. 保存为模板 makes a copy
+  available to other projects on the same server. 应用到项目 sets the
+  project concurrency limit and the roles for new plans. Each plan keeps
+  its starting role definitions. Unmatched names use the default model
+  and collaboration tools.
+- **Automatic dispatch (自动调度)** — independent tasks run up to a shared
+  limit of 1–4 across automatic plans. The dispatcher reuses idle Workers
+  with matching profiles or starts new ones in the same project directory.
+  Existing start spacing still applies. Downstream tasks wait for acceptance
+  of every prerequisite. A failure holds that task for manual recovery while
+  unrelated branches can proceed. 暂停调度 stops new dispatches across the
+  project and leaves assigned work running. Use 继续调度 to resume.
 - **Agent status (Agent 状态)** — see each agent's runtime state, activity and
   model alongside the session's assignments. Expand 工作详情 for objective
   progress and the checkout's local changes. Only opening the conversation
@@ -196,8 +210,9 @@ round. Demo mode ignores custom checks and makes no model requests.
 
 To try planning, enter “增加登录功能，支持邮箱登录、记住密码和退出登录” in
 执行计划. The offline demo uses a local template to simulate the Lead's
-proposal. After starting the plan, open the new Worker's session and send
-提交审查 to try the normal review flow.
+proposal. Enable 自动调度 and start the plan. Open the first Worker's
+session and send 提交审查. On the board, pause dispatch, accept the work
+and resume dispatch to see the independent steps start.
 
 Type `r` and Enter in the terminal to restart on the same port with the same
 history and board. Type `q` and Enter to stop and remove this run's temporary
