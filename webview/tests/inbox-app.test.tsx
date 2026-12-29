@@ -41,6 +41,7 @@ const tick = () =>
 beforeEach(() => {
   vi.useFakeTimers();
   FakeSocket.instances = [];
+  vi.stubGlobal("innerWidth", 1440);
   vi.stubGlobal("WebSocket", FakeSocket);
   Element.prototype.scrollIntoView = vi.fn();
 });
@@ -116,11 +117,8 @@ describe("Inbox in the workbench", () => {
     socket.receive({ type: "workspace_deleted", workspaceId: worker.id });
     expect(trigger().textContent).toContain("6");
     fireEvent.keyDown(document, { key: "Escape" });
-    fireEvent.click(
-      [...document.querySelectorAll(".task-item")].find((e) =>
-        e.textContent.includes("identity:"),
-      )!,
-    );
+    const workspaces = screen.getByRole("region", { name: "Workspaces" });
+    fireEvent.click(within(workspaces).getByText(MOCK_PROJECT_WORKSPACES[1].name));
     tick();
     expect(document.querySelector("textarea")!.value).toBe("unfinished");
   });

@@ -32,6 +32,7 @@ it("loads workbench and board views on demand and keeps the chat usable when any
     vi.fn(() => Promise.resolve(Response.json({ error: "not found" }, { status: 404 }))),
   );
   FakeSocket.instances = [];
+  vi.stubGlobal("innerWidth", 1440);
   vi.stubGlobal("WebSocket", FakeSocket);
   Element.prototype.scrollIntoView = vi.fn();
   const caught = vi.fn();
@@ -59,13 +60,13 @@ it("loads workbench and board views on demand and keeps the chat usable when any
   expect(loads.editor).not.toHaveBeenCalled();
   expect(loads.board).not.toHaveBeenCalled();
 
-  fireEvent.click(document.querySelector(".sidebar-files-pane .sidebar-pane-toggle")!);
+  fireEvent.click(screen.getByRole("button", { name: /^文件/, expanded: false }));
   expect(screen.getByRole("status").textContent).toContain("Loading Explorer");
   await act(() => vi.dynamicImportSettled());
   expect(loads.explorer).toHaveBeenCalledOnce();
   expect(screen.getByRole("alert").textContent).toContain("Reload page");
   // Collapse Files pane again.
-  fireEvent.click(document.querySelector(".sidebar-files-pane .sidebar-pane-toggle")!);
+  fireEvent.click(screen.getByRole("button", { name: /^文件/, expanded: true }));
   expect(loads.board).not.toHaveBeenCalled();
 
   const boardBtn = () => document.querySelector('.ws-board-btn[aria-label="Objectives of repo"]')!;

@@ -2162,6 +2162,7 @@ it("returns to the selected project after visiting an independent session", () =
 });
 
 it("keeps the same visual identity, stage names and inbox groups across views", async () => {
+  vi.stubGlobal("innerWidth", 1000);
   boot();
   expect(document.querySelector(".home-brand .brand-mark")).toBeTruthy();
   click(/全项目改写的应用.*待审查/);
@@ -2172,6 +2173,8 @@ it("keeps the same visual identity, stage names and inbox groups across views", 
   click("与 Lead 对话");
   expect(document.querySelector(".titlebar-home .brand-mark")).toBeTruthy();
   expect(document.querySelector(".empty-state [data-role=lead]")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^待办中心/ })).toBeNull();
+  click("Toggle sidebar");
   click(/^待办中心/);
   const queue = screen.getByRole("dialog", { name: "待办中心" });
   expect(within(queue).getByText("待决策")).toBeTruthy();
