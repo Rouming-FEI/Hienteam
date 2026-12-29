@@ -18,6 +18,12 @@ password = "changeme"
 session_secret = "generate-a-random-hex-string"
 max_age_days = 30
 
+# Codex command sandbox for new and restored sessions. Restart after changing.
+# read-only, workspace-write (default), or danger-full-access (unrestricted).
+# On Windows, first configure the sandbox in the service user's Codex profile.
+[codex]
+sandbox = "workspace-write"
+
 # Workspace housekeeping
 [workspace]
 # Workspaces with no activity for this many days are archived automatically:

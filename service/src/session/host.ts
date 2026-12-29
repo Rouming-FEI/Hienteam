@@ -10,6 +10,7 @@ import {
 } from "./claude";
 export type { BackgroundTaskCheck };
 import { CodexSession } from "./codex";
+import type { CodexSandbox } from "../config/config";
 import { CursorSession } from "./cursor";
 import { AgySession } from "./agy";
 import type { PanelToolset } from "../project/tools";
@@ -83,7 +84,11 @@ export class LocalHost implements Host {
   readonly connected = true;
   private sessions = new Map<string, ClaudeSession | CodexSession | CursorSession | AgySession>();
 
-  constructor(id: string, label: string) {
+  constructor(
+    id: string,
+    label: string,
+    private readonly codexSandbox?: CodexSandbox,
+  ) {
     this.id = id;
     this.label = label;
   }
@@ -95,7 +100,7 @@ export class LocalHost implements Host {
   createSession(agentId: string, config: SessionConfig): HostSessionHandle {
     const session =
       config.backend === "codex"
-        ? new CodexSession(config)
+        ? new CodexSession(config, this.codexSandbox)
         : config.backend === "cursor"
           ? new CursorSession(config)
           : config.backend === "agy"
@@ -116,7 +121,7 @@ export class LocalHost implements Host {
   restoreSession(agentId: string, state: SessionState): HostSessionHandle {
     const session =
       state.config.backend === "codex"
-        ? CodexSession.fromState(state)
+        ? CodexSession.fromState(state, this.codexSandbox)
         : state.config.backend === "cursor"
           ? CursorSession.fromState(state)
           : state.config.backend === "agy"

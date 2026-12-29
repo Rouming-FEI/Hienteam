@@ -251,7 +251,8 @@ class SnapHost extends LocalHost {
 }
 
 function makeWorkspace(model: string, effort: string | undefined) {
-  const host = new SnapHost("local", "Local");
+  // These offline recordings were captured with full access.
+  const host = new SnapHost("local", "Local", "danger-full-access");
   const registry = new HostRegistry();
   registry.register(host);
   const cb: WorkspaceCallbacks = {

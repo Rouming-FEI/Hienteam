@@ -181,6 +181,29 @@ describe("workspace housekeeping config", () => {
   });
 });
 
+describe("Codex sandbox config", () => {
+  it("requires explicit opt-in to full access and rejects unknown modes", () => {
+    expect(loadConfig(dir).codex.sandbox).toBe("workspace-write");
+    const root = writeConfig("");
+    try {
+      for (const mode of ["read-only", "workspace-write", "danger-full-access"]) {
+        fs.writeFileSync(path.join(root, "config.toml"), `[codex]\nsandbox = "${mode}"`);
+        expect(loadConfig(root).codex.sandbox).toBe(mode);
+      }
+      for (const config of [
+        '[codex]\nsandbox = "unrestricted"',
+        "codex = false",
+        "[codex]\nsandbox = 42",
+      ]) {
+        fs.writeFileSync(path.join(root, "config.toml"), config);
+        expect(() => loadConfig(root)).toThrow(/codex/);
+      }
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("auth config", () => {
   it("a complete [auth] enables login", () => {
     const d = writeConfig(`[auth]\nusername = "u"\npassword = "p"\nsession_secret = "s"\n`);

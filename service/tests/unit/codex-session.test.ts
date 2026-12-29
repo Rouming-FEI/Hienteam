@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { z } from "zod";
 import { CodexSession } from "../../src/session/codex";
 import type { RpcMessage, Transport } from "../../src/session/codex-rpc";
@@ -11,6 +11,30 @@ import type { PanelToolset } from "../../src/project/tools";
 // per-method handlers (a throw is a JSON-RPC error), and lets the test send
 // notifications and requests of its own. The recorded behaviour lives in
 // tests/snap/codex; these are the cases no recording shows.
+const workspacePolicy = {
+  type: "workspaceWrite",
+  writableRoots: [],
+  networkAccess: false,
+  excludeTmpdirEnvVar: true,
+  excludeSlashTmp: true,
+};
+
+function opened(p: Record<string, unknown>, id: unknown = "thr_1") {
+  const sandbox =
+    p.sandbox === "read-only"
+      ? { type: "readOnly", networkAccess: false }
+      : p.sandbox === "danger-full-access"
+        ? { type: "dangerFullAccess" }
+        : workspacePolicy;
+  return {
+    thread: { id },
+    approvalPolicy: "never",
+    sandbox,
+    cwd: p.cwd,
+    runtimeWorkspaceRoots: [p.cwd],
+  };
+}
+
 class FakeServer {
   written: RpcMessage[] = [];
   connections = 0;
@@ -24,8 +48,8 @@ class FakeServer {
   after: Record<string, RpcMessage[]> = {};
   handlers: Record<string, (params: Record<string, unknown>) => unknown> = {
     initialize: () => ({}),
-    "thread/start": () => ({ thread: { id: "thr_1" } }),
-    "thread/resume": (p) => ({ thread: { id: p.threadId } }),
+    "thread/start": (p) => opened(p),
+    "thread/resume": (p) => opened(p, p.threadId),
     "turn/start": () => ({
       turn: { id: `turn_${this.turns()}`, status: "inProgress", error: null },
     }),
@@ -133,13 +157,19 @@ afterEach(() => {
   CodexSession.hooks = null;
 });
 
-function makeSession(config: Partial<ConstructorParameters<typeof CodexSession>[0]> = {}) {
-  const session = new CodexSession({
-    cwd: "/tmp",
-    backend: "codex",
-    model: "gpt-6-astra",
-    ...config,
-  });
+function makeSession(
+  config: Partial<ConstructorParameters<typeof CodexSession>[0]> = {},
+  mode?: ConstructorParameters<typeof CodexSession>[1],
+) {
+  const session = new CodexSession(
+    {
+      cwd: "/tmp",
+      backend: "codex",
+      model: "gpt-6-astra",
+      ...config,
+    },
+    mode,
+  );
   const events: StreamEvent[] = [];
   const states: string[] = [];
   session.on("event", (e: StreamEvent) => events.push(e));
@@ -153,8 +183,140 @@ const echoTools = (handler: (args: Record<string, unknown>) => Promise<string>):
 });
 
 describe("codex app-server session", () => {
-  it("declares the panel tools when the thread starts and answers their calls", async () => {
+  it("applies the host policy to new and restored sessions, ignoring saved permissionMode", async () => {
+    const host = new LocalHost("local", "Local", "read-only");
+    const session = host.createSession("a", {
+      cwd: "/tmp",
+      backend: "codex",
+      permissionMode: "bypassPermissions",
+    });
+    await session.send("hi");
+    server.startTurn();
+    server.completeTurn();
+    const state = session.getState();
+    host.destroySession("a");
+    await host.restoreSession("a", state).send("again");
+    for (const method of ["thread/start", "thread/resume"]) {
+      expect(server.sent(method)[0]).toMatchObject({
+        sandbox: "read-only",
+        approvalPolicy: "never",
+        runtimeWorkspaceRoots: ["/tmp"],
+      });
+    }
+    expect(server.turns()).toBe(2);
+    for (const turn of server.sent("turn/start"))
+      expect(turn).toMatchObject({
+        sandboxPolicy: { type: "readOnly", networkAccess: false },
+        approvalPolicy: "never",
+      });
+  });
+
+  it.each([
+    { sandbox: { type: "dangerFullAccess" } },
+    { sandbox: { ...workspacePolicy, networkAccess: true } },
+    { sandbox: { ...workspacePolicy, writableRoots: ["/other"] } },
+    { sandbox: { ...workspacePolicy, excludeSlashTmp: false } },
+    { runtimeWorkspaceRoots: ["/tmp", "/extra"] },
+    { approvalPolicy: "on-request" },
+    { sandbox: undefined },
+  ])("refuses an unconfirmed execution policy %#", async (patch) => {
+    server.handlers["thread/start"] = (p) => ({ ...opened(p), ...patch });
+    const { session, events } = makeSession();
+    await session.send("hi");
+    expect(server.turns()).toBe(0);
+    expect(events.at(-1)?.kind).toBe("error");
+    expect(events.at(-1)?.content).toContain("sandbox");
+  });
+
+  it("does not retry a mismatched resume as a new thread or send a prompt", async () => {
+    const { session, events } = makeSession();
+    session.sessionId = "old";
+    server.handlers["thread/resume"] = (p) => ({
+      ...opened(p, "old"),
+      sandbox: { type: "dangerFullAccess" },
+    });
+    await session.send("resume");
+    expect(events.at(-1)?.kind).toBe("error");
+    expect(server.turns()).toBe(0);
+    expect(server.sent("thread/start")).toHaveLength(0);
+  });
+
+  it("declines command, file and additional permission requests", async () => {
     const { session } = makeSession();
+    await session.send("hi");
+    for (const method of [
+      "item/commandExecution/requestApproval",
+      "item/fileChange/requestApproval",
+    ]) {
+      expect(await server.request(method, {})).toEqual({ decision: "decline" });
+    }
+    expect(await server.request("item/permissions/requestApproval", {})).toEqual({
+      permissions: {},
+      scope: "turn",
+    });
+    expect(await server.request("execCommandApproval", {})).toEqual({ decision: "abort" });
+  });
+
+  it("limits panel tools both on advertisement and when a saved thread requests one", async () => {
+    const { session } = makeSession({}, "read-only");
+    const handler = vi.fn(() => Promise.resolve("ok"));
+    session.setPanelTools({
+      instructions: "test",
+      tools: [
+        "project_status",
+        "start_session",
+        "finish_task",
+        "write_objective",
+        "message_project",
+      ].map((name) => ({ name, shape: {}, description: name, handler })),
+    });
+    await session.send("hi");
+    const tools = server.sent("thread/start")[0].dynamicTools;
+    expect(tools).toMatchObject([{ tools: [{ name: "project_status" }] }]);
+    for (const tool of ["finish_task", "start_session", "message_project", "write_objective"]) {
+      expect(
+        await server.request("item/tool/call", {
+          namespace: "panel",
+          threadId: "thr_1",
+          tool,
+          arguments: {},
+        }),
+      ).toMatchObject({ success: false });
+    }
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("restricts worker launches to Codex in the same workspace", async () => {
+    const { session } = makeSession();
+    const handler = vi.fn(() => Promise.resolve("ok"));
+    session.setPanelTools({
+      instructions: "test",
+      tools: [
+        {
+          name: "start_session",
+          description: "",
+          shape: { cwd: z.string(), model: z.string().optional() },
+          handler,
+        },
+      ],
+    });
+    await session.send("hi");
+    const call = (args: object) =>
+      server.request("item/tool/call", {
+        namespace: "panel",
+        threadId: "thr_1",
+        tool: "start_session",
+        arguments: args,
+      });
+    expect(await call({ cwd: "../outside" })).toMatchObject({ success: false });
+    expect(await call({ cwd: ".", model: "claude-opus-5-5" })).toMatchObject({ success: false });
+    expect(await call({ cwd: "." })).toMatchObject({ success: true });
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(handler).toHaveBeenCalledWith({ cwd: "/tmp", model: "gpt-6-astra" });
+  });
+
+  it("declares the panel tools when the thread starts and answers their calls", async () => {
+    const { session } = makeSession({}, "danger-full-access");
     session.setPanelTools(
       echoTools((args) =>
         args.text === "boom"
@@ -164,6 +326,7 @@ describe("codex app-server session", () => {
     );
     await session.send("hi");
     const [start] = server.sent("thread/start");
+    expect(start.sandbox).toBe("danger-full-access");
     expect(start.developerInstructions).toBe("You are a session of the project.");
     expect(start.dynamicTools).toEqual([
       {
@@ -226,11 +389,12 @@ describe("codex app-server session", () => {
     expect(start).toMatchObject({
       model: "gpt-6.3-astra",
       serviceTier: "default",
-      sandbox: "danger-full-access",
+      sandbox: "workspace-write",
       approvalPolicy: "never",
       config: { model_context_window: 872_000 },
     });
     const [first, second] = server.sent("turn/start");
+    for (const turn of [first, second]) expect(turn.sandboxPolicy).toEqual(workspacePolicy);
     expect(first).toMatchObject({
       model: "gpt-6.3-astra",
       serviceTier: "default",
@@ -258,7 +422,7 @@ describe("codex app-server session", () => {
     server.handlers["thread/resume"] = (p) => {
       throw new Error(`no rollout found for thread id ${String(p.threadId)}`);
     };
-    server.handlers["thread/start"] = () => ({ thread: { id: "thr_new" } });
+    server.handlers["thread/start"] = (p) => opened(p, "thr_new");
     const session = CodexSession.fromState({
       sessionId: "thr_gone",
       config: { cwd: "/tmp", backend: "codex", model: "gpt-6-astra" },
@@ -448,6 +612,7 @@ describe("codex app-server session", () => {
 
     await flush();
     const turns = server.sent("turn/start");
+    for (const turn of turns) expect(turn.sandboxPolicy).toEqual(workspacePolicy);
     expect(turns).toHaveLength(2);
     expect((turns[1].input as Array<{ text: string }>)[0].text).toMatch(
       /^Continue from where you left off\. The previous turn was interrupted because the selected model was at capacity\./,
@@ -779,7 +944,7 @@ describe("codex session races", () => {
   });
 
   it("answers no tool call from a process it is replacing, and stops its subagents' cards", async () => {
-    const { session, events } = makeSession();
+    const { session, events } = makeSession({}, "danger-full-access");
     session.setPanelTools(echoTools(() => Promise.resolve("ran")));
     await session.send("hi");
     server.startTurn();

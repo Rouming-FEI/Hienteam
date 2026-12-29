@@ -15,6 +15,8 @@ import {
   agentMessages,
 } from "./harness";
 
+const NativeDate = Date;
+
 // Every <backend>/<name>.ts is one recorded interaction. The fixture's own
 // verify() states why it exists; the pinned transcript catches everything
 // else; the client aggregation must agree with the server's.
@@ -23,8 +25,31 @@ for (const backend of ["claude", "codex", "cursor", "agy"] as Backend[]) {
   if (names.length === 0) continue;
   const fixtures = await Promise.all(names.map((n) => loadFixture(backend, n)));
   describe(backend, () => {
-    beforeEach(() => vi.useFakeTimers({ toFake: ["Date"] }));
-    afterEach(() => vi.useRealTimers());
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      // The recordings use en-US timestamps. The suite already pins TZ to UTC.
+      vi.spyOn(Date.prototype, "toLocaleTimeString").mockImplementation(function (
+        this: Date,
+        locales,
+        options,
+      ) {
+        return new NativeDate(this.getTime()).toLocaleTimeString(
+          Array.isArray(locales) && !locales.length ? "en-US" : (locales ?? "en-US"),
+          options,
+        );
+      });
+      vi.spyOn(Date.prototype, "toLocaleString").mockImplementation(function (
+        this: Date,
+        locales,
+        options,
+      ) {
+        return new NativeDate(this.getTime()).toLocaleString(locales ?? "en-US", options);
+      });
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    });
     names.forEach((name, i) => {
       const fixture = fixtures[i];
       it(`${name}: ${fixture.description}`, async () => {

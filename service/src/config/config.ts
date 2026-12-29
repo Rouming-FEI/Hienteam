@@ -6,6 +6,9 @@ export interface ServerConfig {
   remote_uploads_url?: string;
 }
 
+export type CodexSandbox = "read-only" | "workspace-write" | "danger-full-access";
+export const DEFAULT_CODEX_SANDBOX: CodexSandbox = "workspace-write";
+
 export interface WorkspaceConfig {
   // Workspaces idle for this long are archived automatically: their messages
   // leave memory, idle CLI processes are shut down and the sidebar folds them
@@ -102,6 +105,7 @@ export interface BrowserConfig {
 
 export interface AppConfig {
   server: ServerConfig;
+  codex: { sandbox: CodexSandbox };
   workspace: WorkspaceConfig;
   auth: AuthConfig | null;
   accounts: Record<string, AccountConfig>;
@@ -147,6 +151,19 @@ export function loadConfig(baseDir: string, env: NodeJS.ProcessEnv = process.env
   const server: ServerConfig = {
     remote_uploads_url: (serverSection?.remote_uploads_url as string) || undefined,
   };
+
+  const codex = parsed.codex as Record<string, unknown> | undefined;
+  if (codex !== undefined && (!codex || typeof codex !== "object" || Array.isArray(codex))) {
+    throw new Error("[codex] must be a table");
+  }
+  const sandbox = codex?.sandbox ?? DEFAULT_CODEX_SANDBOX;
+  if (
+    sandbox !== "read-only" &&
+    sandbox !== "workspace-write" &&
+    sandbox !== "danger-full-access"
+  ) {
+    throw new Error("[codex] sandbox must be read-only, workspace-write or danger-full-access");
+  }
 
   const wsSection = parsed.workspace as Record<string, unknown> | undefined;
   const archiveDays = wsSection?.archive_after_days;
@@ -350,6 +367,7 @@ export function loadConfig(baseDir: string, env: NodeJS.ProcessEnv = process.env
 
   return {
     server,
+    codex: { sandbox },
     workspace,
     auth,
     hosts,

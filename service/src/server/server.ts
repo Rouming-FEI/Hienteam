@@ -235,7 +235,7 @@ export class Server {
   private initHosts(): HostRegistry {
     const registry = new HostRegistry();
     for (const [id, cfg] of Object.entries(this.config.hosts)) {
-      registry.register(new LocalHost(id, cfg.label));
+      registry.register(new LocalHost(id, cfg.label, this.config.codex.sandbox));
     }
     console.log(
       `Hosts: ${registry

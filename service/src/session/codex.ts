@@ -15,7 +15,6 @@ import {
   AppServerClient,
   RpcRequestError,
   spawnAppServer,
-  type CodexThread,
   type CodexTurn,
   type DynamicToolCallParams,
   type DynamicToolCallResponse,
@@ -27,6 +26,8 @@ import {
   type TurnError,
 } from "./codex-rpc";
 import type { PanelToolset } from "../project/tools";
+import { type CodexSandbox, DEFAULT_CODEX_SANDBOX } from "../config/config";
+import { checkedThread, scopedTools, turnSandbox, type ThreadAccess } from "./codex-policy";
 import {
   codexContextWindow,
   codexFastTier,
@@ -125,7 +126,10 @@ export class CodexSession extends EventEmitter {
     { description: string; startedAt: number; lastText: string; done: boolean }
   >();
 
-  constructor(config: SessionConfig) {
+  constructor(
+    config: SessionConfig,
+    private readonly sandbox: CodexSandbox = DEFAULT_CODEX_SANDBOX,
+  ) {
     super();
     this.config = config;
   }
@@ -180,7 +184,7 @@ export class CodexSession extends EventEmitter {
   // and instructions are fixed when it starts: codex keeps both in the
   // thread (its rollout) and resumes with them.
   setPanelTools(tools: PanelToolset | null): void {
-    this.panelTools = tools;
+    this.panelTools = scopedTools(tools, this.sandbox, this.config);
   }
 
   // What of the provider env is codex's: the server's carries other
@@ -226,6 +230,7 @@ export class CodexSession extends EventEmitter {
 
   private async open(): Promise<AppServerClient> {
     const key = this.launchKey();
+    let verified = false;
     const transport =
       CodexSession.hooks?.transport?.(this) ??
       spawnAppServer({ cwd: this.config.cwd, env: this.env() });
@@ -235,7 +240,7 @@ export class CodexSession extends EventEmitter {
       },
       // A process being shut down calls no panel tool any more.
       request: (method, params) =>
-        client === this.client
+        client === this.client && verified
           ? this.onRequest(method, params)
           : Promise.reject(new Error("This session's app-server is shutting down.")),
       close: (reason) => this.onClose(client, reason),
@@ -246,6 +251,7 @@ export class CodexSession extends EventEmitter {
       const threadId = await this.openThread(client);
       if (client !== this.client) throw new Error("The app-server was replaced while starting.");
       this.sessionId = threadId;
+      verified = true;
     } catch (e) {
       if (this.client === client) this.client = null;
       client.close();
@@ -260,23 +266,34 @@ export class CodexSession extends EventEmitter {
     const window = model ? codexContextWindow(model) : null;
     return {
       cwd: this.config.cwd,
+      runtimeWorkspaceRoots: [this.config.cwd],
       ...(model && { model: codexModelId(model) }),
-      sandbox: "danger-full-access",
+      sandbox: this.sandbox,
       approvalPolicy: "never",
       serviceTier: this.serviceTier(),
-      ...(window && { config: { model_context_window: window } }),
+      config: {
+        ...(window && { model_context_window: window }),
+        ...(this.sandbox === "workspace-write" && {
+          sandbox_workspace_write: {
+            writable_roots: [],
+            network_access: false,
+            exclude_tmpdir_env_var: true,
+            exclude_slash_tmp: true,
+          },
+        }),
+      },
     };
   }
 
   private async openThread(client: AppServerClient): Promise<string> {
     if (this.sessionId) {
       try {
-        await client.request("thread/resume", {
+        const resumed = await client.request<ThreadAccess>("thread/resume", {
           threadId: this.sessionId,
           ...this.threadParams(),
           excludeTurns: true,
         });
-        return this.sessionId;
+        return checkedThread(resumed, this.sandbox, this.config.cwd, this.sessionId);
       } catch (e) {
         if (!(e instanceof RpcRequestError) || !THREAD_GONE.test(e.message)) throw e;
         this.emit("event", {
@@ -287,14 +304,14 @@ export class CodexSession extends EventEmitter {
       }
     }
     this.context = undefined;
-    const res = await client.request<{ thread: CodexThread }>("thread/start", {
+    const res = await client.request<ThreadAccess>("thread/start", {
       ...this.threadParams(),
       ...(this.panelTools && {
         developerInstructions: this.panelTools.instructions,
         dynamicTools: [this.panelNamespace(this.panelTools)],
       }),
     });
-    return res.thread.id;
+    return checkedThread(res, this.sandbox, this.config.cwd);
   }
 
   private panelNamespace(tools: PanelToolset): Record<string, unknown> {
@@ -318,6 +335,9 @@ export class CodexSession extends EventEmitter {
   private turnParams(): Record<string, unknown> {
     const model = this.config.model;
     return {
+      approvalPolicy: "never",
+      sandboxPolicy: turnSandbox(this.sandbox),
+      runtimeWorkspaceRoots: [this.config.cwd],
       ...(model && { model: codexModelId(model) }),
       ...(this.config.effort && { effort: this.config.effort }),
       serviceTier: this.serviceTier(),
@@ -610,6 +630,15 @@ export class CodexSession extends EventEmitter {
   }
 
   private onRequest(method: string, params: Record<string, unknown>): Promise<unknown> {
+    if (
+      method === "item/commandExecution/requestApproval" ||
+      method === "item/fileChange/requestApproval"
+    )
+      return Promise.resolve({ decision: "decline" });
+    if (method === "item/permissions/requestApproval")
+      return Promise.resolve({ permissions: {}, scope: "turn" });
+    if (method === "execCommandApproval" || method === "applyPatchApproval")
+      return Promise.resolve({ decision: "abort" });
     if (method === "item/tool/call")
       return this.callTool(params as unknown as DynamicToolCallParams);
     return Promise.reject(new Error(`agent-team does not answer ${method}`));
@@ -993,8 +1022,8 @@ export class CodexSession extends EventEmitter {
     };
   }
 
-  static fromState(state: SessionState): CodexSession {
-    const session = new CodexSession(state.config);
+  static fromState(state: SessionState, sandbox?: CodexSandbox): CodexSession {
+    const session = new CodexSession(state.config, sandbox);
     session.sessionId = state.sessionId;
     session.usage = { ...state.usage };
     return session;
