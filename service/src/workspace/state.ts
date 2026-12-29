@@ -152,7 +152,6 @@ export function deleteWorkspaceState(baseDir: string, workspaceId: string): void
   fs.rmSync(metaPath(baseDir, workspaceId), { force: true });
   const logs = path.join(dataRoot(baseDir), LOGS_DIR, workspaceId);
   fs.rmSync(logs, { recursive: true, force: true });
-  ensuredLogDirs.delete(logs);
   unreadable.get(path.resolve(indexPath(baseDir)))?.delete(workspaceId);
 }
 
@@ -312,19 +311,6 @@ function stripProviderEnv(ws: WorkspaceState): number {
 // think or a stalled request.
 export function isLoggedEvent(event: StreamEvent): boolean {
   return event.kind !== "thinking_delta" || !event.content;
-}
-
-// appendLog runs on every stream event; only stat the directory once per workspace.
-const ensuredLogDirs = new Set<string>();
-
-export function appendLog(baseDir: string, workspaceId: string, entry: unknown): void {
-  const dir = path.join(dataRoot(baseDir), LOGS_DIR, workspaceId);
-  if (!ensuredLogDirs.has(dir)) {
-    ensureDir(dir);
-    ensuredLogDirs.add(dir);
-  }
-  const file = path.join(dir, "stream.jsonl");
-  fs.appendFileSync(file, JSON.stringify(entry) + "\n");
 }
 
 // Small runtime settings persisted outside config.toml (which stays

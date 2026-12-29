@@ -3,9 +3,12 @@ import type { AddressInfo } from "net";
 import * as os from "os";
 import * as fs from "fs";
 import * as path from "path";
-import { execFile, spawn } from "child_process";
-import { promisify } from "util";
+import { spawn } from "child_process";
 import { WebSocketServer, WebSocket } from "ws";
+import type { ServerMessage, SystemStatusMessage } from "../../../shared/protocol/server";
+import { WorkspacePersistence } from "./persistence";
+import { StreamLog } from "../workspace/stream-log";
+import { RuntimeMonitor } from "./health";
 import {
   Workspace,
   WorkspaceCallbacks,
@@ -13,15 +16,12 @@ import {
   type WorkspaceInfo,
 } from "../workspace/workspace";
 import {
-  saveWorkspace,
   deleteWorkspaceState,
-  saveIndex,
   loadAll,
   loadWorkspaceMessages,
   historyFile,
   historyIndexFile,
   closeHistory,
-  appendLog,
   isLoggedEvent,
   loadSettings,
   saveSettings,
@@ -41,13 +41,13 @@ import {
   backendForModel,
   effortLevelsForModel,
 } from "../config/presets";
-import { CommandInfo, StreamEvent } from "../session/claude";
+import type { CommandInfo } from "../session/claude";
 import { HostRegistry, LocalHost } from "../session/host";
 import { DemoHost } from "../session/demo";
-import { completeDirs, resolveWorkspacePath } from "../repo/dirs";
+import { resolveWorkspacePath } from "../repo/dirs";
 import { GitScanner } from "../repo/scanner";
 import { HistoryService, sidebarHits, type SearchHit } from "../workspace/history-service";
-import { summarizeMessages } from "../workspace/summary";
+import { SocketRouter, stripEventsInnerEvents } from "./socket-router";
 import { ProjectManager, type ProjectHost } from "../project/manager";
 import { BrowserController } from "../browser/setup";
 import { Auth, listenHost, sameAuth, validateAccess } from "./auth";
@@ -57,30 +57,8 @@ import { QuotaMonitor } from "./quota";
 import { SystemMonitor } from "./system";
 import { buildWorkspaceVoiceContext } from "./voice";
 
-function stripEventsInnerEvents(events: StreamEvent[]): StreamEvent[] {
-  return events.map((e) => {
-    if (!e.subagent?.events?.length) return e;
-    return {
-      ...e,
-      subagent: { ...e.subagent, eventCount: e.subagent.events.length, events: undefined },
-    };
-  });
-}
-
-const execFileAsync = promisify(execFile);
-
 // Protocol-level ping cadence; a client that misses one round is dropped.
 const HEARTBEAT_INTERVAL_MS = 30_000;
-const DEMO_MESSAGES = new Set([
-  "load_messages",
-  "load_message_details",
-  "load_subagent_events",
-  "mark_seen",
-  "send_message",
-  "cancel_queued",
-  "search",
-  "ping",
-]);
 
 export class Server {
   private httpServer: http.Server;
@@ -95,8 +73,11 @@ export class Server {
   private statusTimer: ReturnType<typeof setInterval> | null = null;
   private branchTimer: ReturnType<typeof setInterval> | null = null;
   private commands: CommandInfo[] = mergeLocalCommands([]);
-  private persistTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  private sendOrder = new Map<string, Promise<void>>();
+  private readonly persistence: WorkspacePersistence;
+  private readonly logs: StreamLog;
+  private readonly monitor: RuntimeMonitor;
+  private readonly viewing = new Map<WebSocket, string>();
+  private readonly sockets: SocketRouter;
   private uploadsDir: string;
   private hostRegistry: HostRegistry;
   private quotaTimer: ReturnType<typeof setInterval> | null = null;
@@ -129,6 +110,14 @@ export class Server {
     this.config = loadConfig(baseDir, options.demo ? {} : process.env);
     validateAccess(this.host, this.config.auth);
     this.history = new HistoryService(historyIndexFile(baseDir), historyFile(baseDir));
+    this.monitor = new RuntimeMonitor(baseDir);
+    this.logs = new StreamLog(baseDir, () => this.config.server);
+    this.persistence = new WorkspacePersistence(
+      baseDir,
+      this.workspaces,
+      () => this.history.changed(),
+      () => this.broadcastSystemStatus(),
+    );
     this.uploadsDir = path.join(baseDir, "uploads");
     if (!fs.existsSync(this.uploadsDir)) fs.mkdirSync(this.uploadsDir, { recursive: true });
     const settings = loadSettings(baseDir);
@@ -151,13 +140,56 @@ export class Server {
       () => [...this.workspaces.values()].filter((w) => !w.isArchived),
       (w) =>
         this.broadcastUI({ type: "workspace_git_update", workspaceId: w.id, git: w.git, pr: w.pr }),
-      { checkPullRequests: !options.demo },
+      {
+        checkPullRequests: !options.demo,
+        intervalMs: (workspace) => {
+          for (const agent of workspace.agents.values()) if (agent.session.isRunning) return 0;
+          if (!this.uiClients.size) return 300_000;
+          for (const id of this.viewing.values()) if (workspace.id === id) return 0;
+          return Date.now() - workspace.lastActivityAt < 3600_000 ? 15_000 : 60_000;
+        },
+      },
     );
     this.projects = new ProjectManager(
       baseDir,
       this.projectHost(),
       options.demo ? [] : this.config.reviewChecks,
     );
+    this.sockets = new SocketRouter({
+      demo: options.demo,
+      projects: this.projects,
+      workspaces: this.workspaces,
+      uploadsDir: this.uploadsDir,
+      remoteUploads: () => this.config.server.remote_uploads_url,
+      ensureLoaded: (w, notify) => this.ensureLoaded(w, notify),
+      unarchive: (w) => this.unarchiveWorkspace(w),
+      persist: (id) => this.persistence.schedule(id),
+      reply: (ws, msg) => this.sendJson(ws, msg),
+      broadcast: (msg) => this.broadcastUI(msg),
+      viewWorkspace: (ws, id, refresh) => this.viewWorkspace(ws, id, refresh),
+      createWorkspace: (ws, msg) =>
+        this.createWorkspace(ws, msg.name, msg.path, msg.hostId, msg.projectName),
+      createProject: (ws, msg) => this.createProject(ws, msg.name, msg.path, msg.model),
+      deleteWorkspace: (id) => this.deleteWorkspace(id),
+      archiveWorkspace: (id) => this.archiveWorkspace(id, false),
+      addAgent: (ws, msg) =>
+        this.addAgent(
+          ws,
+          msg.workspaceId,
+          msg.name,
+          msg.model,
+          msg.avatar,
+          msg.color,
+          msg.permissionMode,
+          msg.account,
+          msg.effort || undefined,
+        ),
+      removeAgent: (id, agentId) => this.removeAgent(id, agentId),
+      abortAgent: (id, agentId) => this.abortAgent(id, agentId),
+      setDefaultAccount: (ws, account) => this.setDefaultAccount(ws, account),
+      search: (query) => this.search(query),
+      restartServer: () => this.restartServer(),
+    });
     if (!options.demo) {
       this.browser = new BrowserController(baseDir, {
         skipGlobalSideEffects: Boolean(process.env.VITEST),
@@ -218,6 +250,7 @@ export class Server {
       },
       demo: options.demo,
       reviews: this.projects.reviews,
+      exportPending: () => this.persistence.exportPending(),
       changeTask: async (request) =>
         request.action === "collaboration"
           ? {
@@ -296,8 +329,37 @@ export class Server {
     if (!this.options.demo && this.uiClients.size > 0) this.quota.refreshIfStale();
   }
 
-  private getSystemStatus(): Record<string, unknown> {
-    return { type: "system_status", ...this.system.snapshot(), quota: this.quota.entries };
+  private viewWorkspace(ws: WebSocket, id: string | null, refresh = false): void {
+    const workspace = id && this.workspaces.get(id);
+    if (!workspace || workspace.isArchived) {
+      this.viewing.delete(ws);
+      return;
+    }
+    this.viewing.set(ws, workspace.id);
+    if (refresh) this.git.requestPrRefresh(workspace.cwd);
+    void this.git.scan();
+  }
+
+  private getSystemStatus(): SystemStatusMessage {
+    return {
+      type: "system_status",
+      ...this.system.snapshot(),
+      quota: this.quota.entries,
+      health: {
+        ...this.monitor.snapshot(
+          this.config,
+          this.workspaces.values(),
+          this.startTimers.size,
+          this.options.demo,
+        ),
+        connections: this.uiClients.size,
+        build: this.http.buildId(),
+        saves: this.persistence.status(),
+        index: this.history.status(),
+        git: this.git.stats,
+        logs: this.logs.stats,
+      },
+    };
   }
 
   private broadcastSystemStatus(): void {
@@ -319,11 +381,11 @@ export class Server {
     return false;
   }
 
-  private sendJson(ws: WebSocket, msg: unknown): void {
+  private sendJson(ws: WebSocket, msg: ServerMessage): void {
     if (this.activeClient(ws)) ws.send(JSON.stringify(msg));
   }
 
-  private broadcastUI(msg: unknown): void {
+  private broadcastUI(msg: ServerMessage): void {
     const data = JSON.stringify(msg);
     for (const ws of this.uiClients.keys()) {
       if (this.activeClient(ws)) ws.send(data);
@@ -353,26 +415,19 @@ export class Server {
 
     ws.on("message", (raw) => {
       if (!this.activeClient(ws)) return;
-      try {
-        const buf = Buffer.isBuffer(raw)
-          ? raw
-          : Array.isArray(raw)
-            ? Buffer.concat(raw)
-            : Buffer.from(raw);
-        const msg = JSON.parse(buf.toString()) as Record<string, unknown>;
-        this.handleMessage(ws, msg);
-      } catch (e) {
-        this.sendJson(ws, { type: "error", message: `Invalid message: ${String(e)}` });
-      }
+      this.sockets.receive(ws, raw);
     });
 
     ws.on("close", () => {
       this.uiClients.delete(ws);
+      this.viewing.delete(ws);
+      this.sockets.inputs.disconnect(ws);
     });
 
     this.projects.showAllAwaiting();
     this.sendJson(ws, {
       type: "init",
+      capabilities: { messageReceipts: true, viewWorkspace: true },
       buildId: this.http.socketBuild(req),
       workspaces: [...this.workspaces.values()].map((w) => this.listInfo(w)),
       config: {
@@ -392,321 +447,6 @@ export class Server {
     });
     this.sendJson(ws, this.getSystemStatus());
     this.refreshQuotaIfStale();
-  }
-
-  private handleMessage(ws: WebSocket, msg: Record<string, unknown>): void {
-    if (
-      this.options.demo &&
-      (!DEMO_MESSAGES.has(String(msg.type)) || (msg.images as unknown[] | undefined)?.length)
-    ) {
-      this.sendJson(ws, { type: "error", message: "本地演示仅支持浏览项目和文字会话。" });
-      return;
-    }
-    switch (msg.type) {
-      case "load_messages": {
-        const workspace = this.workspaces.get(msg.workspaceId as string);
-        if (workspace && this.ensureLoaded(workspace)) {
-          const before = (msg.before as number) ?? Infinity;
-          const limit = Math.min((msg.limit as number) ?? 50, 200);
-          const all = workspace.getMessages();
-          const older = before === Infinity ? all : all.filter((m) => m.timestamp < before);
-          // A prompt and its reply often share a millisecond, and the client
-          // only knows the oldest message it has, not which of its same-ms
-          // neighbours it has: send all of them on top of the page (the client
-          // drops duplicates by id).
-          const tied = before === Infinity ? [] : all.filter((m) => m.timestamp === before);
-          const page = [...older.slice(-limit), ...tied];
-          this.sendJson(ws, {
-            type: "workspace_messages",
-            workspaceId: workspace.id,
-            messages: summarizeMessages(page),
-            hasMore: older.length > limit,
-            // Echoed so the client can tell an older page from a resync of
-            // the newest one (the latter replaces, the former prepends).
-            before: before === Infinity ? null : before,
-          });
-        }
-        return;
-      }
-
-      case "load_message_details": {
-        const workspace = this.workspaces.get(msg.workspaceId as string);
-        if (!workspace || !this.ensureLoaded(workspace)) return;
-        const message = workspace.getMessages().find((m) => m.id === msg.messageId);
-        if (!message) return;
-        this.sendJson(ws, {
-          type: "message_details",
-          workspaceId: workspace.id,
-          messageId: message.id,
-          events: stripEventsInnerEvents(message.events ?? []),
-        });
-        return;
-      }
-
-      case "load_subagent_events": {
-        const workspace = this.workspaces.get(msg.workspaceId as string);
-        if (workspace && this.ensureLoaded(workspace)) {
-          const message = workspace.getMessages().find((m) => m.id === msg.messageId);
-          const ev = message?.events?.find((e) => e.subagent?.taskId === msg.taskId);
-          this.sendJson(ws, {
-            type: "subagent_events",
-            workspaceId: msg.workspaceId,
-            messageId: msg.messageId,
-            taskId: msg.taskId,
-            events: ev?.subagent?.events ?? [],
-          });
-        }
-        return;
-      }
-
-      case "create_workspace":
-        this.createWorkspace(
-          ws,
-          msg.name as string,
-          msg.path as string,
-          msg.hostId as string | undefined,
-          msg.projectName as string | undefined,
-        );
-        return;
-
-      case "create_project":
-        this.createProject(
-          ws,
-          msg.name as string,
-          msg.path as string,
-          msg.model as string | undefined,
-        );
-        return;
-
-      case "rename_project":
-        this.projectAction(ws, () =>
-          this.projects.rename(msg.projectId as string, msg.name as string),
-        );
-        return;
-
-      case "delete_project":
-        this.projectAction(ws, () => this.projects.delete(msg.projectId as string));
-        return;
-
-      case "list_dirs":
-        this.sendJson(ws, {
-          type: "dirs",
-          prefix: msg.prefix,
-          dirs: completeDirs((msg.prefix as string) ?? ""),
-        });
-        return;
-
-      case "search": {
-        const query = (msg.query as string) ?? "";
-        this.search(query)
-          .catch((e: unknown) => {
-            console.error("[search]", e);
-            return [];
-          })
-          .then((hits) => this.sendJson(ws, { type: "search_results", query, hits }))
-          .catch(() => {});
-        return;
-      }
-
-      case "delete_workspace":
-        this.deleteWorkspace(msg.workspaceId as string);
-        return;
-
-      case "add_agent":
-        this.addAgent(
-          ws,
-          msg.workspaceId as string,
-          msg.name as string,
-          msg.model as string,
-          msg.avatar as string,
-          msg.color as string,
-          msg.permissionMode as string | undefined,
-          msg.account as string | undefined,
-          (msg.effort as string | undefined) || undefined,
-        );
-        return;
-
-      case "remove_agent":
-        this.removeAgent(msg.workspaceId as string, msg.agentId as string);
-        return;
-
-      case "send_message": {
-        const rawImages = msg.images as Array<{ name: string; url: string }> | undefined;
-        const images = rawImages?.length
-          ? rawImages.map((img) => ({
-              name: img.name,
-              url: img.url,
-              path: path.join(this.uploadsDir, path.basename(img.url)),
-            }))
-          : undefined;
-        const quote = msg.quote as
-          { messageId: string; agentId: string | null; content: string } | undefined;
-        this.submitInput(
-          msg.workspaceId as string,
-          (workspace) =>
-            workspace.sendMessage(
-              msg.content as string,
-              msg.target as string | undefined,
-              images,
-              quote,
-            ),
-          images?.filter((img) => !fs.existsSync(img.path)),
-        );
-        return;
-      }
-
-      case "abort":
-        this.abortAgent(msg.workspaceId as string, msg.agentId as string | undefined);
-        return;
-
-      // Stop the running turn only; background tasks and wake-ups go on.
-      case "interrupt": {
-        const workspace = this.workspaces.get(msg.workspaceId as string);
-        const agentId = msg.agentId as string | undefined;
-        if (!workspace) return;
-        void (agentId ? workspace.interruptAgent(agentId) : workspace.interruptAll()).catch(
-          (e: unknown) =>
-            this.sendJson(ws, {
-              type: "error",
-              message: `Stop failed: ${e instanceof Error ? e.message : String(e)}`,
-            }),
-        );
-        return;
-      }
-
-      case "cancel_wakeup": {
-        const workspace = this.workspaces.get(msg.workspaceId as string);
-        const refused = workspace
-          ? workspace.cancelWake(msg.agentId as string)
-          : "No wake-up to cancel";
-        if (refused) this.sendJson(ws, { type: "error", message: refused });
-        return;
-      }
-
-      // A client showed the session: its messages are read on every device.
-      case "mark_seen": {
-        const workspace = this.workspaces.get(msg.workspaceId as string);
-        if (!workspace) return;
-        if (workspace.unseen) {
-          workspace.unseen = 0;
-          this.persistWorkspace(workspace.id);
-        }
-        this.broadcastUI({ type: "workspace_seen", workspaceId: workspace.id });
-        return;
-      }
-
-      case "set_default_account":
-        this.setDefaultAccount(ws, (msg.account as string | null) ?? null);
-        return;
-
-      case "archive_workspace":
-        this.archiveWorkspace(msg.workspaceId as string, false);
-        return;
-
-      case "unarchive_workspace": {
-        const workspace = this.workspaces.get(msg.workspaceId as string);
-        if (workspace) this.unarchiveWorkspace(workspace);
-        return;
-      }
-
-      case "purge_archived": {
-        // One project's archived sessions, those in no project (null), or
-        // every one (no projectId). A project goes with its lead: only an
-        // explicit delete does that.
-        const scope = msg.projectId as string | null | undefined;
-        for (const w of [...this.workspaces.values()]) {
-          if (!w.isArchived) continue;
-          const link = w.projectLink && this.projects.get(w.projectLink.projectId) && w.projectLink;
-          if (scope === null && link) continue;
-          if (scope && link?.projectId !== scope) continue;
-          if (link?.role === "lead") continue;
-          this.deleteWorkspace(w.id);
-        }
-        return;
-      }
-
-      case "archive_project":
-        this.projectAction(ws, () =>
-          this.projects.setArchived(msg.projectId as string, msg.archived !== false),
-        );
-        return;
-
-      case "set_reporting":
-        this.projectAction(ws, () =>
-          this.projects.setReporting(msg.workspaceId as string, msg.reports === true),
-        );
-        return;
-
-      case "cancel_queued": {
-        const workspace = this.workspaces.get(msg.workspaceId as string);
-        if (!workspace || !this.ensureLoaded(workspace)) return;
-        if (workspace.cancelQueued(msg.messageId as string)) {
-          this.persistWorkspace(workspace.id);
-          this.broadcastUI({
-            type: "message_removed",
-            workspaceId: workspace.id,
-            messageId: msg.messageId,
-          });
-        }
-        return;
-      }
-
-      case "debug_rate_limit": {
-        if (process.env.AGENT_TEAM_DEBUG !== "1") return;
-        const workspace = this.workspaces.get(msg.workspaceId as string);
-        const entry = workspace?.agents.get(msg.agentId as string);
-        entry?.session.simulateRateLimit?.({
-          rateLimitType: msg.rateLimitType as string | undefined,
-          resetsAt: msg.resetsAt as number | undefined,
-        });
-        return;
-      }
-
-      case "cancel_subagent": {
-        const workspace = this.workspaces.get(msg.workspaceId as string);
-        if (!workspace) {
-          this.sendJson(ws, { type: "error", message: "Workspace not found" });
-          return;
-        }
-        try {
-          workspace.cancelSubagent(msg.agentId as string, msg.taskId as string);
-        } catch (e) {
-          this.sendJson(ws, {
-            type: "error",
-            message: `${e instanceof Error ? e.message : String(e)}`,
-          });
-        }
-        return;
-      }
-
-      case "clear_context": {
-        const workspace = this.workspaces.get(msg.workspaceId as string);
-        if (workspace) {
-          workspace.clearContext(msg.agentId as string);
-          this.persistWorkspace(workspace.id);
-        }
-        return;
-      }
-
-      case "forward_message":
-        this.submitInput(msg.workspaceId as string, (workspace) =>
-          workspace.forwardMessage(msg.messageId as string, msg.targetAgentId as string),
-        );
-        return;
-
-      case "restart_server":
-        this.restartServer();
-        return;
-
-      // Application-level liveness probe: browsers cannot see ws ping/pong
-      // frames, so the client sends its own and expects a reply.
-      case "ping":
-        this.sendJson(ws, { type: "pong" });
-        return;
-
-      default:
-        this.sendJson(ws, { type: "error", message: `Unknown message type: ${String(msg.type)}` });
-    }
   }
 
   private createWorkspace(
@@ -761,10 +501,11 @@ export class Server {
     workspace.projectLink = projectLink;
     this.workspaces.set(id, workspace);
     try {
-      this.persistWorkspaceNow(id);
-      this.persistIndex();
+      this.persistence.flush(id);
+      this.persistence.saveIndex();
     } catch (e) {
       this.workspaces.delete(id);
+      this.persistence.forget(id);
       workspace.dispose();
       throw e;
     }
@@ -791,13 +532,12 @@ export class Server {
     if (!ws) return;
     for (const id of ws.agents.keys()) this.cancelStart(workspaceId, id);
     ws.dispose();
-    const timer = this.persistTimers.get(workspaceId);
-    if (timer) clearTimeout(timer);
-    this.persistTimers.delete(workspaceId);
+    this.persistence.forget(workspaceId);
+    this.logs.discard(workspaceId);
     this.workspaces.delete(workspaceId);
     deleteWorkspaceState(this.baseDir, workspaceId);
     this.history.changed();
-    this.persistIndex();
+    this.persistence.saveIndex();
     this.broadcastUI({ type: "workspace_deleted", workspaceId });
   }
 
@@ -863,7 +603,7 @@ export class Server {
     );
     const tools = this.projects.toolsFor(workspace);
     if (tools) workspace.agents.get(agent.id)?.session.setPanelTools?.(tools);
-    this.persistWorkspaceNow(workspace.id);
+    this.persistence.flush(workspace.id);
     // With its runtime state (effort, the levels it takes), as agent_updated sends it.
     const entry = workspace.agents.get(agent.id);
     this.broadcastUI({
@@ -929,6 +669,7 @@ export class Server {
           this.config.codex.sandbox !== next.codex.sandbox ||
           JSON.stringify(this.config.reviewChecks) !== JSON.stringify(next.reviewChecks)
         ) {
+          this.monitor.config = "restart";
           this.broadcastUI({
             type: "error",
             message:
@@ -938,11 +679,13 @@ export class Server {
         }
         const changed = !sameAuth(this.config.auth, next.auth);
         this.config = next;
+        this.monitor.config = "loaded";
         if (changed) {
           for (const ws of this.uiClients.keys()) ws.close(1008, "Authentication changed");
           this.uiClients.clear();
         }
       } catch {
+        this.monitor.config = "invalid";
         this.broadcastUI({
           type: "error",
           message:
@@ -997,69 +740,11 @@ export class Server {
     const dropped = workspace.removeAgent(agentId);
     if (!dropped) return;
     this.cancelStart(workspaceId, agentId);
-    this.persistWorkspaceNow(workspaceId);
+    this.persistence.flush(workspaceId);
     for (const messageId of dropped) {
       this.broadcastUI({ type: "message_removed", workspaceId, messageId });
     }
     this.broadcastUI({ type: "agent_removed", workspaceId, agentId });
-  }
-
-  private async fetchRemoteImages(
-    images: Array<{ name: string; url: string; path: string }>,
-  ): Promise<void> {
-    const remoteBase = this.config.server.remote_uploads_url;
-    if (!remoteBase) return;
-    await Promise.all(
-      images.map(async (img) => {
-        const filename = path.basename(img.url);
-        if (!/^[\w.-]+$/.test(filename)) return;
-        const url = `${remoteBase}/${filename}`;
-        try {
-          await execFileAsync(
-            "curl",
-            ["-sfL", "--connect-timeout", "10", "--max-time", "30", "-o", img.path, url],
-            { timeout: 35000 },
-          );
-          console.log(`[fetchRemoteImages] ${url} → ${img.path}`);
-        } catch (e) {
-          console.error(`[fetchRemoteImages] failed to download ${url}:`, e);
-        }
-      }),
-    );
-  }
-
-  private submitInput(
-    workspaceId: string,
-    submit: (workspace: Workspace) => Promise<void>,
-    missing?: Array<{ name: string; url: string; path: string }>,
-  ): void {
-    const post = () => {
-      const workspace = this.workspaces.get(workspaceId);
-      if (!workspace) {
-        this.broadcastUI({ type: "error", message: "Workspace not found" });
-        return;
-      }
-      if (!this.unarchiveWorkspace(workspace)) return;
-      // Serialize downloads and admission, never the model turn itself.
-      void submit(workspace)
-        .catch((error: unknown) => {
-          this.broadcastUI({
-            type: "error",
-            message: error instanceof Error ? error.message : String(error),
-          });
-        })
-        .then(() => this.persistWorkspace(workspaceId));
-    };
-    const previous = this.sendOrder.get(workspaceId);
-    if (!previous && !missing?.length) return post();
-    const next = (previous ?? Promise.resolve()).then(async () => {
-      if (missing?.length) await this.fetchRemoteImages(missing);
-      post();
-    });
-    this.sendOrder.set(workspaceId, next);
-    void next.finally(() => {
-      if (this.sendOrder.get(workspaceId) === next) this.sendOrder.delete(workspaceId);
-    });
   }
 
   private abortAgent(workspaceId: string, agentId?: string): void {
@@ -1073,6 +758,9 @@ export class Server {
   }
 
   private restartServer(): void {
+    if (this.persistence.status().failures.length) {
+      throw new Error("有会话尚未保存，请在保存恢复后重试。");
+    }
     console.log("[restart] Stopping active turns and persisting all state before restart...");
     for (const ws of this.workspaces.values()) {
       try {
@@ -1081,7 +769,16 @@ export class Server {
         console.error(`[restart] ${ws.id}:`, e);
       }
     }
-    this.persistAll();
+    this.logs.flush();
+    try {
+      if (!this.persistence.flushAll(false)) throw new Error("保存会话失败，已取消重启。");
+    } catch (error) {
+      for (const ws of this.workspaces.values()) {
+        ws.cancelRestart();
+        this.resumeQueues(ws, true);
+      }
+      throw error;
+    }
     this.broadcastUI({ type: "error", message: "Server is restarting..." });
 
     const script = `#!/bin/bash
@@ -1101,73 +798,9 @@ systemctl --user restart agent-team-server
     setTimeout(() => process.exit(0), 500);
   }
 
-  private persistWorkspace(workspaceId: string): void {
-    if (this.persistTimers.has(workspaceId)) return;
-    this.persistTimers.set(
-      workspaceId,
-      setTimeout(() => {
-        this.persistTimers.delete(workspaceId);
-        const ws = this.workspaces.get(workspaceId);
-        if (!ws) return;
-        try {
-          this.save(ws);
-        } catch (e) {
-          // A full disk, another process holding the database: the changes
-          // stay marked for the next try.
-          console.error(`[state] ${workspaceId}: not saved, trying again`, e);
-          setTimeout(() => this.persistWorkspace(workspaceId), 5000);
-        }
-      }, 500),
-    );
-  }
-
-  private persistWorkspaceNow(workspaceId: string, all = false): void {
-    const timer = this.persistTimers.get(workspaceId);
-    if (timer) {
-      clearTimeout(timer);
-      this.persistTimers.delete(workspaceId);
-    }
-    const ws = this.workspaces.get(workspaceId);
-    if (ws) this.save(ws, all);
-  }
-
-  // Writes the messages that changed; with `all`, compares every one, which
-  // is done before a history leaves memory.
-  private save(ws: Workspace, all = false): void {
-    const changed = ws.takeChanged();
-    try {
-      if (saveWorkspace(this.baseDir, ws.getState(), all ? "all" : changed)) {
-        this.history.changed();
-      }
-    } catch (e) {
-      ws.touch(changed);
-      throw e;
-    }
-  }
-
   private unload(ws: Workspace): void {
-    this.persistWorkspaceNow(ws.id, true);
+    this.persistence.flush(ws.id, true);
     ws.unloadMessages();
-  }
-
-  private persistIndex(): void {
-    saveIndex(this.baseDir, [...this.workspaces.keys()]);
-  }
-
-  private persistAll(): void {
-    for (const timer of this.persistTimers.values()) clearTimeout(timer);
-    this.persistTimers.clear();
-    for (const ws of this.workspaces.values()) {
-      // An unloaded workspace is persisted whenever it changes (archive,
-      // unarchive); rewriting it here re-read and re-wrote hundreds of MB.
-      if (!ws.messagesLoaded) continue;
-      try {
-        this.save(ws, true);
-      } catch (e) {
-        console.error(`[state] ${ws.id}: not saved`, e);
-      }
-    }
-    this.persistIndex();
   }
 
   private restoreState(): void {
@@ -1182,7 +815,7 @@ systemctl --user restart agent-team-server
       if (workspace.isArchived) workspace.unloadMessages();
       this.workspaces.set(workspace.id, workspace);
       // Turns the stop cut short are written (and searchable) right away.
-      if (workspace.hasChanges()) this.persistWorkspaceNow(workspace.id);
+      if (workspace.hasChanges()) this.persistence.flush(workspace.id);
       const tools = this.projects.toolsFor(workspace);
       if (tools) for (const a of workspace.agents.values()) a.session.setPanelTools?.(tools);
     }
@@ -1252,8 +885,8 @@ systemctl --user restart agent-team-server
       restoreWorkspace: (w) => this.unarchiveWorkspace(w),
       loadWorkspace: (w) => this.ensureLoaded(w),
       history: this.history,
-      persistWorkspace: (w) => this.persistWorkspace(w.id),
-      saveWorkspaceNow: (w) => this.persistWorkspaceNow(w.id),
+      persistWorkspace: (w) => this.persistence.schedule(w.id),
+      saveWorkspaceNow: (w) => this.persistence.flush(w.id),
       workspaceChanged: (w) =>
         this.broadcastUI({ type: "workspace_updated", workspace: this.listInfo(w) }),
       broadcast: (msg) => this.broadcastUI(msg),
@@ -1267,7 +900,7 @@ systemctl --user restart agent-team-server
 
   // False when the history on disk cannot be read; the workspace then stays
   // unloaded so nothing saves an empty history over it.
-  private ensureLoaded(ws: Workspace): boolean {
+  private ensureLoaded(ws: Workspace, notify = true): boolean {
     if (ws.messagesLoaded) return true;
     let recovered = false;
     try {
@@ -1279,13 +912,14 @@ systemctl --user restart agent-team-server
       }
     } catch (e) {
       console.error(`[state] ${ws.id}: history unreadable`, e);
-      this.broadcastUI({
-        type: "error",
-        message: `History of "${ws.name}" could not be read: ${e instanceof Error ? e.message : String(e)}`,
-      });
+      if (notify)
+        this.broadcastUI({
+          type: "error",
+          message: `History of "${ws.name}" could not be read.`,
+        });
       return false;
     }
-    if (ws.hasChanges()) this.persistWorkspace(ws.id);
+    if (ws.hasChanges()) this.persistence.schedule(ws.id);
     if (recovered && !ws.isArchived) {
       this.resumeQueues(ws, false);
       if (ws.isQuiet) this.projects.workerIdle(ws);
@@ -1317,15 +951,26 @@ systemctl --user restart agent-team-server
     ws.settleForArchive();
     for (const id of ws.agents.keys()) this.cancelStart(ws.id, id);
     ws.archivedAt = Date.now();
-    this.unload(ws);
+    try {
+      this.unload(ws);
+    } catch (error) {
+      ws.archivedAt = null;
+      throw error;
+    }
     this.broadcastUI({ type: "workspace_archived", workspaceId: ws.id, archivedAt: ws.archivedAt });
   }
 
   private unarchiveWorkspace(ws: Workspace): boolean {
     if (!this.ensureLoaded(ws)) return false;
     if (!ws.isArchived) return true;
+    const archivedAt = ws.archivedAt;
     ws.archivedAt = null;
-    this.persistWorkspaceNow(ws.id);
+    try {
+      this.persistence.flush(ws.id);
+    } catch {
+      ws.archivedAt = archivedAt;
+      return false;
+    }
     this.broadcastUI({ type: "workspace_unarchived", workspaceId: ws.id });
     try {
       this.projects.restored(ws);
@@ -1338,18 +983,20 @@ systemctl --user restart agent-team-server
   }
 
   private sweepArchives(): void {
+    void this.logs.prune();
     const days = this.config.workspace.archive_after_days;
     if (!days) return;
     const cutoff = Date.now() - days * 86400_000;
     for (const ws of this.workspaces.values()) {
-      if (ws.isArchived) {
-        // Browsing an archived workspace loads its history; let it go again
-        // once nothing is happening there.
-        if (ws.messagesLoaded && ws.isIdle) this.unload(ws);
-        continue;
+      try {
+        if (ws.isArchived) {
+          if (ws.messagesLoaded && ws.isIdle) this.unload(ws);
+        } else if (ws.lastActivityAt <= cutoff && ws.projectLink?.role !== "lead") {
+          this.archiveWorkspace(ws.id, true);
+        }
+      } catch (error) {
+        console.error(`[archive] ${ws.id}: still loaded`, error);
       }
-      if (ws.lastActivityAt > cutoff || ws.projectLink?.role === "lead") continue;
-      this.archiveWorkspace(ws.id, true);
     }
   }
 
@@ -1409,7 +1056,7 @@ systemctl --user restart agent-team-server
         return;
       }
       if (!w.retryLast(agentId)) w.dequeueNext(agentId);
-      this.persistWorkspace(wsId);
+      this.persistence.schedule(wsId);
       this.projects.workerIdle(w);
     });
   }
@@ -1450,7 +1097,7 @@ systemctl --user restart agent-team-server
           ? `⏳ **${agentName}** hit the ${limit} limit — auto-retrying at ${at}.`
           : `⏳ **${agentName}** hit the ${limit} limit — it will be told to carry on at ${at}.`,
       );
-      this.persistWorkspace(wsId);
+      this.persistence.schedule(wsId);
       this.scheduleRetry(wsId, agentId, delay);
       return;
     }
@@ -1493,12 +1140,15 @@ systemctl --user restart agent-team-server
 
   private makeCallbacks(): WorkspaceCallbacks {
     return {
+      restoreForInput: (w) => this.unarchiveWorkspace(w),
       onNewMessage: (wsId, msg) => {
+        if (msg.kind === "agent") this.projects.resources.begin(this.workspaces.get(wsId), msg);
         this.broadcastUI({ type: "new_message", workspaceId: wsId, message: msg });
       },
       onStreamEvent: (wsId, agentMsg, event) => {
+        if (event.kind === "retry") this.projects.resources.retry(agentMsg);
         if (isLoggedEvent(event)) {
-          appendLog(this.baseDir, wsId, { timestamp: Date.now(), messageId: agentMsg.id, event });
+          this.logs.append(wsId, { timestamp: Date.now(), messageId: agentMsg.id, event });
         }
         this.broadcastUI({
           type: "stream_event",
@@ -1508,9 +1158,19 @@ systemctl --user restart agent-team-server
         });
         // A finished message changed later (a background task's end): its
         // turn will not save it.
-        if (agentMsg.status !== "streaming") this.persistWorkspace(wsId);
+        if (agentMsg.status !== "streaming") this.persistence.schedule(wsId);
       },
       onMessageDone: (wsId, msgId, status, content, events, patch) => {
+        const workspace = this.workspaces.get(wsId);
+        if (workspace && (status === "done" || status === "error")) {
+          for (const { currentMsg } of workspace.agents.values()) {
+            if (currentMsg?.id === msgId) {
+              this.projects.resources.finish(currentMsg);
+              if (currentMsg.model) this.monitor.record(currentMsg.model, status === "error");
+              break;
+            }
+          }
+        }
         this.broadcastUI({
           type: "message_done",
           workspaceId: wsId,
@@ -1520,7 +1180,8 @@ systemctl --user restart agent-team-server
           events: events ? stripEventsInnerEvents(events) : undefined,
           ...patch,
         });
-        this.persistWorkspace(wsId);
+        this.logs.flush(wsId);
+        this.persistence.schedule(wsId);
       },
       onAgentBusy: (wsId, agentId) => {
         this.broadcastUI({ type: "agent_busy", workspaceId: wsId, agentId });
@@ -1549,7 +1210,7 @@ systemctl --user restart agent-team-server
         this.broadcastUI({ type: "message_removed", workspaceId: wsId, messageId }),
       onAgentUpdated: (wsId, agent, transient) => {
         this.broadcastUI({ type: "agent_updated", workspaceId: wsId, agent });
-        if (!transient) this.persistWorkspace(wsId);
+        if (!transient) this.persistence.schedule(wsId);
       },
       onAgentActivity: (wsId, agentId, activity) => {
         this.broadcastUI({ type: "agent_activity", workspaceId: wsId, agentId, activity });
@@ -1564,7 +1225,7 @@ systemctl --user restart agent-team-server
         });
       },
       onUnhandled: (wsId, agentId, msg) => {
-        appendLog(this.baseDir, wsId, { timestamp: Date.now(), agentId, unhandled: msg });
+        this.logs.append(wsId, { timestamp: Date.now(), agentId, unhandled: msg });
       },
       sessionEnv: (model, account) => this.sessionEnv(model, account),
       taskCheckIntervalsMs: () =>
@@ -1590,7 +1251,9 @@ systemctl --user restart agent-team-server
         console.error(`[close] ${ws.id}:`, e);
       }
     }
-    this.persistAll();
+    this.monitor.close();
+    this.logs.flush();
+    this.persistence.flushAll(true);
     void this.history.close();
     closeHistory(this.baseDir);
     this.wss.close();

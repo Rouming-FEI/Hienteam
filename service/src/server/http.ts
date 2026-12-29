@@ -35,6 +35,7 @@ interface HttpOptions extends FileSources {
   workspacesOf?: () => WorkspaceMatchInfo[];
   demo?: boolean;
   reviews?: ReviewService;
+  exportPending?: () => unknown[];
   changeTask?: (request: PanelRequest) => { action: string } | Promise<{ action: string }>;
 }
 
@@ -181,6 +182,7 @@ export class HttpHandler {
     if (!publicAsset && !this.auth.isAuthenticated(req)) {
       if (
         ui ||
+        (isProtectedApi && hasUiRequestHeader(req)) ||
         (id !== null &&
           pathname !== "/" &&
           pathname !== "" &&
@@ -224,6 +226,15 @@ export class HttpHandler {
         }),
       );
       return;
+    }
+
+    if (req.method === "GET" && pathname === "/api/unsaved") {
+      if (!hasUiRequestHeader(req)) return json(res, 403, { error: "Missing UI header" });
+      const workspaces = this.options.exportPending?.();
+      if (!workspaces?.length) return json(res, 404, { error: "已无待恢复会话。" });
+      res.setHeader("Cache-Control", "private, no-store");
+      res.setHeader("Content-Disposition", 'attachment; filename="unsaved-conversations.json"');
+      return json(res, 200, { exportedAt: Date.now(), workspaces });
     }
 
     if (req.method === "POST" && (pathname === "/api/review" || pathname === "/api/tasks")) {

@@ -9,6 +9,7 @@ import * as path from "path";
 import { createHash } from "crypto";
 import { DatabaseSync } from "node:sqlite";
 import WebSocket from "ws";
+import type { RuntimeHealth } from "../../../shared/health";
 import type { AgentState, Message, WorkspaceState } from "../../src/workspace/workspace";
 
 vi.mock("../../src/server/quota", () => ({
@@ -200,6 +201,32 @@ function rows(base: string, session: string): Array<Pick<Message, "id" | "status
 }
 
 describe("a real server saving histories", () => {
+  it("notifies connected clients of an unsaved workspace and clears it on a successful retry", async () => {
+    const { base, web, dir } = seed([ws("archived", [msg("a1", "private text", T0)], T0)]);
+    const { frames, send, stop, server } = await start(base, web);
+    const url = `http://127.0.0.1:${await server.listening}/api/unsaved`;
+    const headers = { "X-Agent-Team-UI": "1" };
+    const status = () =>
+      frames.filter((f) => f.type === "system_status").at(-1)?.health as RuntimeHealth | undefined;
+    try {
+      fs.renameSync(dir, dir + ".bak");
+      fs.writeFileSync(dir, "blocked");
+      send({ type: "unarchive_workspace", workspaceId: "archived" });
+      await until(() => status()?.saves.failures[0]?.workspaceId === "archived", "failure alert");
+      expect(JSON.stringify(status())).not.toContain("private text");
+      expect(JSON.stringify(status())).not.toContain(base);
+      expect(await (await fetch(url, { headers })).text()).toContain("private text");
+      fs.unlinkSync(dir);
+      fs.renameSync(dir + ".bak", dir);
+      send({ type: "unarchive_workspace", workspaceId: "archived" });
+      await until(() => status()?.saves.failures.length === 0, "recovery");
+      expect((await fetch(url, { headers })).status).toBe(404);
+      expect(rows(base, "archived")[0].content).toBe("private text");
+    } finally {
+      stop();
+    }
+  });
+
   it("saves a finished message an event changes later (a background task's end)", async () => {
     const { base, web } = seed([ws("ws-a", [msg("a1", "started a task", 1000)])]);
     vi.spyOn(console, "log").mockImplementation(() => {});

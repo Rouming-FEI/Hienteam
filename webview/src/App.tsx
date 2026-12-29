@@ -6,6 +6,7 @@ import { UiBuilds, useUiBuilds } from "./shell/UiBuilds";
 import { PreviewHeaderControl, PreviewsList } from "./shell/PreviewControl";
 import { StatusPopover, type StatusPopoverMode } from "./shell/StatusPopover";
 import { StatusDetails } from "./sidebar/SystemStatusPanel";
+import { SaveWarning } from "./sidebar/RuntimeDetails";
 import { LazyView } from "./shell/LazyView";
 import { SessionLinkContext } from "./chat/messages";
 import { Sidebar } from "./sidebar/Sidebar";
@@ -59,6 +60,7 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
     accounts,
     defaultAccount,
     systemStatus,
+    viewWorkspace,
     renameProject,
     setDefaultAccount,
     archiveProject,
@@ -125,6 +127,15 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
     onDeleteWorkspace,
     onReplayDemo,
   } = useWorkspaceNavigation(server, closeAgentPopover, setNotice, startPage);
+  const visibleId = atHome ? null : activeWsId;
+  const viewGeneration = server.snapshot === "current" ? server.generation : null;
+  useEffect(() => {
+    if (!viewGeneration) return;
+    const report = () => viewWorkspace(document.hidden ? null : visibleId);
+    report();
+    document.addEventListener("visibilitychange", report);
+    return () => document.removeEventListener("visibilitychange", report);
+  }, [viewGeneration, visibleId, viewWorkspace]);
   const openSidebarOverlay = useCallback(() => setSidebarOpen(true), [setSidebarOpen]);
   const closeMobileDrawer = useCallback(() => setSidebarOpen(false), [setSidebarOpen]);
   const toggleSidebarOverlay = useCallback(() => setSidebarOpen((open) => !open), [setSidebarOpen]);
@@ -488,7 +499,10 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
             }}
             onOpenQuickOpen={wb.openQuickOpen}
             refreshTick={wb.diffRefreshSeq}
-            onRefreshChanges={wb.bumpDiffRefresh}
+            onRefreshChanges={() => {
+              wb.bumpDiffRefresh();
+              viewWorkspace(activeWs.id, true);
+            }}
             rememberKnownFiles={wb.rememberKnownFiles}
             style={filesPaneStyle}
           />
@@ -857,6 +871,12 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
       <div className="app" ref={appRef}>
         <UiBuilds builds={builds} />
         <Notices overlays={overlays} server={server} />
+        {!!systemStatus?.health?.saves.failures.length && (
+          <SaveWarning
+            failures={systemStatus.health.saves.failures}
+            nameOf={(id) => workspaces.find((ws) => ws.id === id)?.name ?? id}
+          />
+        )}
         {atHome ? (
           <ProjectHome
             projects={projects}

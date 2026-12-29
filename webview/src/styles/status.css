@@ -267,6 +267,59 @@
 
 /* ---- Status details view ------------------------------------------------ */
 
+.save-warning {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  padding: 8px 14px;
+  background: var(--warning-soft);
+  border-bottom: 1px solid var(--warning);
+  color: var(--warning);
+  font-size: var(--fs-meta);
+}
+.save-warning div {
+  flex: 1;
+  min-width: 0;
+}
+.save-warning strong {
+  display: block;
+}
+.save-warning span {
+  color: var(--text-secondary);
+}
+.runtime-details {
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-meta);
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.runtime-details summary {
+  cursor: pointer;
+  color: var(--text-strong);
+  font-weight: 600;
+  padding: 4px 0 10px;
+}
+.runtime-details dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 12px;
+  margin: 0 0 12px;
+}
+.runtime-details dt {
+  color: var(--text-muted);
+}
+.runtime-details dd {
+  margin: 0;
+}
+.runtime-details a {
+  display: inline-block;
+  color: var(--accent);
+  padding: 10px 0;
+}
+
 .status-details {
   flex: 1 1 auto;
   min-height: 0;

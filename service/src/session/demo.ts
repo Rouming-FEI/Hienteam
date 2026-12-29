@@ -1,4 +1,5 @@
 import { EventEmitter } from "events";
+import { setTimeout as delay } from "node:timers/promises";
 import type { Host, HostSessionHandle, HostInfo } from "./host";
 import type { SessionConfig, SessionState } from "./claude";
 import type { PanelToolset } from "../project/tools";
@@ -49,6 +50,7 @@ function examplePlan(prompt: string): ExecutionPlan {
 class DemoSession extends EventEmitter implements HostSessionHandle {
   isRunning = false;
   private tools: PanelToolset | null = null;
+  private waiting?: AbortController;
 
   constructor(private readonly state: SessionState) {
     super();
@@ -104,8 +106,21 @@ class DemoSession extends EventEmitter implements HostSessionHandle {
       content = "本地演示 · 已收到 Worker 汇报。可以在待办中心查看待审查的任务。";
     }
     this.isRunning = true;
+    this.emit("runState", "working");
     try {
-      if (assist && message.trim() === "模拟协助") {
+      if (message.trim() === "模拟耗时任务") {
+        const controller = new AbortController();
+        this.waiting = controller;
+        try {
+          await delay(5000, undefined, { signal: controller.signal });
+        } catch (error) {
+          if (controller.signal.aborted) return;
+          throw error;
+        } finally {
+          this.waiting = undefined;
+        }
+        content = "本地演示 · 耗时任务已结束。";
+      } else if (assist && message.trim() === "模拟协助") {
         content = await assist
           .handler({ role: "测试工程师", question: "请提供本任务的验收建议。" })
           .catch((e: Error) => e.message);
@@ -139,11 +154,14 @@ class DemoSession extends EventEmitter implements HostSessionHandle {
       this.emit("event", { kind: "text_delta", content });
     } finally {
       this.isRunning = false;
+      this.emit("runState", "idle");
     }
     this.emit("event", { kind: "result", content: "" });
   }
 
-  abort() {}
+  abort() {
+    this.waiting?.abort();
+  }
 }
 
 export class DemoHost implements Host {

@@ -2,6 +2,7 @@ import { useEffect, useState, type Ref } from "react";
 import type { SystemStatus } from "../state/useServer";
 import { Icon } from "../panels/Icon";
 import { buildStatusModel, type StatusViewModel } from "./statusModel";
+import { RuntimeDetails } from "./RuntimeDetails";
 
 export type FooterDensity = "normal" | "narrow" | "compact";
 
@@ -149,6 +150,7 @@ export function StatusDetails({
   return (
     <div className="status-details">
       <div className="status-details-quotas">
+        {status?.health && <RuntimeDetails health={status.health} />}
         <div className="status-section-head">
           <span className="status-section-title">AI 额度</span>
           <span className="status-section-sub">剩余</span>

@@ -323,7 +323,179 @@ const readState = (base: string, id: string): WorkspaceState => {
   return { ...meta, messages };
 };
 
+describe("message admission", () => {
+  it("returns the same user message for a duplicate slash command", async () => {
+    const { base, web } = seed();
+    const { send, frames, stop } = await start(base, web);
+    try {
+      const command = {
+        type: "send_message",
+        workspaceId: "ws-live",
+        content: "/model",
+        clientMessageId: "command",
+      };
+      send(command);
+      send(command);
+      send({ type: "load_messages", workspaceId: command.workspaceId });
+      await until(() => frames.some((f) => f.type === "workspace_messages"), "command history");
+      const history = frames.find((f) => f.type === "workspace_messages")!.messages as Message[];
+      const inputs = history.filter((m) => m.kind === "user");
+      expect(inputs).toMatchObject([{ content: "/model" }]);
+      const expected = {
+        type: "message_receipt",
+        status: "accepted",
+        workspaceId: command.workspaceId,
+        clientMessageId: command.clientMessageId,
+        messageId: inputs[0].id,
+      };
+      expect(frames.filter((f) => f.type === "message_receipt")).toEqual([expected, expected]);
+      expect(launches).toEqual([]);
+    } finally {
+      stop();
+      await removeFixture(base);
+    }
+  });
+
+  it("receipts running and queued inputs before the model answers and deduplicates after restart", async () => {
+    const { base, web } = seed();
+    const first = {
+      type: "send_message",
+      workspaceId: "ws-live",
+      clientMessageId: "first",
+      content: "one",
+    };
+    const second = { ...first, clientMessageId: "second", content: "two" };
+    const app = await start(base, web);
+    let accepted: unknown;
+    try {
+      expect(app.frames[0]).toMatchObject({ capabilities: { messageReceipts: true } });
+      app.send(first);
+      app.send(second);
+      app.send(second);
+      app.send({ type: "ping" });
+      await until(() => app.frames.some((m) => m.type === "pong"), "admission");
+      const inputs = app.frames
+        .filter((f) => f.type === "new_message")
+        .map((f) => f.message as Message)
+        .filter((m) => m.kind === "user");
+      expect(inputs).toMatchObject([
+        { content: "one", status: "done" },
+        { content: "two", status: "queued" },
+      ]);
+      const receipts = app.frames.filter((f) => f.type === "message_receipt");
+      expect(receipts).toMatchObject([
+        { status: "accepted", clientMessageId: "first", messageId: inputs[0].id },
+        { status: "accepted", clientMessageId: "second", messageId: inputs[1].id },
+        { status: "accepted", clientMessageId: "second", messageId: inputs[1].id },
+      ]);
+      accepted = receipts[0];
+      app.send({ type: "cancel_queued", workspaceId: "ws-live", messageId: inputs[1].id });
+      await until(() => app.frames.some((f) => f.type === "message_removed"), "cancel queue");
+      app.send(second);
+      app.send({ type: "load_messages", workspaceId: "ws-live" });
+      await until(() => app.frames.some((f) => f.type === "workspace_messages"), "history");
+      expect(app.frames.find((f) => f.type === "workspace_messages")?.messages).not.toContainEqual(
+        expect.objectContaining({ content: "two" }),
+      );
+    } finally {
+      app.stop();
+    }
+    const again = await start(base, web);
+    try {
+      const lookup = {
+        type: "lookup_message",
+        workspaceId: first.workspaceId,
+        clientMessageId: first.clientMessageId,
+      };
+      again.send(lookup);
+      again.send(first);
+      again.send({ ...lookup, workspaceId: "ws-w" });
+      await until(
+        () => again.frames.filter((f) => f.type === "message_receipt").length === 3,
+        "receipts",
+      );
+      expect(again.frames.filter((f) => f.type === "message_receipt")).toEqual([
+        accepted,
+        accepted,
+        expect.objectContaining({ status: "rejected", workspaceId: "ws-w" }),
+      ]);
+      expect(
+        again.frames.filter((f) => f.type === "new_message" || f.type === "workspace_unarchived"),
+      ).toEqual([]);
+    } finally {
+      again.stop();
+      await removeFixture(base);
+    }
+  });
+
+  it("rejects invalid targets and malformed commands without posting or unarchiving", async () => {
+    const { base, web } = seed();
+    const app = await start(base, web);
+    try {
+      const input = { type: "send_message", workspaceId: "ws-live", content: "one" };
+      app.send({ ...input, workspaceId: "ws-w", clientMessageId: "target", target: "unknown" });
+      app.send({ ...input, clientMessageId: "bad", quote: { content: 2 } });
+      app.send({ ...input, clientMessageId: "empty", content: "  " });
+      app.send({ ...input, clientMessageId: "missing", workspaceId: "missing" });
+      app.send({ type: "load_messages", workspaceId: "ws-w", limit: -1 });
+      app.send({ type: "set_reporting", workspaceId: "ws-live", reports: "false" });
+      app.send({ type: "view_workspace", workspaceId: "ws-w", refresh: 1 });
+      app.send({ type: "purge_archived", projectId: "" });
+      app.send({ type: "ping" });
+      await until(() => app.frames.some((f) => f.type === "pong"), "invalid requests");
+      await until(
+        () => app.frames.filter((f) => f.type === "message_receipt").length === 4,
+        "refusals",
+      );
+      const receipts = app.frames.filter((f) => f.type === "message_receipt");
+      expect(receipts).toHaveLength(4);
+      for (const clientMessageId of ["target", "bad", "empty", "missing"]) {
+        const receipt = receipts.find((r) => r.clientMessageId === clientMessageId);
+        expect(receipt?.status).toBe("rejected");
+        expect(receipt?.reason).toMatch(/\S/);
+      }
+      expect(app.frames.filter((f) => f.type === "error")).toHaveLength(4);
+      expect(
+        app.frames.filter((f) =>
+          [
+            "new_message",
+            "workspace_deleted",
+            "workspace_messages",
+            "workspace_updated",
+            "workspace_unarchived",
+          ].includes(String(f.type)),
+        ),
+      ).toEqual([]);
+      expect(launches).toEqual([]);
+    } finally {
+      app.stop();
+      await removeFixture(base);
+    }
+  });
+});
+
 describe("offline demo", () => {
+  it("shows a demo turn as running until the user interrupts it", async () => {
+    const { base, web } = seed();
+    const { frames, send, stop } = await start(base, web, true);
+    try {
+      const workspaceId = "ws-live";
+      const state = () =>
+        frames.filter((f) => f.type === "agent_state" && f.workspaceId === workspaceId).at(-1)
+          ?.state;
+      send({ type: "send_message", workspaceId, content: "模拟耗时任务" });
+      await until(() => state() === "working", "demo working");
+      send({ type: "interrupt", workspaceId, agentId: "a-live" });
+      await until(() => state() === "idle", "demo stopped");
+      expect(
+        frames.some((f) => f.type === "message_done" && String(f.content).includes("interrupted")),
+      ).toBe(true);
+    } finally {
+      stop();
+      await removeFixture(base);
+    }
+  });
+
   it("reviews a worker report, rejects stale decisions, returns once and accepts the new attempt", async () => {
     const { base, web, root } = seed();
     const git = (...args: string[]) =>
@@ -485,6 +657,18 @@ describe("offline demo", () => {
       await until(() => app.frames.filter((f) => f.type === "error").length === 3, "refusals");
       expect(app.frames.some((f) => f.type === "dirs")).toBe(false);
       expect(restart).not.toHaveBeenCalled();
+      app.send({
+        type: "send_message",
+        workspaceId: "ws-live",
+        clientMessageId: "demo-image",
+        content: "no uploads",
+        images: [{ name: "a", url: "uploads/a.png" }],
+      });
+      await until(() => app.frames.some((f) => f.type === "message_receipt"), "image refusal");
+      expect(app.frames.find((f) => f.type === "message_receipt")).toMatchObject({
+        status: "rejected",
+        clientMessageId: "demo-image",
+      });
     } finally {
       app.stop();
       vi.unstubAllEnvs();
@@ -665,15 +849,16 @@ describe("server restart with projects", () => {
       const messages = frames.find(
         (f) => f.type === "workspace_messages" && f.workspaceId === state.id,
       )!.messages as Message[];
-      expect(messages.map((m) => m.id)).toEqual(["h1", "h2", "next"]);
-      expect(messages[1]).toMatchObject({
+      expect(messages.map((m) => m.id)).toEqual(["h1", "next", "h2"]);
+      expect(messages[2]).toMatchObject({
         status: "done",
         content: "old reply\n\n*\\[interrupted\\]*",
       });
-      expect(messages[2].steering).toBeUndefined();
+      expect(messages[1].steering).toBeUndefined();
       await vi.advanceTimersByTimeAsync(999);
       expect(launches).toHaveLength(0);
       const saved = db.load(state.id);
+      expect(saved.map((m) => m.id)).toEqual(["h1", "h2", "next"]);
       expect(saved[1].status).toBe("done");
       expect(saved[2].steering).toBeUndefined();
       const meta = path.join(base, ".agent-team/cache/workspaces/ws-live.json");
@@ -916,6 +1101,27 @@ describe("server restart with projects", () => {
     const errLog = vi.spyOn(console, "error").mockImplementation(() => {});
     const { frames, send, stop } = await start(base, web);
     try {
+      const before = frames.length;
+      send({
+        type: "send_message",
+        workspaceId: "ws-orphan",
+        clientMessageId: "bad",
+        content: "not admitted",
+      });
+      send({ type: "lookup_message", workspaceId: "ws-orphan", clientMessageId: "missing" });
+      await until(
+        () => frames.filter((f) => f.type === "message_receipt").length === 2,
+        "history errors",
+      );
+      const replies = frames
+        .slice(before)
+        .filter((f) => f.type === "message_receipt" || f.type === "error");
+      expect(replies).toMatchObject([
+        { clientMessageId: "bad", status: "rejected" },
+        { clientMessageId: "missing", status: "rejected" },
+      ]);
+      for (const reply of replies) expect(reply.reason).toMatch(/history/i);
+
       // Repair ws-orphan's history row and open it from the UI before the 1h retry timer.
       const db2 = historyOf(base);
       const sqlite2 = (

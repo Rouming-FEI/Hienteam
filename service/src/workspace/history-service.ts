@@ -38,6 +38,12 @@ export class HistoryService {
   private nextId = 0;
   private notifyTimer: NodeJS.Timeout | null = null;
   private readonly workerFile = path.join(__dirname, "history-worker.js");
+  private failed = false;
+
+  status() {
+    const mode = this.failed ? "failed" : this.worker ? "worker" : this.local ? "local" : "idle";
+    return { mode, pending: this.waiting.size } as const;
+  }
 
   constructor(
     readonly file: string,
@@ -169,8 +175,11 @@ export class HistoryService {
     if (!fs.existsSync(this.workerFile)) {
       try {
         this.local ??= new HistoryIndex(this.file, this.historyFile);
-        return Promise.resolve(answer(this.local, req, Infinity));
+        const result = answer(this.local, req, Infinity);
+        this.failed = false;
+        return Promise.resolve(result);
       } catch (e) {
+        this.failed = true;
         return Promise.reject(e instanceof Error ? e : new Error(String(e)));
       }
     }
@@ -199,6 +208,7 @@ export class HistoryService {
       workerData: { file: this.file, historyFile: this.historyFile },
     });
     worker.on("message", (msg: { id: number; result?: unknown; error?: string }) => {
+      if (this.worker === worker) this.failed = false;
       const w = this.waiting.get(msg.id);
       if (!w) return;
       this.waiting.delete(msg.id);
@@ -209,6 +219,7 @@ export class HistoryService {
     worker.on("error", (e) => console.error("[history-index] worker failed:", e));
     worker.on("exit", () => {
       if (this.worker !== worker) return;
+      this.failed = true;
       this.worker = null;
       this.fail(new Error("The history index stopped; ask again"));
     });
@@ -218,6 +229,7 @@ export class HistoryService {
   }
 
   private restart(): void {
+    this.failed = true;
     const worker = this.worker;
     this.worker = null;
     this.fail(new Error("The history index was restarted; ask again"));

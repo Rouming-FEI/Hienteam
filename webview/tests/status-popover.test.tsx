@@ -3,6 +3,7 @@ import { render, fireEvent, screen, within } from "@testing-library/react";
 import { useRef, useState } from "react";
 import { StatusPopover, type StatusPopoverMode } from "../src/shell/StatusPopover";
 import { StatusDetails, SystemStatusPanel } from "../src/sidebar/SystemStatusPanel";
+import { SaveWarning, RuntimeDetails } from "../src/sidebar/RuntimeDetails";
 import type { SystemStatus } from "../src/state/types";
 
 const NOW = 1_800_000_000_000;
@@ -36,6 +37,55 @@ const STATUS: SystemStatus = {
     },
   ],
 };
+
+it("keeps one warning through retries, reports a failed download and clears on recovery", async () => {
+  const failure = { workspaceId: "a", attempts: 1, since: NOW, retryAt: NOW + 5000 };
+  const view = render(<SaveWarning failures={[failure]} nameOf={() => "前端"} />);
+  expect(screen.getByRole("alert").textContent).toContain("前端");
+  view.rerender(<SaveWarning failures={[{ ...failure, attempts: 2 }]} nameOf={() => "前端"} />);
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
+  vi.stubGlobal("fetch", () => Promise.resolve(new Response(null, { status: 401 })));
+  try {
+    fireEvent.click(screen.getByRole("button", { name: "导出会话" }));
+    expect(await screen.findByText(/导出失败/)).toBeTruthy();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  view.rerender(<SaveWarning failures={[]} nameOf={() => "前端"} />);
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("shows backend and storage failures and keeps workspace identifiers out of diagnostics", () => {
+  render(
+    <RuntimeDetails
+      health={{
+        connections: 2,
+        node: "26",
+        uptimeSeconds: 63,
+        build: "ui-1",
+        config: "restart",
+        storage: null,
+        saves: {
+          lastSuccess: null,
+          pending: 1,
+          failures: [{ workspaceId: "private-id", since: NOW, attempts: 3, retryAt: NOW + 5000 }],
+        },
+        index: { mode: "failed", pending: 0 },
+        agents: { running: 1, waiting: 2, limited: 3, retries: 2, starts: 1 },
+        git: { durationMs: 20, skipped: 0, scanned: 2, deferred: 4 },
+        logs: { bytes: 20, writes: 1, events: 2, dropped: 0, writeMs: 20 },
+        loopP99Ms: 10,
+        backends: [{ name: "cursor", access: "missing" }],
+      }}
+    />,
+  );
+  fireEvent.click(screen.getByText("运行诊断"));
+  expect(screen.getByText(/未配置/)).toBeTruthy();
+  const exportLink = screen.getByRole("link", { name: "导出脱敏诊断" });
+  const data = decodeURIComponent(exportLink.getAttribute("href")!);
+  expect(data).toContain('"attempts":3');
+  expect(data).not.toContain("private-id");
+});
 
 function Harness({
   accounts = ["work"],

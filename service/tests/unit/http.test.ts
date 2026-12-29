@@ -98,12 +98,27 @@ beforeAll(async () => {
     webDir: web,
     uploadsDir: uploads,
     baseDir: base,
+    exportPending: () => [{ name: "draft", messages: [{ content: "unsaved" }] }],
     previews: new Previews(repo),
   });
   server = http.createServer((req, res) => handler.handle(req, res));
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   port = (server.address() as net.AddressInfo).port;
   vi.spyOn(console, "log").mockImplementation(() => {});
+});
+
+it("restricts pending history to authenticated UI requests and prohibits caching", async () => {
+  const url = "/api/unsaved";
+  const headers = { "X-Agent-Team-UI": "1" };
+  expect((await request(url, { headers })).status).toBe(401);
+  const cookie = await login();
+  expect((await request(url, { headers: { cookie } })).status).toBe(403);
+  const res = await request(url, { headers: { ...headers, cookie } });
+  expect(res.status).toBe(200);
+  expect(res.headers["cache-control"]).toContain("no-store");
+  expect(JSON.parse(res.body.toString())).toMatchObject({
+    workspaces: [{ messages: [{ content: "unsaved" }] }],
+  });
 });
 
 afterAll(async () => {

@@ -24,6 +24,7 @@ let port: number;
 let remote: http.Server;
 let remotePort: number;
 let cookie: string;
+let receiptDownloads = 0;
 
 function request(
   pathname: string,
@@ -103,6 +104,7 @@ beforeAll(async () => {
   fs.writeFileSync(path.join(web, "assets", "KaTeX_Main-Regular-abc123.ttf"), "ttf");
 
   remote = http.createServer((req, res) => {
+    if (req.url === "/up/slow-receipt.png") receiptDownloads++;
     const delay = req.url?.includes("slow") ? 400 : 0;
     setTimeout(() => res.end(`remote:${req.url}`), delay);
   });
@@ -396,6 +398,42 @@ describe("server websocket", () => {
     expect(fs.readFileSync(path.join(uploads, "a.png"), "utf-8")).toBe("remote:/up/a.png");
     expect(fs.existsSync(path.join(base, "pwned"))).toBe(false);
     expect(fs.existsSync(path.join(uploads, "$(touch pwned).png"))).toBe(false);
+  });
+
+  it("shares a pending download across senders and lookups without broadcasting receipts", async () => {
+    const [sender, retry, other] = await Promise.all([connect(), connect(), connect()]);
+    const receipts: unknown[] = [];
+    other.ws.on("message", (data: Buffer) => {
+      const frame = JSON.parse(data.toString()) as { type: string };
+      if (frame.type === "message_receipt" || frame.type === "error") receipts.push(frame);
+    });
+    try {
+      const key = { workspaceId: "ws-h", clientMessageId: "slow-upload" };
+      const request = JSON.stringify({
+        type: "send_message",
+        ...key,
+        content: "@absent look",
+        images: [{ name: "slow", url: "uploads/slow-receipt.png" }],
+      });
+      sender.ws.send(request);
+      sender.ws.send(JSON.stringify({ type: "ping" }));
+      await sender.next("pong");
+      retry.ws.send(request);
+      retry.ws.send(JSON.stringify({ type: "lookup_message", ...key }));
+      const response = await sender.next("message_receipt");
+      expect(response).toMatchObject({
+        ...key,
+        status: "rejected",
+        reason: "Agent not found: absent",
+      });
+      expect(await retry.next("message_receipt")).toEqual(response);
+      other.ws.send(JSON.stringify({ type: "ping" }));
+      await other.next("pong");
+      expect(receipts).toEqual([]);
+      expect(receiptDownloads).toBe(1);
+    } finally {
+      for (const { ws } of [sender, retry, other]) ws.close();
+    }
   });
 
   it("keeps the order of sends when one waits on an image download", async () => {
