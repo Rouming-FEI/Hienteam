@@ -383,6 +383,8 @@ Choose a plan in **执行计划 → 已启动的计划** to see its board.
   Matching terms added to or removed from the requirement appear first.
   **追加复查** adds a follow-up and makes unfinished consumers wait for it.
   Existing submissions, branches and completed work retain their identity.
+  If a paused checkout lacks a new prerequisite commit, sync its branch
+  with the target before resuming. Hienteam leaves local edits intact.
 - **取消计划** asks for confirmation, cancels pending work and stops further
   dispatch. Cancellation is final. Running work can finish and tasks in
   review can still be accepted and merged. Branches are retained. Resolve

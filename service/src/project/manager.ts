@@ -1,5 +1,5 @@
 import { PlanManagement } from "./plan-management";
-import { planTarget } from "../repo/task-trees";
+import { checkPrerequisites, planTarget } from "../repo/task-trees";
 import * as os from "os";
 import * as path from "path";
 import {
@@ -997,6 +997,10 @@ export class ProjectManager {
     if (taskId === "t1" && team?.runs[o.area]?.code?.includes(o.id)) {
       if (!tree || tree.phase !== "active" || path.relative(tree.cwd, cwd) !== "")
         throw Error("代码任务必须使用自己的独立工作树。");
+      checkPrerequisites(
+        tree,
+        o.dependsOn.flatMap((d) => team.trees?.[d + "/t1"]?.head ?? []),
+      );
     } else if (
       taskId === "t1" &&
       team?.runs[o.area]?.code &&

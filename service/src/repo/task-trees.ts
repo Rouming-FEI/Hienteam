@@ -24,6 +24,34 @@ export function currentRevision(cwd: string) {
   }
 }
 
+// A paused task can gain prerequisites after its branch has already been created.
+export function checkPrerequisites(tree: TaskTree, heads: string[]) {
+  if (!heads.length) return;
+  let missing: string;
+  try {
+    missing = execFileSync("git", ["rev-list", "--max-count=1", ...heads, "--not", "HEAD"], {
+      cwd: tree.cwd,
+      env: checkEnv(),
+      windowsHide: true,
+      timeout: 3000,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    throw Error("无法核对前置提交，请检查工作树 " + tree.branch + "。");
+  }
+  if (missing)
+    throw Error(
+      "当前工作树缺少前置提交 " +
+        missing.slice(0, 8) +
+        "，请先将 " +
+        tree.target +
+        " 同步到 " +
+        tree.branch +
+        " 后再继续。",
+    );
+}
+
 export function planTarget(cwd: string) {
   const branch = currentRevision(cwd)?.branch;
   if (!branch || branch === "HEAD") throw Error("请先切换到有提交记录的 Git 目标分支。");

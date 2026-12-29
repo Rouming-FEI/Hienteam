@@ -8,7 +8,7 @@ import { taskRequest } from "../../src/project/task-board";
 import type { CollaborationOp } from "../../src/project/collaboration";
 import { ProjectManager } from "../../src/project/manager";
 import { TeamStore } from "../../src/project/teams";
-import { livePlan } from "../../../shared/live-plan";
+import { livePlan, reviewAgain } from "../../../shared/live-plan";
 import type { Workspace } from "../../src/workspace/workspace";
 
 afterEach(() => vi.restoreAllMocks());
@@ -98,6 +98,40 @@ function scenario() {
     accept,
   };
 }
+it("requires a suspended checkout to pick up the new review commit before resume", async () => {
+  const h = scenario();
+  h.start(true);
+  const area = "plan-abcdefgh";
+  const read = () => livePlan(area, new TeamStore(h.base).get(h.projectId)!, h.objectives());
+  const deliver = async (i: number) => {
+    const w = await h.worker(i);
+    h.commit(w.cwd, "change" + i + ".ts", "ready");
+    await h.finish(w);
+    await h.accept(i);
+    const key = h.locate(i).objectiveId + "/t1";
+    const preview = (await h.op({ op: "preview", key })).preview!;
+    await h.op({ op: "merge", key, version: preview.version });
+  };
+  await deliver(1);
+  const paused = await h.worker(2);
+  h.endTurn(paused);
+  h.send({ action: "pause", ...h.locate(2) });
+  const live = read();
+  h.send({
+    action: "revisePlan",
+    area,
+    basis: live.basis,
+    requirement: "重新验证接口",
+    plan: reviewAgain(live, live.plan, "t1"),
+  });
+  await deliver(4);
+  const resume = () => h.send({ action: "assign", ...h.locate(2), sessionId: paused.id });
+  expect(resume).toThrow(/同步/);
+  h.git(paused.cwd, "merge", "--ff-only", "main");
+  expect(resume).not.toThrow();
+  expect(h.git(paused.cwd, "show", "HEAD:change4.ts")).toBe("ready");
+}, 45000);
+
 it("keeps a revised plan paused through merge and dispatches the new queue with the merged base", async () => {
   const h = scenario();
   h.start(true);
