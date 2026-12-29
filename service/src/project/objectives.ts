@@ -1,6 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import TOML from "@iarna/toml";
+import { complete } from "../../../shared/progress";
 import { DirWatcher, filesSignature } from "./watch";
 
 // A project's objectives: one TOML file per objective under
@@ -10,7 +11,7 @@ import { DirWatcher, filesSignature } from "./watch";
 // What the user decides in passing is recorded here too: what is put off
 // (status "later"), what is not done at all ("dropped": its title and the
 // reason only, so it is not proposed again), priorities, and which
-// objectives need which first. A done objective is deleted.
+// objectives need which first. Completed objectives still satisfy dependencies.
 
 export const OBJECTIVE_STATUSES = ["active", "later", "done", "dropped"] as const;
 export const PRIORITIES = ["high", "normal", "low"] as const;
@@ -293,6 +294,7 @@ export class ObjectiveStore {
   private read(file: string, id: string, archived: boolean): Entry {
     try {
       const o = parse(id, fs.readFileSync(file, "utf-8"), fs.statSync(file).mtimeMs);
+      if (!archived && o.status === "active" && complete(o)) o.status = "done";
       return archived ? { ...o, archived } : o;
     } catch (e) {
       const error = e instanceof Error ? e.message.split("\n")[0] : String(e);
@@ -544,7 +546,8 @@ export function dependencies(objectives: Objective[]): Map<string, DependencyInf
       }
       info.get(dep)!.unblocks.push(o.id);
       if (target.status === "dropped") own.dropped.push(dep);
-      else if (target.status !== "done") own.blockedBy.push(dep);
+      else if (target.status !== "done" && !(target.status === "active" && complete(target)))
+        own.blockedBy.push(dep);
     }
   }
   return info;

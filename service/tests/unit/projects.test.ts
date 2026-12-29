@@ -165,7 +165,13 @@ describe("panel tool arguments", () => {
       ["workerReport", "ws-w", "merged", true, {}],
       ["workerReport", "ws-w", "done", true, { context: "merged", objectiveId: "a/x" }],
     ]);
-    expect(Object.keys(t.finish_task.shape)).toEqual(["summary", "context", "objective_id"]);
+    expect(Object.keys(t.finish_task.shape)).toEqual([
+      "summary",
+      "context",
+      "objective_id",
+      "task_id",
+      "all_tasks",
+    ]);
   });
 
   it("give an isolated worker its reports and its task, and no word of the rest", async () => {
@@ -264,12 +270,14 @@ describe("panel tool arguments", () => {
     expect(byName(set).start_session.description).toContain("a worktree, reused");
   });
 
-  it("tell the lead and its workers to delete what is done or replaced, in a few thousand characters", () => {
+  it("tell the lead and its workers to keep completed dependencies and delete obsolete work, in a few thousand characters", () => {
     const lead = leadToolset(api, project, "/notes", ["claude-opus-5-5"]).instructions;
     const worker = workerToolset(api, "ws-w", project, "/notes").instructions;
     for (const text of [lead, worker]) {
       expect(text).toContain("Delete what is obsolete");
-      expect(text).toContain("done work goes with its objective, which the lead deletes");
+      expect(text).toContain(
+        "objectives with completed tasks and no open decisions close automatically and keep their dependency links",
+      );
       expect(text).not.toContain("as you go");
     }
     expect(worker).toContain("When your work replaces something");
@@ -312,6 +320,163 @@ describe("panel tool arguments", () => {
 });
 
 describe("ProjectManager", () => {
+  it("scopes finish_task to the selected objective and task and rejects ambiguous reports", async () => {
+    const { create, call, workers, objectives, manager } = setup();
+    const { project, lead } = create("clice");
+    await withTask(call, lead);
+    await call(lead, "start_session", {
+      title: "modules",
+      cwd: "wt",
+      task: "t",
+      objective_id: "core/modules",
+      task_id: "t1",
+    });
+    const worker = workers()[0];
+    await call(lead, "write_objective", { id: "core/docs", title: "Docs", goal: "Explain" });
+    await call(lead, "add_items", { objective_id: "core/docs", tasks: ["docs", "examples"] });
+    for (const item_id of ["t1", "t2"])
+      await call(worker, "update_item", { objective_id: "core/docs", item_id, state: "doing" });
+    const states = (id: string) =>
+      objectives()
+        .find((o) => o.id === id)!
+        .tasks.map((t) => t.state);
+    await expect(call(worker, "finish_task", { summary: "ambiguous" })).rejects.toThrow(
+      "objective_id",
+    );
+    await expect(
+      call(worker, "finish_task", { summary: "docs", objective_id: "core/docs" }),
+    ).rejects.toThrow("task_id");
+    await expect(
+      call(worker, "finish_task", { summary: "no", objective_id: "core/docs", task_id: "t9" }),
+    ).rejects.toThrow("t9");
+    expect(lead.messages.filter((m) => m.from?.role === "worker")).toHaveLength(0);
+    await call(worker, "finish_task", { summary: "modules only", objective_id: "core/modules" });
+    expect(states("core/modules")).toEqual(["review"]);
+    expect(states("core/docs")).toEqual(["doing", "doing"]);
+    await call(worker, "finish_task", {
+      summary: "examples",
+      objective_id: "core/docs",
+      task_id: "t2",
+    });
+    expect(states("core/docs")).toEqual(["doing", "review"]);
+    const docs = objectives().find((o) => o.id === "core/docs")!;
+    await expect(
+      manager.reviews.handle({
+        action: "inspect",
+        projectId: project.id,
+        objectiveId: docs.id,
+        taskId: "t2",
+        updatedAt: docs.updatedAt,
+      }),
+    ).resolves.toMatchObject({ report: "examples" });
+    await expect(
+      call(worker, "finish_task", {
+        summary: "duplicate",
+        objective_id: "core/docs",
+        task_id: "t2",
+      }),
+    ).rejects.toThrow("t2");
+    expect(states("core/docs")).toEqual(["doing", "review"]);
+  });
+
+  it("finishes the last accepted task, releases downstream work and reopens on new work", async () => {
+    const { create, call, workers, objectives, manager } = setup();
+    const { project, lead } = create("clice");
+    await withTask(call, lead);
+    await call(lead, "write_objective", {
+      id: "core/next",
+      title: "Next",
+      goal: "Ship",
+      depends_on: ["core/modules"],
+    });
+    await call(lead, "start_session", {
+      title: "modules",
+      cwd: "wt",
+      task: "t",
+      objective_id: "core/modules",
+      task_id: "t1",
+    });
+    await call(workers()[0], "finish_task", { summary: "ok" });
+    const current = () => objectives().find((o) => o.id === "core/modules")!;
+    const r = {
+      projectId: project.id,
+      objectiveId: "core/modules",
+      taskId: "t1",
+      updatedAt: current().updatedAt,
+    };
+    const evidence = await manager.reviews.handle({ ...r, action: "inspect" });
+    if (!evidence.version) throw Error();
+    await manager.reviews.handle({
+      ...r,
+      action: "accept",
+      version: evidence.version,
+      manual: true,
+    });
+    expect(current().status).toBe("done");
+    expect(current().tasks[0].state).toBe("done");
+    expect(await call(lead, "read_objective", { id: "core/next" })).toContain(
+      "core/modules (done)",
+    );
+    await call(lead, "add_items", { objective_id: "core/modules", tasks: ["more"] });
+    expect(current().status).toBe("active");
+  });
+
+  it("records a direct decision once, updates the lead and assigned worker and keeps other questions", async () => {
+    const { create, call, workers, objectives, manager } = setup();
+    const { project, lead } = create("clice");
+    await withTask(call, lead);
+    const id = "core/modules";
+    await call(lead, "add_items", { objective_id: id, decisions: ["first", "second"] });
+    await call(lead, "start_session", {
+      title: "modules",
+      cwd: "wt",
+      task: "t",
+      objective_id: id,
+      task_id: "t1",
+    });
+    const body = {
+      action: "decide" as const,
+      projectId: project.id,
+      objectiveId: id,
+      decisionId: "d2",
+      updatedAt: objectives()[0].updatedAt,
+      outcome: "Use C++20",
+    };
+    const result = await Promise.allSettled([
+      manager.reviews.handle(body),
+      manager.reviews.handle(body),
+    ]);
+    expect(result.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(objectives()[0].decisions.map((d) => d.outcome)).toEqual([undefined, "Use C++20"]);
+    for (const w of [lead, workers()[0]])
+      expect(
+        w.messages.filter((m) => m.content.includes("Use C++20") && m.content.includes("second")),
+      ).toHaveLength(1);
+    await call(workers()[0], "finish_task", { summary: "tested" });
+    const target = {
+      projectId: project.id,
+      objectiveId: id,
+      taskId: "t1",
+      updatedAt: objectives()[0].updatedAt,
+    };
+    const evidence = await manager.reviews.handle({ ...target, action: "inspect" });
+    if (!evidence.version) throw Error();
+    await manager.reviews.handle({
+      ...target,
+      action: "accept",
+      version: evidence.version,
+      manual: true,
+    });
+    expect(objectives()[0].status).toBe("active");
+    await manager.reviews.handle({
+      ...body,
+      decisionId: "d1",
+      updatedAt: objectives()[0].updatedAt,
+      outcome: "OK",
+    });
+    expect(objectives()[0].status).toBe("done");
+  });
+
   it("creates a lead on agy/gemini-4-neon with the lead's tools", () => {
     const { create, session } = setup();
     const { lead, project } = create("clice");
@@ -625,6 +790,42 @@ describe("ProjectManager", () => {
       from: { workspaceId: worker.id, name: "modules" },
     });
     expect(objectives()[0].tasks[0].state).toBe("review");
+    for (const actor of [lead, worker]) {
+      await expect(
+        call(actor, "update_item", { objective_id: "core/modules", item_id: "t1", state: "done" }),
+      ).rejects.toThrow(/review/i);
+    }
+    await expect(call(lead, "delete_objective", { id: "core/modules" })).rejects.toThrow(/review/i);
+    expect(objectives()[0].tasks[0].state).toBe("review");
+  });
+
+  it("retains a review submitted while an objective is deferred and allows reactivation", async () => {
+    const { create, call, workspaces, objectives, manager } = setup();
+    const { lead, project } = create("clice");
+    await withTask(call, lead);
+    const id = "core/modules";
+    await call(lead, "start_session", {
+      title: "modules",
+      cwd: "wt",
+      task: "t",
+      objective_id: id,
+      task_id: "t1",
+    });
+    const worker = [...workspaces.values()].find((w) => w.projectLink?.role === "worker")!;
+    await call(lead, "write_objective", { id, status: "later" });
+    await call(worker, "finish_task", { summary: "ready when resumed" });
+    const inspect = () =>
+      manager.reviews.handle({
+        action: "inspect",
+        projectId: project.id,
+        objectiveId: id,
+        taskId: "t1",
+        updatedAt: objectives()[0].updatedAt,
+      });
+    await expect(inspect()).rejects.toThrow();
+    await call(lead, "write_objective", { id, status: "active" });
+    await expect(inspect()).resolves.toMatchObject({ report: "ready when resumed" });
+    await expect(call(lead, "write_objective", { id, status: "later" })).rejects.toThrow(/review/i);
   });
 
   it("writes the objective's context with the finished report, and sends nothing when it is refused", async () => {

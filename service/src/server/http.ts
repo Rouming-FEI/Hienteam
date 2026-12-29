@@ -1,6 +1,7 @@
 import type * as http from "http";
 import * as path from "path";
 import type { Auth } from "./auth";
+import { requestSchema, type ReviewService } from "../project/review";
 import type { VoiceConfig } from "../config/config";
 import { MediaPreviewCache } from "./media";
 import { openInVSCode } from "../repo/vscode";
@@ -61,6 +62,7 @@ export class HttpHandler {
     private workspacesOf: () => WorkspaceMatchInfo[] = () => [],
     rootsOf?: (workspaceId: string) => WorkspaceRootSource[],
     private readonly demo = false,
+    private readonly reviews?: ReviewService,
   ) {
     this.mediaCache = mediaCache ?? new MediaPreviewCache();
     this.assets = new Assets(webDir);
@@ -133,7 +135,8 @@ export class HttpHandler {
       this.demo &&
       (id !== null ||
         !localRequest(req) ||
-        !["GET", "HEAD"].includes(req.method ?? ""))
+        (!["GET", "HEAD"].includes(req.method ?? "") &&
+          !(pathname === "/api/review" && req.method === "POST")))
     ) {
       return json(res, 403, { error: "本地演示仅支持浏览项目和文字会话。" });
     }
@@ -232,6 +235,41 @@ export class HttpHandler {
         }),
       );
       return;
+    }
+
+    if (req.method === "POST" && pathname === "/api/review" && this.reviews) {
+      if (!hasUiRequestHeader(req)) return json(res, 403, { error: "Missing UI header" });
+      const parts: Buffer[] = [];
+      let bytes = 0;
+      for await (const chunk of req.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
+        bytes += chunk.length;
+        if (bytes > 16384) {
+          req.resume();
+          return json(res, 413, { error: "验收请求过长" });
+        }
+        parts.push(chunk);
+      }
+      let body: unknown;
+      try {
+        body = JSON.parse(Buffer.concat(parts).toString());
+      } catch {
+        return json(res, 400, { error: "无效的验收请求" });
+      }
+      const parsed = requestSchema.safeParse(body);
+      if (!parsed.success) return json(res, 400, { error: "请检查任务、决策内容或修改意见。" });
+      const authorized = () => !res.destroyed && this.auth.isAuthenticated(req);
+      if (!authorized()) return json(res, 401, { error: "请重新登录" });
+      try {
+        const result = await this.reviews.handle(parsed.data, authorized);
+        if (!authorized()) return json(res, 401, { error: "请重新登录" });
+        return json(res, 200, result);
+      } catch (error) {
+        const message =
+          error instanceof Error && /^[\u4e00-\u9fff]/.test(error.message)
+            ? error.message
+            : "操作未完成，请检查目标状态后刷新。";
+        return json(res, 409, { error: message });
+      }
     }
 
     if (req.method === "POST" && pathname === "/debug/snapshot") {

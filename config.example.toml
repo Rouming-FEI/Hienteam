@@ -26,6 +26,17 @@ max_age_days = 30
 [codex]
 sandbox = "workspace-write"
 
+# Optional task checks. Each command runs in a registered worker worktree as
+# the service account, outside the Codex sandbox. Use trusted repositories
+# only and keep this configuration outside worker write access. Restart to apply.
+# Repeat this block with a unique name per check. Use node or an absolute
+# executable path. On Windows, literal TOML paths like 'D:\projects\app' work.
+# [[review.checks]]
+# name = "Unit tests"
+# root = "/absolute/path/to/main/checkout"
+# command = ["node", "--test", "tests/unit.test.mjs"]
+# timeout_seconds = 120
+
 # Workspace housekeeping
 [workspace]
 # Workspaces with no activity for this many days are archived automatically:

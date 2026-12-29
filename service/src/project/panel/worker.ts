@@ -112,7 +112,7 @@ function reportTools(api: PanelApi, workspaceId: string, isolated: boolean): Pan
     {
       name: "finish_task",
       description:
-        "Report the task done, or called off, to the lead, once per task; moves your doing tasks to review.",
+        "Report the task done, or called off, to the lead, once per task. Only the selected task goes to review. Use current_task for IDs.",
       shape: {
         summary: z.string(),
         ...(!isolated && {
@@ -120,7 +120,16 @@ function reportTools(api: PanelApi, workspaceId: string, isolated: boolean): Pan
             .string()
             .optional()
             .describe(`Your objective's new context (≤${LIMITS.context})`),
-          objective_id: z.string().optional().describe("When you work on more than one"),
+          objective_id: z
+            .string()
+            .min(1)
+            .optional()
+            .describe("Required when working across objectives"),
+          task_id: z.string().min(1).optional().describe("The specific doing task being reported"),
+          all_tasks: z
+            .boolean()
+            .optional()
+            .describe("Only when this report covers every doing task you own in this objective"),
         }),
       },
       handler: (a) =>
@@ -128,6 +137,8 @@ function reportTools(api: PanelApi, workspaceId: string, isolated: boolean): Pan
           api.workerReport(workspaceId, String(a.summary), true, {
             ...(typeof a.context === "string" && { context: a.context }),
             ...(typeof a.objective_id === "string" && { objectiveId: a.objective_id }),
+            ...(typeof a.task_id === "string" && { taskId: a.task_id }),
+            ...(a.all_tasks === true && { allTasks: true }),
           }),
         ),
       subagentRefusal: REPORT_REFUSAL,

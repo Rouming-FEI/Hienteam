@@ -62,6 +62,23 @@ describe("loadConfig cursor", () => {
   });
 });
 
+it("requires an absolute root, a bounded timeout and argv for trusted checks", () => {
+  expect(loadConfig(writeConfig("")).reviewChecks).toEqual([]);
+  const source =
+    '[[review.checks]]\nname="Unit"\nroot=' + JSON.stringify(dir) + '\ncommand=["node","--test"]\n';
+  expect(loadConfig(writeConfig(source)).reviewChecks).toEqual([
+    { name: "Unit", root: dir, command: ["node", "--test"], timeout_seconds: 120 },
+  ]);
+  for (const invalid of [
+    source.replace(JSON.stringify(dir), '"."'),
+    source.replace('["node","--test"]', '"node --test"'),
+    source + "timeout_seconds=0\n",
+    source + source,
+  ]) {
+    expect(() => loadConfig(writeConfig(invalid))).toThrow(/review/);
+  }
+});
+
 describe("loadConfig projects", () => {
   it("reads the lead's default model, effort, and disabled_backends, nothing when unset", () => {
     const d = writeConfig(

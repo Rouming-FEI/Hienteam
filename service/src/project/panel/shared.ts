@@ -7,7 +7,7 @@ export const HISTORY =
 
 // What the board and the notes hold, the lead's and its workers' alike.
 export const LIVE =
-  "The board and the notes hold only what is live: what is being worked on, what is left, what is undecided; the history keeps everything said and done, git what changed. Write state, not events: a context says in a few lines where things stand and is rewritten, never extended with dates, PR chronicles or what came before. Copy nothing the code, git or CI can tell; a settled decision that shapes the code goes in the repository too. Delete what is obsolete, keeping nothing as legacy or history; done work goes with its objective, which the lead deletes; a dropped objective keeps its title and reason only. Contexts and issues say when and at which commit they were written: check them against the code before acting on them.";
+  "The board and the notes hold only what is live: what is being worked on, what is left, what is undecided; the history keeps everything said and done, git what changed. Write state, not events: a context says in a few lines where things stand and is rewritten, never extended with dates, PR chronicles or what came before. Copy nothing the code, git or CI can tell; a settled decision that shapes the code goes in the repository too. Delete what is obsolete, keeping nothing as legacy or history; objectives with completed tasks and no open decisions close automatically and keep their dependency links; a dropped objective keeps its title and reason only. Contexts and issues say when and at which commit they were written: check them against the code before acting on them.";
 
 export const ISSUES =
   "Known defects are the project's issues; write_issues says how they are kept and fixed.";

@@ -153,7 +153,11 @@ export class Server {
         this.broadcastUI({ type: "workspace_git_update", workspaceId: w.id, git: w.git, pr: w.pr }),
       { checkPullRequests: !options.demo },
     );
-    this.projects = new ProjectManager(baseDir, this.projectHost());
+    this.projects = new ProjectManager(
+      baseDir,
+      this.projectHost(),
+      options.demo ? [] : this.config.reviewChecks,
+    );
     if (!options.demo) {
       this.browser = new BrowserController(baseDir, {
         skipGlobalSideEffects: Boolean(process.env.VITEST),
@@ -216,6 +220,7 @@ export class Server {
         }));
       },
       options.demo,
+      this.projects.reviews,
     );
     this.httpServer = http.createServer((req, res) => this.http.handle(req, res));
     this.wss = new WebSocketServer({
@@ -932,12 +937,13 @@ export class Server {
         validateAccess(this.host, next.auth);
         if (
           (this.config.auth && !next.auth) ||
-          this.config.codex.sandbox !== next.codex.sandbox
+          this.config.codex.sandbox !== next.codex.sandbox ||
+          JSON.stringify(this.config.reviewChecks) !== JSON.stringify(next.reviewChecks)
         ) {
           this.broadcastUI({
             type: "error",
             message:
-              "config.toml reload rejected. Disabling login or changing the Codex sandbox requires a service restart. The previous settings are still active.",
+              "config.toml reload rejected. Disabling login or changing the Codex sandbox or review checks requires a service restart. The previous settings are still active.",
           });
           return;
         }

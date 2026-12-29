@@ -1,6 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import TOML from "@iarna/toml";
+import { z } from "zod";
 
 export interface ServerConfig {
   remote_uploads_url?: string;
@@ -103,7 +104,37 @@ export interface BrowserConfig {
   idle_timeout?: string;
 }
 
+const reviewSettings = z
+  .object({
+    checks: z
+      .array(
+        z
+          .object({
+            name: z.string().trim().min(1).max(80),
+            root: z.string().refine((value) => path.isAbsolute(value)),
+            command: z
+              .array(
+                z
+                  .string()
+                  .max(4096)
+                  .refine((value) => !value.includes("\0")),
+              )
+              .min(1)
+              .max(64)
+              .refine((argv) => argv[0] === "node" || Boolean(argv[0] && path.isAbsolute(argv[0]))),
+            timeout_seconds: z.number().int().min(1).max(1800).default(120),
+          })
+          .strict(),
+      )
+      .max(32)
+      .default([]),
+  })
+  .strict();
+
+export type ReviewCheck = z.infer<typeof reviewSettings>["checks"][number];
+
 export interface AppConfig {
+  reviewChecks: ReviewCheck[];
   server: ServerConfig;
   codex: { sandbox: CodexSandbox };
   workspace: WorkspaceConfig;
@@ -146,6 +177,15 @@ export function loadConfig(baseDir: string, env: NodeJS.ProcessEnv = process.env
   }
   const raw = fs.readFileSync(configPath, "utf-8");
   const parsed = TOML.parse(raw) as Record<string, unknown>;
+
+  const review = reviewSettings.safeParse(parsed.review ?? {});
+  if (
+    !review.success ||
+    new Set(review.data.checks.map((c) => c.name)).size !== review.data.checks.length
+  )
+    throw new Error(
+      "Invalid [[review.checks]]: use unique names, absolute project roots, an argv array starting with node or an absolute executable, and a timeout of 1–1800 seconds",
+    );
 
   const serverSection = parsed.server as Record<string, unknown> | undefined;
   const server: ServerConfig = {
@@ -379,6 +419,7 @@ export function loadConfig(baseDir: string, env: NodeJS.ProcessEnv = process.env
   return {
     server,
     codex: { sandbox },
+    reviewChecks: review.data.checks,
     workspace,
     auth,
     hosts,

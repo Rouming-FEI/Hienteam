@@ -268,7 +268,9 @@ describe("the lead's objective tools", () => {
     ).rejects.toThrow("give it a goal");
     await expect(
       call(lead, "write_objective", { id: "build/cmake", status: "done" }),
-    ).rejects.toThrow("is deleted, not marked done: delete_objective");
+    ).rejects.toThrow(
+      "Completion is automatic after all tasks are done and all decisions have outcomes",
+    );
     // Nothing is added to a dropped one.
     await expect(
       call(lead, "add_items", { objective_id: "build/cmake", tasks: ["t"] }),

@@ -4,6 +4,7 @@
 // probe is stubbed so no API request is made.
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import * as fs from "fs";
+import { execFileSync } from "node:child_process";
 import * as os from "os";
 import * as path from "path";
 import WebSocket from "ws";
@@ -323,6 +324,134 @@ const readState = (base: string, id: string): WorkspaceState => {
 };
 
 describe("offline demo", () => {
+  it("reviews a worker report, rejects stale decisions, returns once and accepts the new attempt", async () => {
+    const { base, web, root } = seed();
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-C", root, ...args], { windowsHide: true });
+    git("init", "-q");
+    fs.writeFileSync(path.join(root, "a.txt"), "before\n");
+    git("add", "a.txt");
+    git("-c", "user.name=demo", "-c", "user.email=demo@localhost", "commit", "-qm", "base");
+    const file = path.join(base, ".agent-team/projects/proj-1/objectives/core/o.toml");
+    fs.appendFileSync(
+      file,
+      '[[tasks]]\nid = "toolbar"\ntext = "Toolbar"\nstate = "doing"\nsession = "ws-live"\n' +
+        '[[tasks]]\nid = "second"\ntext = "Second"\nstate = "doing"\nsession = "ws-live"\n',
+    );
+    let app = await start(base, web, true);
+    const report = async () => {
+      const startIndex = app.frames.length;
+      app.send({ type: "send_message", workspaceId: "ws-live", content: "提交审查" });
+      await until(
+        () =>
+          app.frames
+            .slice(startIndex)
+            .some(
+              (f) => f.type === "project_updated" && JSON.stringify(f.project).includes('"review"'),
+            ),
+        "reported",
+      );
+      const fresh = app.frames
+        .slice(startIndex)
+        .filter((f) => f.type === "project_updated")
+        .at(-1)!;
+      return (fresh.project as { objectives: Objective[] }).objectives[0].updatedAt;
+    };
+    try {
+      let updatedAt = await report();
+      const post = (body: object, header = true) =>
+        fetch("http://127.0.0.1:" + app.port + "/api/review", {
+          method: "POST",
+          headers: header ? { "X-Agent-Team-UI": "1" } : {},
+          body: JSON.stringify({
+            projectId: "proj-1",
+            objectiveId: "core/o",
+            taskId: "toolbar",
+            updatedAt,
+            ...body,
+          }),
+        });
+      const inspect = async () => {
+        const res = await post({ action: "inspect" });
+        expect(res.status).toBe(200);
+        return (await res.json()) as {
+          version: string;
+          report?: string;
+          check?: { state: string };
+          stale: boolean;
+        };
+      };
+      expect((await post({ action: "inspect" }, false)).status).toBe(403);
+      expect((await post({ action: "inspect", cwd: "/outside" })).status).toBe(400);
+      const first = await inspect();
+      expect(first.report).toContain("模拟提交审查");
+      expect(
+        (await post({ action: "run", checkId: "not-configured", version: first.version })).status,
+      ).toBe(409);
+      const run = { action: "run", checkId: "git", version: first.version };
+      expect((await post(run)).status).toBe(200);
+      expect((await post(run)).status).toBe(409);
+      await vi.waitFor(async () => expect((await inspect()).check?.state).toBe("passed"), {
+        timeout: 7000,
+      });
+      const sibling = (await (await post({ taskId: "second", action: "inspect" })).json()) as {
+        version: string;
+      };
+      expect(
+        (await post({ taskId: "second", action: "accept", manual: true, version: sibling.version }))
+          .status,
+      ).toBe(200);
+      await until(
+        () =>
+          app.frames.some(
+            (f) => f.type === "project_updated" && JSON.stringify(f.project).includes('"done"'),
+          ),
+        "sibling accepted",
+      );
+      updatedAt = (
+        app.frames.filter((f) => f.type === "project_updated").at(-1)!.project as {
+          objectives: Objective[];
+        }
+      ).objectives[0].updatedAt;
+      const ok = await inspect();
+      expect(ok.report).toBe(first.report);
+      expect(ok.check?.state).toBe("passed");
+      app.stop();
+      app = await start(base, web, true);
+      expect((await inspect()).version).toBe(ok.version);
+      fs.writeFileSync(path.join(root, "new.txt"), "new\n");
+      expect((await post({ action: "accept", version: ok.version })).status).toBe(409);
+      const dirty = await inspect();
+      expect(dirty.stale).toBe(true);
+      expect((await post({ action: "accept", version: dirty.version })).status).toBe(409);
+      expect(
+        (await post({ action: "return", version: dirty.version, feedback: "  " })).status,
+      ).toBe(400);
+      const redo = { action: "return", feedback: "修复工具栏布局", version: dirty.version };
+      const results = await Promise.all([post(redo), post(redo)]);
+      expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+      expect(fs.readFileSync(file, "utf8")).toContain('state = "doing"');
+      await until(
+        () => JSON.stringify(app.frames).includes("修复工具栏布局"),
+        "feedback delivered",
+      );
+      updatedAt = await report();
+      const next = await inspect();
+      expect(next.check).toBeUndefined();
+      expect((await post({ action: "accept", manual: true, version: next.version })).status).toBe(
+        200,
+      );
+      expect(fs.readFileSync(file, "utf8")).toContain('state = "done"');
+      expect((await post({ action: "accept", manual: true, version: next.version })).status).toBe(
+        409,
+      );
+      expect(launches).toHaveLength(0);
+    } finally {
+      app.stop();
+      await removeFixture(base);
+    }
+  }, 30000);
+
   it("keeps the profile, credentials and real sessions out of startup and connections", async () => {
     const { base, web, root } = seed();
     const browser = vi.spyOn(BrowserController.prototype, "init").mockResolvedValue();

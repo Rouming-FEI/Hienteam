@@ -29,6 +29,8 @@ import { WorkerScheduler } from "./worker-scheduler";
 import { WorkerReports } from "./worker-reports";
 import { ObjectiveFormat } from "./objective-format";
 import { ObjectiveService } from "./objective-service";
+import { ReviewService, type Locator, type ReviewTarget, type SettleDecision } from "./review";
+import type { ReviewCheck } from "../config/config";
 
 export type { ProjectHost, ProjectInfo } from "./project-host";
 export { START_SPACING_MS, SETTLE_MS, awaitsUser } from "./worker-scheduler";
@@ -57,10 +59,12 @@ export class ProjectManager {
   private reports: WorkerReports;
   private format: ObjectiveFormat;
   private objectives: ObjectiveService;
+  readonly reviews: ReviewService;
 
   constructor(
     private baseDir: string,
     private host: ProjectHost,
+    checks: ReviewCheck[] = [],
   ) {
     this.store = new ProjectStore(baseDir);
 
@@ -69,10 +73,145 @@ export class ProjectManager {
     this.history = new HistoryTools(host, this.store, this.sessions);
     this.scheduler = new WorkerScheduler(host, this.store, this.sessions);
     this.format = new ObjectiveFormat(host, this.store, this.registry, this.sessions);
-    this.objectives = new ObjectiveService(this.registry, this.sessions, (pid, sid) =>
-      this.stamp(pid, sid),
+    this.objectives = new ObjectiveService(
+      this.registry,
+      this.sessions,
+      (pid, sid) => this.stamp(pid, sid),
+      (pid, before, next) => this.reviews.track(pid, before, next),
     );
-    this.reports = new WorkerReports(host, this.sessions, this.registry, this.objectives);
+    this.reviews = new ReviewService(
+      baseDir,
+      checks,
+      (r) => this.reviewTarget(r),
+      (target, request) => {
+        const { projectId, objectiveId, taskId, session } = target;
+        const objective = this.registry.objective(projectId, objectiveId);
+        const worker =
+          request.action === "return" && session
+            ? this.sessions.managed(projectId, session)
+            : undefined;
+        if (
+          worker &&
+          (!worker.agents.size || !worker.isIdle || !this.host.restoreWorkspace(worker))
+        )
+          throw new Error("原 Worker 正忙或无法恢复，请稍后再试。");
+        const state = request.action === "accept" ? ("done" as const) : ("doing" as const);
+        this.objectives.saveObjective(projectId, {
+          ...objective,
+          tasks: objective.tasks.map((t) => (t.id === taskId ? { ...t, state } : t)),
+        });
+        if (request.action === "return" && worker) {
+          const message = `任务退回修改 · ${objectiveId} / ${taskId}\n${target.text}\n\n${request.feedback}\n\n修改后请用 finish_task 重新提交审查。`;
+          try {
+            this.scheduler.spaceStart(worker);
+            this.sessions.deliver(
+              worker,
+              message,
+              { role: "panel", name: "任务验收", workspaceId: worker.id },
+              message,
+            );
+          } catch (error) {
+            this.objectives.saveObjective(projectId, objective);
+            throw error;
+          }
+        }
+      },
+      (request) => this.settleDecision(request),
+    );
+    this.reports = new WorkerReports(
+      host,
+      this.sessions,
+      this.registry,
+      this.objectives,
+      (location, text) => this.reviews.report(this.reviewTarget(location, true), text),
+    );
+  }
+
+  private settleDecision({
+    projectId,
+    objectiveId,
+    decisionId,
+    updatedAt,
+    outcome,
+  }: SettleDecision) {
+    const project = this.require(projectId);
+    const objective = this.registry.objective(projectId, objectiveId);
+    const question = objective.decisions.find((d) => d.id === decisionId);
+    if (
+      project.archivedAt != null ||
+      objective.archived ||
+      objective.status !== "active" ||
+      objective.updatedAt !== updatedAt ||
+      !question ||
+      question.outcome
+    )
+      throw new Error("问题已处理或目标已更新，请核对最新内容。");
+    this.objectives.updateItem(projectId, objectiveId, decisionId, { outcome });
+    const assigned = new Set(
+      objective.tasks.filter((t) => t.state === "doing" && t.session).map((t) => t.session),
+    );
+    const lead = this.sessions.leadOf(projectId);
+    const workers = this.sessions
+      .workers(projectId)
+      .filter((w) => assigned.has(w.id) && !w.projectLink?.unreported && !w.isArchived);
+    const text = `项目决策 · ${objectiveId} / ${decisionId}\n${question.question}\n\n${outcome}`;
+    let notified = 0;
+    let missed = 0;
+    for (const session of [lead, ...workers]) {
+      if (!session || session.isArchived) {
+        missed++;
+        continue;
+      }
+      try {
+        if (session !== lead && session.isIdle) this.scheduler.spaceStart(session);
+        this.sessions.deliver(
+          session,
+          text,
+          { role: "panel", name: "项目决策", workspaceId: session.id },
+          `[From the panel] The developer settled this question on the board. Apply it to your current work if relevant.\n\n${text}`,
+        );
+        notified++;
+      } catch {
+        // The decision is already on the board. Do not send it twice on retry.
+        missed++;
+      }
+    }
+    return { notified, missed };
+  }
+
+  private reviewTarget(
+    { projectId, objectiveId, taskId, updatedAt }: Locator,
+    recordingReport = false,
+  ): ReviewTarget {
+    const project = this.require(projectId);
+    const objective = this.registry.objective(projectId, objectiveId);
+    const task = objective.tasks.find((t) => t.id === taskId);
+    if (
+      project.archivedAt != null ||
+      objective.archived ||
+      (objective.status !== "active" && !(recordingReport && objective.status === "later")) ||
+      objective.updatedAt !== updatedAt ||
+      task?.state !== "review"
+    )
+      throw new Error("任务已变化或不在待审查列表，请重新打开目标。");
+    const candidate = task.session ? this.host.workspace(task.session) : undefined;
+    const link = candidate?.projectLink;
+    const worker =
+      link?.projectId === projectId && link.role === "worker" && !link.unreported
+        ? candidate
+        : undefined;
+    return {
+      projectId,
+      objectiveId,
+      taskId,
+      updatedAt,
+      text: task.text,
+      root: project.root,
+      session: worker?.id,
+      cwd: worker?.cwd,
+      identity: JSON.stringify([project.createdAt, task.session, worker?.createdAt]),
+      attempt: this.reviews.attempt(projectId, objective, task),
+    };
   }
 
   get(id: string): Project | undefined {
@@ -86,6 +225,7 @@ export class ProjectManager {
   }
 
   close(): void {
+    this.reviews.close();
     this.scheduler.close();
     this.registry.close();
   }
@@ -469,6 +609,8 @@ export class ProjectManager {
     if (objective?.status === "dropped") {
       throw new Error(`${objective.id} is dropped: make it active first`);
     }
+    if (a.taskId && objective?.tasks.some((t) => t.id === a.taskId && t.state === "review"))
+      throw new Error("Only the developer can resolve a task in review");
     if (a.taskId && !objective) throw new Error("task_id needs objective_id");
     if (a.taskId && !objective!.tasks.some((t) => t.id === a.taskId)) {
       throw new Error(`No task ${a.taskId} in ${objective!.id}`);

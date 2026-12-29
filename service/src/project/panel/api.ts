@@ -57,10 +57,11 @@ export interface ItemPatch {
   remove?: boolean;
 }
 
-// What a worker's finish_task also writes: its objective's new context.
 export interface FinishPatch {
   context?: string;
   objectiveId?: string;
+  taskId?: string;
+  allTasks?: boolean;
 }
 
 // What the tools do, implemented by the ProjectManager. Errors are thrown

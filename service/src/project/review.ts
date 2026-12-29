@@ -1,0 +1,319 @@
+import { createHash, randomUUID } from "node:crypto";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { z } from "zod";
+import { LIMITS, type Objective, type Task } from "./objectives";
+import type { ReviewCheck } from "../config/config";
+import type { ReviewEvidence, CheckResult as Run } from "../../../shared/review";
+import { clean, executeCheck, snapshot, whitespaceCheck } from "../repo/review";
+
+const locator = z.object({
+  projectId: z.string().min(1),
+  objectiveId: z.string().min(1),
+  taskId: z.string().min(1),
+  updatedAt: z.number(),
+});
+const revision = locator.extend({ version: z.string().min(1) });
+const settleSchema = locator
+  .omit({ taskId: true })
+  .extend({
+    action: z.literal("decide"),
+    decisionId: z.string().min(1),
+    outcome: z.string().trim().min(1).max(LIMITS.decision),
+  })
+  .strict();
+export type SettleDecision = z.infer<typeof settleSchema>;
+export const requestSchema = z.discriminatedUnion("action", [
+  settleSchema,
+  locator.extend({ action: z.literal("inspect") }).strict(),
+  revision.extend({ action: z.literal("run"), checkId: z.string().min(1) }).strict(),
+  locator.extend({ action: z.literal("cancel"), runId: z.string().uuid() }).strict(),
+  revision.extend({ action: z.literal("accept"), manual: z.boolean().optional() }).strict(),
+  revision
+    .extend({ action: z.literal("return"), feedback: z.string().trim().min(1).max(2000) })
+    .strict(),
+]);
+
+export type Locator = z.infer<typeof locator>;
+export type ReviewTarget = Locator & {
+  root: string;
+  cwd?: string;
+  session?: string;
+  identity: string;
+  attempt?: string;
+  text: string;
+};
+type Request = z.infer<typeof requestSchema>;
+type Decision = Extract<Request, { action: "accept" | "return" }>;
+type RecordData = {
+  report?: string;
+  check?: Run;
+  results?: Run[];
+  decision?: { action: string; at: number; feedback?: string; manual?: boolean };
+};
+const hash = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
+const conflict = () => new Error("任务、代码或检查结果已更新，请刷新后重试。");
+
+export class ReviewService {
+  private jobs = new Map<string, { id: string; cwd: string; cancel: () => void }>();
+  private closed = false;
+  private readonly dir: string;
+  constructor(
+    base: string,
+    private readonly checks: ReviewCheck[],
+    private readonly resolve: (request: Locator) => ReviewTarget,
+    private readonly decide: (target: ReviewTarget, request: Decision) => void,
+    private readonly settle?: (request: SettleDecision) => { notified: number; missed: number },
+  ) {
+    this.dir = path.join(base, ".agent-team", "reviews");
+  }
+  close() {
+    this.closed = true;
+    for (const job of this.jobs.values()) job.cancel();
+  }
+  private key(target: ReviewTarget) {
+    const { projectId, objectiveId, taskId, updatedAt, identity, root, cwd, text, session } =
+      target;
+    return hash([
+      projectId,
+      objectiveId,
+      taskId,
+      target.attempt ?? String(updatedAt),
+      identity,
+      root,
+      cwd,
+      text,
+      session,
+    ]);
+  }
+  private attemptFile(pid: string, oid: string) {
+    return path.join(this.dir, "active-" + hash([pid, oid]) + ".json");
+  }
+  private taskKey(task: Task) {
+    return hash([task.id, task.session, task.text]);
+  }
+
+  // A sibling edit advances the objective's timestamp, but does not start
+  // a new review. Older board readers reject extra fields in the TOML.
+  private attempts(pid: string, objective: Objective) {
+    const file = this.attemptFile(pid, objective.id);
+    if (fs.existsSync(file)) {
+      const map = JSON.parse(fs.readFileSync(file, "utf8")) as {
+        updatedAt: number;
+        ids: Record<string, string>;
+      };
+      if (map.updatedAt === objective.updatedAt) return map.ids;
+    }
+    return undefined;
+  }
+
+  attempt(pid: string, objective: Objective, task: Task) {
+    return this.attempts(pid, objective)?.[this.taskKey(task)];
+  }
+
+  track(pid: string, before: Objective | undefined, next: Objective) {
+    const pending = next.tasks.filter((t) => t.state === "review");
+    if (!pending.length) return;
+    const previous = before && this.attempts(pid, before);
+    const continuing = new Set(
+      before?.tasks.filter((t) => t.state === "review").map((t) => this.taskKey(t)),
+    );
+    const ids: Record<string, string> = {};
+    for (const task of pending) {
+      const key = this.taskKey(task);
+      ids[key] =
+        before && continuing.has(key)
+          ? (previous?.[key] ?? String(before.updatedAt))
+          : randomUUID();
+    }
+    this.write(this.attemptFile(pid, next.id), { updatedAt: next.updatedAt, ids });
+  }
+  private read(key: string): RecordData {
+    const file = path.join(this.dir, key + ".json");
+    if (!fs.existsSync(file)) return {};
+    const info = JSON.parse(fs.readFileSync(file, "utf8")) as RecordData;
+    // Older records have only the latest check. Keep the most recent run
+    // of each preset, in execution order, across reloads.
+    if (!info.results && info.check) info.results = [info.check];
+    delete info.check;
+    for (const run of info.results ?? []) {
+      if (run.state === "running" && this.jobs.get(key)?.id !== run.id) run.state = "interrupted";
+    }
+    return info;
+  }
+  private store(target: ReviewTarget, data: RecordData) {
+    const file = path.join(this.dir, this.key(target) + ".json");
+    const { projectId, objectiveId, taskId, updatedAt, session, text } = target;
+    this.write(file, { ...data, projectId, objectiveId, taskId, updatedAt, session, text });
+  }
+  private write(file: string, data: object) {
+    fs.mkdirSync(this.dir, { recursive: true });
+    const tmp = file + "." + randomUUID() + ".tmp";
+    fs.writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 });
+    fs.renameSync(tmp, file);
+  }
+  report(target: ReviewTarget, text: string) {
+    this.store(target, { report: clean(text).slice(0, 6000) });
+  }
+  private available(target: ReviewTarget, base: string) {
+    return [
+      { id: "git", name: "Git 空白检查", command: whitespaceCheck(base), timeout_seconds: 30 },
+      ...this.checks
+        .filter((c) => path.relative(c.root, target.root) === "")
+        .map((c) => ({ ...c, id: hash(c) })),
+    ];
+  }
+  private startChecks(
+    target: ReviewTarget,
+    tree: Awaited<ReturnType<typeof snapshot>>,
+    record: RecordData,
+    queue: ReturnType<ReviewService["available"]>,
+  ) {
+    const key = this.key(target);
+    const choice = queue.shift()!;
+    const run: Run = {
+      id: randomUUID(),
+      checkId: choice.id,
+      name: choice.name,
+      command: clean(choice.command.join(" ")),
+      startedAt: Date.now(),
+      state: "running",
+      output: "",
+      exitCode: null,
+      durationMs: 0,
+      stale: false,
+      head: tree.head,
+      fingerprint: tree.fingerprint,
+    };
+    record.results = [...(record.results ?? []).filter((r) => r.checkId !== choice.id), run];
+    this.store(target, record);
+    const job = executeCheck(tree.cwd, choice.command, choice.timeout_seconds * 1000);
+    let stopped = false;
+    this.jobs.set(key, {
+      id: run.id,
+      cwd: tree.cwd,
+      cancel: () => {
+        stopped = true;
+        job.cancel();
+      },
+    });
+    void job.finished
+      .then(async (outcome) => {
+        const after = await snapshot(target.root, tree.cwd).catch(() => null);
+        if (this.closed) return;
+        const saved = this.read(key);
+        const pending = saved.results?.find((r) => r.id === run.id);
+        if (!pending) return;
+        Object.assign(pending, outcome, {
+          stale: pending.stale || after?.fingerprint !== run.fingerprint,
+        });
+        this.store(target, saved);
+        if (stopped || pending.stale || !queue.length) return;
+        // Continue after a test failure to collect the rest of the report.
+        // A changed assignment or checkout ends the batch.
+        try {
+          this.verify(target);
+        } catch {
+          return;
+        }
+        this.startChecks(target, tree, saved, queue);
+      })
+      .catch(() => console.error("[review] Could not save check result"))
+      .finally(() => {
+        if (this.jobs.get(key)?.id === run.id) this.jobs.delete(key);
+      });
+  }
+  private verify(target: ReviewTarget) {
+    if (this.closed || this.key(this.resolve(target)) !== this.key(target)) throw conflict();
+  }
+  async handle(request: Request, authorized = () => true) {
+    if (this.closed || !authorized()) throw conflict();
+    if (request.action === "decide") {
+      if (!this.settle) throw conflict();
+      return { action: "decide" as const, ...this.settle(request) };
+    }
+    const target = this.resolve(request);
+    const key = this.key(target);
+    if (request.action === "cancel") {
+      const job = this.jobs.get(key);
+      if (!job || job.id !== request.runId) throw conflict();
+      job.cancel();
+      return { action: "cancel" as const };
+    }
+    const tree = target.cwd ? await snapshot(target.root, target.cwd).catch(() => null) : null;
+    if (!authorized()) throw conflict();
+    this.verify(target);
+    const info = this.read(key);
+    const results = info.results ?? [];
+    const choices = tree ? this.available(target, tree.base) : [];
+    const available = new Set(choices.map((c) => c.id));
+    let changed = false;
+    for (const run of results) {
+      if (!run.stale && (run.fingerprint !== tree?.fingerprint || !available.has(run.checkId))) {
+        run.stale = true;
+        changed = true;
+      }
+    }
+    if (changed && tree) this.store(target, info);
+    const check = results.at(-1);
+    const stale = !!check?.stale;
+    const allPassed =
+      choices.length > 0 &&
+      choices.every((c) =>
+        results.some((r) => r.checkId === c.id && !r.stale && r.state === "passed"),
+      );
+    const version = hash([
+      key,
+      tree?.fingerprint,
+      results.map((r) => [r.id, r.state, r.stale]),
+      choices.map((c) => c.id),
+    ]);
+    if (request.action === "inspect") {
+      return {
+        version,
+        tree,
+        stale,
+        check,
+        results,
+        allPassed,
+        report: info.report,
+        canReturn: !!target.session,
+        checks: choices.map((c) => ({
+          id: c.id,
+          name: c.name,
+          command: clean(c.command.join(" ")),
+        })),
+      } satisfies ReviewEvidence;
+    }
+    if (request.version !== version || check?.state === "running" || info.decision)
+      throw conflict();
+    if (request.action === "run") {
+      const queue = choices.filter((c) => request.checkId === "all" || c.id === request.checkId);
+      if (!tree || !queue.length) throw new Error("检查不可用，确认工作树和服务端配置后重试。");
+      if ([...this.jobs.values()].some((j) => j.cwd === tree.cwd))
+        throw new Error("该工作树已有检查正在运行。");
+      this.startChecks(target, tree, info, queue);
+      return { action: "run" as const };
+    }
+    if (request.action === "accept" && !allPassed && !request.manual) {
+      throw new Error("还有检查未通过、未运行或已过期，请明确确认手动验收。");
+    }
+    if (request.action === "return" && !target.session) throw new Error("原 Worker 不可用。");
+    info.decision = {
+      action: request.action,
+      at: Date.now(),
+      ...(request.action === "return"
+        ? { feedback: clean(request.feedback) }
+        : { manual: !!request.manual }),
+    };
+    this.store(target, info);
+    try {
+      this.decide(target, request);
+    } catch (e) {
+      delete info.decision;
+      this.store(target, info);
+      throw e;
+    }
+    return { action: request.action };
+  }
+}

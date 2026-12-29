@@ -46,7 +46,10 @@ export function boardTools(api: PanelApi, id: string, sessionId?: string): Panel
         id: z.string().describe("area/name"),
         title: z.string().optional(),
         goal: z.string().optional().describe("A sentence or two"),
-        status: z.enum(OBJECTIVE_STATUSES).optional().describe("Done work is deleted instead"),
+        status: z
+          .enum(OBJECTIVE_STATUSES)
+          .optional()
+          .describe("Done is automatic after completing tasks and settling decisions"),
         priority: z.enum(PRIORITIES).optional(),
         reason: z
           .string()

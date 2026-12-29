@@ -5,13 +5,15 @@ import type { ProjectHost } from "./project-host";
 import type { ProjectSessions } from "./project-sessions";
 import type { BoardRegistry } from "./board-registry";
 import type { ObjectiveService } from "./objective-service";
+import type { Locator } from "./review";
 
 export class WorkerReports {
   constructor(
     private host: Pick<ProjectHost, "workspace" | "persistWorkspace" | "broadcast">,
     private sessions: Pick<ProjectSessions, "leadOf" | "deliver" | "checkReporting">,
     private registry: Pick<BoardRegistry, "objective" | "objectivesOf">,
-    private objectives: Pick<ObjectiveService, "writeObjective" | "rewrite">,
+    private objectives: Pick<ObjectiveService, "writeObjective" | "saveObjective">,
+    private onReview?: (location: Locator, text: string) => void,
   ) {}
 
   markAnswered(w: Workspace): boolean {
@@ -72,9 +74,39 @@ export class WorkerReports {
     return o;
   }
 
-  // A worker's report to its lead. Finishing writes its objective's new
-  // context first (a refused one sends nothing) and moves the tasks it was
-  // doing to review.
+  private submission(projectId: string, sessionId: string, finish: FinishPatch) {
+    if (finish.taskId && finish.allTasks) throw new Error("Use either task_id or all_tasks");
+    const mine = this.registry
+      .objectivesOf(projectId, sessionId)
+      .filter((o) => !o.archived && (o.status === "active" || o.status === "later"))
+      .flatMap((o) =>
+        o.tasks
+          .filter((t) => t.session === sessionId && t.state === "doing")
+          .map((t) => ({ objectiveId: o.id, taskId: t.id })),
+      );
+    if (!mine.length && !finish.taskId) return undefined;
+    if (!finish.objectiveId && new Set(mine.map((t) => t.objectiveId)).size > 1)
+      throw new Error(
+        "Specify objective_id for this report. Use current_task to list your assignments.",
+      );
+    const selected = mine.filter(
+      (t) =>
+        (!finish.objectiveId || t.objectiveId === finish.objectiveId) &&
+        (!finish.taskId || t.taskId === finish.taskId),
+    );
+    if (!selected.length)
+      throw new Error(
+        `No matching doing task for ${finish.objectiveId ?? "this session"} / ${finish.taskId ?? "this objective"}. Check current_task.`,
+      );
+    if (selected.length > 1 && !finish.allTasks)
+      throw new Error(
+        `Specify task_id (${selected.map((t) => t.taskId).join(", ")}) for this report, or all_tasks if all are finished.`,
+      );
+    return { objectiveId: selected[0].objectiveId, ids: new Set(selected.map((t) => t.taskId)) };
+  }
+
+  // Resolve the assignment before writing context. No unrelated work can
+  // be added to the report while the context stamp is being collected.
   async workerReport(
     workspaceId: string,
     text: string,
@@ -86,6 +118,7 @@ export class WorkerReports {
     const lead = projectId ? this.sessions.leadOf(projectId) : undefined;
     if (!w || !projectId || !lead) throw new Error("This session has no project lead");
     this.sessions.checkReporting(w, projectId);
+    const submission = final ? this.submission(projectId, w.id, finish) : undefined;
     // A context too long is refused before anything is sent, to be written
     // shorter; one with nowhere to go does not hold the report back.
     let unwritten = "";
@@ -95,7 +128,7 @@ export class WorkerReports {
     if (final && finish.context && !w.projectLink?.isolated) {
       let target: Objective | undefined;
       try {
-        target = this.contextTarget(projectId, w.id, finish.objectiveId);
+        target = this.contextTarget(projectId, w.id, submission?.objectiveId ?? finish.objectiveId);
       } catch (e) {
         unwritten = notWritten(e);
       }
@@ -118,25 +151,37 @@ export class WorkerReports {
     this.sessions.checkReporting(w, projectId);
     if (this.sessions.leadOf(projectId) !== lead)
       throw new Error("This session has no project lead");
+    const doing = (t: Objective["tasks"][number]) =>
+      t.session === w.id && t.state === "doing" && !!submission?.ids.has(t.id);
+    if (submission) {
+      const fresh = this.registry.objective(projectId, submission.objectiveId);
+      if (fresh.archived || fresh.tasks.filter(doing).length !== submission.ids.size)
+        throw new Error("Assignments changed; check current_task before reporting");
+    }
     const body = `${final ? "Finished" : "Progress"}:\n\n${text}`;
     this.sessions.deliver(
       lead,
       body,
       { workspaceId: w.id, name: w.name, role: "worker" },
-      `[From session "${w.name}" (${w.id})]\n\n${body}`,
+      `[From session "${w.name}" (${w.id})]${submission && (finish.objectiveId || finish.taskId) ? `\nReported tasks: ${submission.objectiveId} / ${[...submission.ids].join(", ")}` : ""}\n\n${body}`,
     );
     if (final) {
       this.markAnswered(w);
-      const doing = (t: { session?: string; state: string }) =>
-        t.session === w.id && t.state === "doing";
-      this.objectives.rewrite(
-        projectId,
-        (o) => o.tasks.some(doing),
-        (o) => ({
-          ...o,
-          tasks: o.tasks.map((t) => (doing(t) ? { ...t, state: "review" as const } : t)),
-        }),
-      );
+      if (!submission) return "Reported to the lead." + unwritten;
+      const { objectiveId, ids } = submission;
+      const fresh = this.registry.objective(projectId, objectiveId);
+      this.objectives.saveObjective(projectId, {
+        ...fresh,
+        tasks: fresh.tasks.map((t) => (doing(t) ? { ...t, state: "review" as const } : t)),
+      });
+      const { updatedAt } = this.registry.objective(projectId, objectiveId);
+      for (const taskId of ids) {
+        try {
+          this.onReview?.({ projectId, objectiveId, taskId, updatedAt }, text);
+        } catch {
+          console.error("[review] Could not save report for", objectiveId, taskId);
+        }
+      }
     }
     return final ? `Reported to the lead.${unwritten}` : "Sent to the lead.";
   }

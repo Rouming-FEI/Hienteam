@@ -1,3 +1,4 @@
+import { complete } from "../../../shared/progress";
 import {
   LIMITS,
   checkId,
@@ -20,6 +21,7 @@ export class ObjectiveService {
     >,
     private sessions: Pick<ProjectSessions, "checkReporting">,
     private stamp: (projectId: string, sessionId?: string) => Promise<Stamp>,
+    private onWrite?: (pid: string, before: Objective | undefined, next: Objective) => void,
   ) {}
 
   // Applies `change` to every objective on the board `match` picks, each
@@ -37,7 +39,7 @@ export class ObjectiveService {
       try {
         const fresh = board.get(listed.id);
         if (!fresh || fresh.archived || !match(fresh)) continue;
-        board.write({ ...change(fresh), updatedAt: Date.now() });
+        this.write(projectId, fresh, change(fresh));
         written.push(fresh.id);
       } catch (e) {
         console.error(`[projects] ${listed.id}: not updated`, e);
@@ -47,15 +49,34 @@ export class ObjectiveService {
     return written;
   }
 
+  private write(pid: string, before: Objective | undefined, o: Objective) {
+    const next = { ...o, updatedAt: Math.max(Date.now(), Math.floor(before?.updatedAt ?? 0) + 1) };
+    if (next.status === "active" && complete(next)) next.status = "done";
+    else if (
+      next.status === "done" &&
+      before?.status === "done" &&
+      !complete(next) &&
+      (next.tasks.some((t) => t.state !== "done" && t.state !== "dropped") ||
+        next.decisions.some((d) => !d.outcome))
+    )
+      next.status = "active";
+    this.registry.board(pid).write(next);
+    try {
+      this.onWrite?.(pid, before, next);
+    } catch {
+      console.error("[review] Cannot preserve review identities for", o.id);
+    }
+  }
+
   // The archive is read and deleted, never written.
   saveObjective(projectId: string, o: Objective): void {
     if (o.archived) throw new Error(`${o.id} is in the archive: read-only`);
-    this.registry.board(projectId).write({ ...o, updatedAt: Date.now() });
+    this.write(projectId, this.registry.board(projectId).get(o.id), o);
     this.registry.changed(projectId);
   }
 
   // A worker's new objective names its session, as start_session's would.
-  // Done is not a status to write: a done objective is deleted. Dropped
+  // Done is derived from finished tasks and settled decisions. Dropped
   // shrinks it to its title and the reason.
   async writeObjective(
     projectId: string,
@@ -67,8 +88,8 @@ export class ObjectiveService {
     if (patch.status === "done") {
       throw new Error(
         sessionId
-          ? "An objective whose work is done is deleted, by the lead: report your part with finish_task"
-          : "An objective whose work is done is deleted, not marked done: delete_objective; the history keeps it",
+          ? "Completion is automatic: report your part with finish_task"
+          : "Completion is automatic after all tasks are done and all decisions have outcomes",
       );
     }
     // Text sent back as it is is not new: neither refused nor dated anew.
@@ -84,6 +105,14 @@ export class ObjectiveService {
         : undefined;
     const board = this.registry.board(projectId);
     const current = board.get(patch.id);
+    if (
+      current?.tasks.some((t) => t.state === "review") &&
+      patch.status &&
+      patch.status !== current.status &&
+      patch.status !== "active" &&
+      (worker || patch.status !== "dropped")
+    )
+      throw new Error("Resolve tasks in review before changing the objective status");
     if (current?.archived) {
       throw new Error(`${patch.id} is in the archive: read-only`);
     }
@@ -178,6 +207,9 @@ export class ObjectiveService {
     if (o.status === "dropped" && !patch.remove) {
       throw new Error(`${o.id} is dropped: make it active first`);
     }
+    const task = o.tasks.find((t) => t.id === itemId);
+    if (task?.state === "review" || (task?.session && patch.state === "done"))
+      throw new Error("Only the developer can accept a worker task in review");
     if (patch.remove) {
       if (![...o.tasks, ...o.decisions].some((x) => x.id === itemId)) {
         throw new Error(`No item ${itemId} in ${o.id}`);
@@ -271,6 +303,8 @@ export class ObjectiveService {
   // the history.
   deleteObjective(pid: string, id: string, said: string): string {
     const o = this.registry.objective(pid, id);
+    if (!o.archived && o.tasks.some((t) => t.state === "review"))
+      throw new Error("Resolve tasks in review before deleting the objective");
     this.registry.board(pid).remove(o.id);
     const dependents = this.rewrite(
       pid,
