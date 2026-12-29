@@ -26,6 +26,7 @@ export class GitScanner<T extends GitTarget> {
   constructor(
     private targets: () => T[],
     private onChange: (target: T) => void,
+    private readonly options: { checkPullRequests?: boolean } = {},
   ) {}
 
   // The folder's last known state, to seed a new target from the first frame.
@@ -72,7 +73,10 @@ export class GitScanner<T extends GitTarget> {
     const branch = entry.git?.branch ?? null;
 
     const branchChanged = branch !== entry.prBranch;
-    if (branchChanged || Date.now() - entry.prFetchedAt >= 60_000) {
+    if (
+      this.options.checkPullRequests !== false &&
+      (branchChanged || Date.now() - entry.prFetchedAt >= 60_000)
+    ) {
       entry.prFetchedAt = Date.now();
       entry.prBranch = branch;
       const pr = await getPrInfo(cwd, branch);

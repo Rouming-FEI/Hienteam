@@ -43,13 +43,14 @@ import {
 } from "../config/presets";
 import { CommandInfo, StreamEvent } from "../session/claude";
 import { HostRegistry, LocalHost } from "../session/host";
+import { DemoHost } from "../session/demo";
 import { completeDirs, resolveWorkspacePath } from "../repo/dirs";
 import { GitScanner } from "../repo/scanner";
 import { HistoryService, sidebarHits, type SearchHit } from "../workspace/history-service";
 import { summarizeMessages } from "../workspace/summary";
 import { ProjectManager, type ProjectHost } from "../project/manager";
 import { BrowserController } from "../browser/setup";
-import { Auth } from "./auth";
+import { Auth, listenHost, sameAuth, validateAccess } from "./auth";
 import { mergeLocalCommands } from "./commands";
 import { HttpHandler } from "./http";
 import { QuotaMonitor } from "./quota";
@@ -70,6 +71,16 @@ const execFileAsync = promisify(execFile);
 
 // Protocol-level ping cadence; a client that misses one round is dropped.
 const HEARTBEAT_INTERVAL_MS = 30_000;
+const DEMO_MESSAGES = new Set([
+  "load_messages",
+  "load_message_details",
+  "load_subagent_events",
+  "mark_seen",
+  "send_message",
+  "cancel_queued",
+  "search",
+  "ping",
+]);
 
 export class Server {
   private httpServer: http.Server;
@@ -77,7 +88,8 @@ export class Server {
   readonly listening: Promise<number>;
   private wss: WebSocketServer;
   private workspaces = new Map<string, Workspace>();
-  private uiClients = new Set<WebSocket>();
+  private uiClients = new Map<WebSocket, number>();
+  private readonly host: string;
   private config: AppConfig;
   private baseDir: string;
   private statusTimer: ReturnType<typeof setInterval> | null = null;
@@ -104,14 +116,21 @@ export class Server {
   private git: GitScanner<Workspace>;
   private projects: ProjectManager;
   private history: HistoryService;
-  private browser: BrowserController;
+  private browser?: BrowserController;
 
-  constructor(port: number, baseDir: string, webDir: string) {
+  constructor(
+    port: number,
+    baseDir: string,
+    webDir: string,
+    private readonly options: { demo?: boolean } = {},
+  ) {
     this.baseDir = baseDir;
+    this.host = options.demo ? "127.0.0.1" : listenHost(process.env.AGENT_TEAM_HOST);
+    this.config = loadConfig(baseDir, options.demo ? {} : process.env);
+    validateAccess(this.host, this.config.auth);
     this.history = new HistoryService(historyIndexFile(baseDir), historyFile(baseDir));
     this.uploadsDir = path.join(baseDir, "uploads");
     if (!fs.existsSync(this.uploadsDir)) fs.mkdirSync(this.uploadsDir, { recursive: true });
-    this.config = loadConfig(baseDir);
     const settings = loadSettings(baseDir);
     this.defaultAccount = settings.defaultAccount ?? null;
     if (this.defaultAccount && !this.config.accounts[this.defaultAccount]) {
@@ -132,15 +151,18 @@ export class Server {
       () => [...this.workspaces.values()].filter((w) => !w.isArchived),
       (w) =>
         this.broadcastUI({ type: "workspace_git_update", workspaceId: w.id, git: w.git, pr: w.pr }),
+      { checkPullRequests: !options.demo },
     );
     this.projects = new ProjectManager(baseDir, this.projectHost());
-    this.browser = new BrowserController(baseDir, {
-      skipGlobalSideEffects: Boolean(process.env.VITEST),
-    });
-    void this.browser.init(this.config.browser).catch((e: unknown) => {
-      console.error("[browser] setup failed:", e instanceof Error ? e.message : String(e));
-    });
-    this.watchConfig();
+    if (!options.demo) {
+      this.browser = new BrowserController(baseDir, {
+        skipGlobalSideEffects: Boolean(process.env.VITEST),
+      });
+      void this.browser.init(this.config.browser).catch((e: unknown) => {
+        console.error("[browser] setup failed:", e instanceof Error ? e.message : String(e));
+      });
+      this.watchConfig();
+    }
 
     this.http = new HttpHandler(
       this.auth,
@@ -193,6 +215,7 @@ export class Server {
           isPrimary: w.id === ws.id,
         }));
       },
+      options.demo,
     );
     this.httpServer = http.createServer((req, res) => this.http.handle(req, res));
     this.wss = new WebSocketServer({
@@ -218,15 +241,17 @@ export class Server {
       void this.git.scan();
     }, 3000);
     void this.git.scan();
-    this.quotaTimer = setInterval(() => this.refreshQuotaIfStale(), 60_000);
+    if (!options.demo) this.quotaTimer = setInterval(() => this.refreshQuotaIfStale(), 60_000);
     this.sweepArchives();
     this.archiveTimer = setInterval(() => this.sweepArchives(), 3600_000);
 
-    const host = process.env.AGENT_TEAM_HOST || "0.0.0.0";
+    const host = this.host;
     this.listening = new Promise((resolve) =>
       this.httpServer.listen(port, host, () => {
         const bound = (this.httpServer.address() as AddressInfo).port;
-        console.log(`Agent Team server listening on http://${host}:${bound}`);
+        console.log(
+          `Agent Team server listening on http://${host.includes(":") ? "[" + host + "]" : host}:${bound}`,
+        );
         resolve(bound);
       }),
     );
@@ -234,6 +259,10 @@ export class Server {
 
   private initHosts(): HostRegistry {
     const registry = new HostRegistry();
+    if (this.options.demo) {
+      registry.register(new DemoHost());
+      return registry;
+    }
     for (const [id, cfg] of Object.entries(this.config.hosts)) {
       registry.register(new LocalHost(id, cfg.label, this.config.codex.sandbox));
     }
@@ -255,7 +284,7 @@ export class Server {
   }
 
   private refreshQuotaIfStale(): void {
-    if (this.uiClients.size > 0) this.quota.refreshIfStale();
+    if (!this.options.demo && this.uiClients.size > 0) this.quota.refreshIfStale();
   }
 
   private getSystemStatus(): Record<string, unknown> {
@@ -273,19 +302,28 @@ export class Server {
     saveSettings(this.baseDir, { ...loadSettings(this.baseDir), ...patch });
   }
 
+  private activeClient(ws: WebSocket): boolean {
+    if (ws.readyState !== WebSocket.OPEN) return false;
+    if ((this.uiClients.get(ws) ?? 0) > Date.now()) return true;
+    this.uiClients.delete(ws);
+    ws.close(1008, "Session expired");
+    return false;
+  }
+
   private sendJson(ws: WebSocket, msg: unknown): void {
-    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+    if (this.activeClient(ws)) ws.send(JSON.stringify(msg));
   }
 
   private broadcastUI(msg: unknown): void {
     const data = JSON.stringify(msg);
-    for (const ws of this.uiClients) {
-      if (ws.readyState === WebSocket.OPEN) ws.send(data);
+    for (const ws of this.uiClients.keys()) {
+      if (this.activeClient(ws)) ws.send(data);
     }
   }
 
   private sweepDeadClients(): void {
-    for (const ws of this.uiClients) {
+    for (const ws of this.uiClients.keys()) {
+      if (!this.activeClient(ws)) continue;
       if (!this.alive.has(ws)) {
         ws.terminate();
         continue;
@@ -296,14 +334,16 @@ export class Server {
   }
 
   private onConnect(ws: WebSocket, req: http.IncomingMessage): void {
-    this.uiClients.add(ws);
+    this.uiClients.set(ws, this.auth.authenticatedUntil(req));
     this.alive.add(ws);
     ws.on("pong", () => this.alive.add(ws));
     // ws emits 'error' for frames it cannot parse (invalid UTF-8, bad
     // opcode); unhandled, that is an uncaught exception that kills every turn.
     ws.on("error", () => ws.terminate());
+    if (!this.activeClient(ws)) return;
 
     ws.on("message", (raw) => {
+      if (!this.activeClient(ws)) return;
       try {
         const buf = Buffer.isBuffer(raw)
           ? raw
@@ -346,6 +386,13 @@ export class Server {
   }
 
   private handleMessage(ws: WebSocket, msg: Record<string, unknown>): void {
+    if (
+      this.options.demo &&
+      (!DEMO_MESSAGES.has(String(msg.type)) || (msg.images as unknown[] | undefined)?.length)
+    ) {
+      this.sendJson(ws, { type: "error", message: "本地演示仅支持浏览项目和文字会话。" });
+      return;
+    }
     switch (msg.type) {
       case "load_messages": {
         const workspace = this.workspaces.get(msg.workspaceId as string);
@@ -876,18 +923,35 @@ export class Server {
     this.broadcastUI({ type: "default_account", account });
   }
 
-  // Hot-reload config.toml: accounts/providers/presets apply live (the port
-  // and auth cookie secret need a restart). watchFile (polling) survives the
-  // atomic rename-writes editors do, unlike fs.watch.
+  // Polling survives the atomic rename-writes editors do, unlike fs.watch.
   private watchConfig(): void {
     const configPath = path.join(this.baseDir, "config.toml");
     fs.watchFile(configPath, { interval: 2000 }, () => {
       try {
-        this.config = loadConfig(this.baseDir);
-      } catch (e) {
+        const next = loadConfig(this.baseDir);
+        validateAccess(this.host, next.auth);
+        if (
+          (this.config.auth && !next.auth) ||
+          this.config.codex.sandbox !== next.codex.sandbox
+        ) {
+          this.broadcastUI({
+            type: "error",
+            message:
+              "config.toml reload rejected. Disabling login or changing the Codex sandbox requires a service restart. The previous settings are still active.",
+          });
+          return;
+        }
+        const changed = !sameAuth(this.config.auth, next.auth);
+        this.config = next;
+        if (changed) {
+          for (const ws of this.uiClients.keys()) ws.close(1008, "Authentication changed");
+          this.uiClients.clear();
+        }
+      } catch {
         this.broadcastUI({
           type: "error",
-          message: `config.toml reload failed: ${e instanceof Error ? e.message : String(e)}`,
+          message:
+            "config.toml reload failed. Check the configuration. The previous settings are still active.",
         });
         return;
       }
@@ -897,7 +961,7 @@ export class Server {
         this.broadcastUI({ type: "default_account", account: null });
       }
       this.reapplyAccountEnv();
-      void this.browser.apply(this.config.browser).catch((e: unknown) => {
+      void this.browser?.apply(this.config.browser).catch((e: unknown) => {
         console.error("[browser] reload failed:", e instanceof Error ? e.message : String(e));
       });
       this.quota.invalidate();
@@ -1495,9 +1559,9 @@ systemctl --user restart agent-team-server
 
   close(): void {
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
-    this.browser.close();
+    this.browser?.close();
     this.projects.close();
-    fs.unwatchFile(path.join(this.baseDir, "config.toml"));
+    if (!this.options.demo) fs.unwatchFile(path.join(this.baseDir, "config.toml"));
     for (const t of this.retryTimers.values()) clearTimeout(t);
     if (this.statusTimer) clearInterval(this.statusTimer);
     if (this.branchTimer) clearInterval(this.branchTimer);

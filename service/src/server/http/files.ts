@@ -45,6 +45,7 @@ export class Files {
     private notesOf: (workspaceId: string) => string | undefined,
     // Authorized checkout sources visible to a workspace (itself + project siblings).
     private rootsOf?: (workspaceId: string) => WorkspaceRootSource[],
+    private readonly scopedOnly = false,
   ) {}
 
   private rootSources(ws: string): WorkspaceRootSource[] {
@@ -109,7 +110,7 @@ export class Files {
     if (project === null) {
       const ws = url.searchParams.get("ws") ?? "";
       const rootId = url.searchParams.get("root");
-      if (rootId !== null) {
+      if (rootId !== null || this.scopedOnly) {
         this.authorizedRoot(ws, rootId).then(
           async (found) => {
             if ("error" in found) return json(res, found.status, { error: found.error });
@@ -285,6 +286,13 @@ export class Files {
     const runFor = async (dir: string, usePrBase: boolean) => {
       if (one) {
         const rawScope = url.searchParams.get("scope");
+        if (
+          this.scopedOnly &&
+          (rawScope === "untracked" || q("untracked") === "1") &&
+          !(await resolveScopedPath(dir, q("path")))
+        ) {
+          return reply(403, { error: "Outside the authorized checkout" });
+        }
         if (rawScope !== null) {
           if (!VALID_DIFF_SCOPES.has(rawScope as DiffScope)) {
             return reply(400, { error: `Invalid diff scope: ${rawScope}` });
@@ -320,7 +328,7 @@ export class Files {
     };
 
     const start = async () => {
-      if (rootId !== null) {
+      if (rootId !== null || this.scopedOnly) {
         const found = await this.authorizedRoot(ws, rootId);
         if ("error" in found) return reply(found.status, { error: found.error });
         await runFor(found.root.path, found.root.workspaceIds.includes(ws));

@@ -26,6 +26,7 @@ import type {
 import type { StreamEvent } from "../service/src/session/claude";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const offline = process.argv[3] === "--offline";
 if (!process.argv[2]) throw new Error("usage: npm run demo -- <base dir of a dev instance>");
 // npm runs scripts from the package root; a relative path is the caller's.
 const base = path.resolve(process.env.INIT_CWD ?? process.cwd(), process.argv[2]);
@@ -35,7 +36,11 @@ if (path.basename(base) === ".agent-team") {
 }
 // The production data lives in the repository root; a clone elsewhere in
 // the working tree would show up as untracked files.
-if (!inRepo.startsWith("..") && !path.isAbsolute(inRepo) && !inRepo.startsWith(".agent-team/")) {
+if (
+  !inRepo.startsWith(".." + path.sep) &&
+  !path.isAbsolute(inRepo) &&
+  !inRepo.startsWith(".agent-team" + path.sep)
+) {
   throw new Error(`${base} is in the repository; use a dir under .agent-team/ or outside it`);
 }
 for (const taken of [".agent-team", "demo"]) {
@@ -50,6 +55,7 @@ const tree = (name: string) => path.join(demo, "agent-team-wt", name);
 const git = (...args: string[]) => execFileSync("git", args, { stdio: "pipe" });
 const commit = (dir: string, file: string, text: string, message: string) => {
   fs.writeFileSync(path.join(dir, file), text);
+  if (offline) return;
   git("-C", dir, "add", file);
   git(
     "-C",
@@ -269,7 +275,7 @@ function seed(): void {
 
   // The project and its sessions.
   const store = new ProjectStore(base);
-  const project = store.create("agent-team", repo);
+  const project = store.create(offline ? "Hienteam · 本地演示" : "agent-team", repo);
   const origin = (ws: WorkspaceState, role: MessageOrigin["role"]): MessageOrigin => ({
     workspaceId: ws.id,
     name: ws.name,
@@ -298,7 +304,7 @@ function seed(): void {
   });
 
   const leadAgent = agent("Lead", "avatars/Kisara.jpg", "#D8A0D8", repo);
-  const lead = session("agent-team · lead", repo, leadAgent, "lead", 300);
+  const lead = session(project.name + " · lead", repo, leadAgent, "lead", 300);
   const mobileAgent = agent("Isla", "avatars/Isla.jpg", "#C0C0C0", tree("mobile-panels"));
   const mobile = session("mobile panels", tree("mobile-panels"), mobileAgent, "worker", 90);
   const wakeAgent = agent("Alice", "avatars/Alice.jpg", "#F0D264", tree("wake-time"));
@@ -536,6 +542,27 @@ function seed(): void {
     ),
   ];
 
+  if (offline) {
+    const intro = "本地演示使用模拟 Agent，不会请求模型或修改代码。";
+    lead.messages.push(
+      reply(
+        leadAgent,
+        3,
+        intro + "打开待办中心，进入 **mobile panels**，发送 **提交审查** 体验任务流转。",
+        [],
+        0,
+      ),
+    );
+    mobile.messages.push(
+      reply(
+        mobileAgent,
+        2,
+        intro + "文件工具栏的调整可以交给你审查了吗？发送 **提交审查**，我会向 Lead 汇报。",
+        [],
+        0,
+      ),
+    );
+  }
   const all = [lead, mobile, wake, routes, solo, past];
   for (const w of all) {
     w.lastActivityAt = Math.max(...w.messages!.map((m) => m.timestamp));
@@ -561,32 +588,43 @@ function seed(): void {
   for (const o of [
     objective({
       id: "ui/mobile-panels",
-      title: "Panels on phones",
-      goal: "The panels as full-screen sheets that are comfortable to use by touch.",
+      title: offline ? "移动端面板" : "Panels on phones",
+      goal: offline
+        ? "将手机上的侧栏改为全屏面板，方便单手操作。"
+        : "The panels as full-screen sheets that are comfortable to use by touch.",
       priority: "high",
-      context: "Sheet header done (44px); the Files toolbar is next.",
+      context: offline
+        ? "面板顶部的触控区域已调整至 44px。"
+        : "Sheet header done (44px); the Files toolbar is next.",
       contextWritten: ago(12),
       tasks: [
         {
           id: "header",
-          text: "44px touch targets in the sheet header",
+          text: offline
+            ? "面板顶部按钮的触控区域至少为 44px"
+            : "44px touch targets in the sheet header",
           state: "done",
           session: mobile.id,
         },
         {
           id: "toolbar",
-          text: "Files toolbar buttons and folder rows",
+          text: offline ? "调整文件工具栏按钮和目录行高" : "Files toolbar buttons and folder rows",
           state: "doing",
           session: mobile.id,
         },
-        { id: "landscape", text: "Phones held sideways", state: "todo" },
+        { id: "landscape", text: offline ? "适配手机横屏" : "Phones held sideways", state: "todo" },
       ],
       sessions: [mobile.id],
-      decisions: [{ id: "swipe", question: "Swipe down to close the sheet?" }],
+      decisions: [
+        {
+          id: "swipe",
+          question: offline ? "是否允许下滑关闭面板？" : "Swipe down to close the sheet?",
+        },
+      ],
     }),
     objective({
       id: "ui/panel-size",
-      title: "Panels that use a big screen",
+      title: offline ? "大屏面板布局" : "Panels that use a big screen",
       goal: "On a wide or full-screen window a panel can take most of the room, e.g. to read code.",
       priority: "high",
       tasks: [
@@ -603,11 +641,18 @@ function seed(): void {
     }),
     objective({
       id: "infra/deploy-preview",
-      title: "Preview deploys per branch",
+      title: offline ? "分支预览" : "Preview deploys per branch",
       goal: "Try a worker's branch on its own port before merging.",
       priority: "low",
       dependsOn: ["ui/mobile-panels"],
-      decisions: [{ id: "ports", question: "Fixed port range or ask the OS?" }],
+      decisions: [
+        {
+          id: "ports",
+          question: offline
+            ? "预览端口使用固定范围，还是由系统分配？"
+            : "Fixed port range or ask the OS?",
+        },
+      ],
     }),
     objective({
       id: "infra/windows",

@@ -24,6 +24,15 @@ import { json, writeError } from "./http/response";
 
 export type { ProjectPaths } from "./http/files";
 
+function directLoopback(req: http.IncomingMessage): boolean {
+  return (
+    localRequest(req) &&
+    !req.headers["x-forwarded-host"] &&
+    !req.headers["x-forwarded-proto"] &&
+    /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(req.headers.host ?? "")
+  );
+}
+
 // Everything that is not the WebSocket: login, the app bundle, uploads,
 // file previews and layout debug snapshots.
 export class HttpHandler {
@@ -51,10 +60,20 @@ export class HttpHandler {
     private previews = new Previews(),
     private workspacesOf: () => WorkspaceMatchInfo[] = () => [],
     rootsOf?: (workspaceId: string) => WorkspaceRootSource[],
+    private readonly demo = false,
   ) {
     this.mediaCache = mediaCache ?? new MediaPreviewCache();
     this.assets = new Assets(webDir);
-    this.files = new Files(this.mediaCache, cwdOf, prBaseOf, projectOf, openFile, notesOf, rootsOf);
+    this.files = new Files(
+      this.mediaCache,
+      cwdOf,
+      prBaseOf,
+      projectOf,
+      openFile,
+      notesOf,
+      rootsOf,
+      demo,
+    );
     this.htmlPreviews = new HtmlPreviews(cwdOf, projectOf, notesOf);
   }
 
@@ -67,12 +86,13 @@ export class HttpHandler {
 
   async authorizeSocket(req: http.IncomingMessage) {
     if (!isTrustedRequestOrigin(req)) return false;
+    if (!this.auth.enabled && !directLoopback(req)) return false;
     if (!this.auth.isAuthenticated(req)) return false;
     const { id, pathname } = parseUiRoute(
       decodeURIComponent(new URL(req.url ?? "/", "http://localhost").pathname),
     );
     if (pathname !== "/ws" && pathname !== "/") return false;
-    if (id !== null && !this.auth.enabled && !localRequest(req)) return false;
+    if (this.demo && id !== null) return false;
     const target =
       id === null
         ? this.assets
@@ -109,6 +129,14 @@ export class HttpHandler {
     const decoded = decodeURIComponent(url.pathname);
     const full = path.posix.normalize(decoded);
     const { id, pathname } = parseUiRoute(full);
+    if (
+      this.demo &&
+      (id !== null ||
+        !localRequest(req) ||
+        !["GET", "HEAD"].includes(req.method ?? ""))
+    ) {
+      return json(res, 403, { error: "本地演示仅支持浏览项目和文字会话。" });
+    }
     const redirect = (location: string) => {
       res.writeHead(302, { "Cache-Control": "no-store", Location: location });
       res.end();
@@ -118,6 +146,27 @@ export class HttpHandler {
       (decoded !== full || /%2f/i.test(url.pathname))
     )
       return json(res, 404, { error: "Invalid preview route" });
+    if (!this.auth.enabled && !directLoopback(req)) {
+      if (
+        id !== null &&
+        (pathname === "/" || pathname === "" || pathname === "/index.html") &&
+        (req.headers["sec-fetch-dest"] === "document" || req.headers.accept?.includes("text/html"))
+      ) {
+        const ws = url.searchParams.get("ws");
+        const prodHref =
+          (pathname === "" ? "../" : "../../") + (ws ? `?ws=${encodeURIComponent(ws)}` : "");
+        res.writeHead(403, {
+          "Cache-Control": "private, no-store",
+          "Content-Type": "text/html; charset=utf-8",
+        });
+        res.end(
+          `<!doctype html><meta charset="utf-8"><title>Preview unavailable</title><body style="margin:0;padding:24px;background:#282c34;color:#d7dae0;font:14px/1.5 system-ui,sans-serif"><p>UI previews are only available on loopback when authentication is disabled.</p><p><a href="${prodHref}" style="color:#a9bcf0">Return to Production</a></p></body>`,
+        );
+        return;
+      }
+      if (id !== null || pathname === "/api/ui") return json(res, 401, { error: "Unauthorized" });
+      return json(res, 403, { error: "Anonymous access requires a direct loopback connection" });
+    }
     // Capability-scoped HTML preview assets are served independently of cookie
     // authority and never fall through to app routes or login redirects.
     const htmlPreviewMatch = /^\/html-preview\/([^/]+)\/(.+)$/.exec(pathname);
@@ -150,27 +199,7 @@ export class HttpHandler {
         return json(res, 401, { error: "Unauthorized" });
       return redirect(id === null ? "login" : "../".repeat(full.split("/").length - 2) + "login");
     }
-    if ((id !== null || ui) && !this.auth.enabled && !localRequest(req)) {
-      if (
-        id !== null &&
-        (pathname === "/" || pathname === "" || pathname === "/index.html") &&
-        (req.headers["sec-fetch-dest"] === "document" || req.headers.accept?.includes("text/html"))
-      ) {
-        const ws = url.searchParams.get("ws");
-        const prodHref =
-          (pathname === "" ? "../" : "../../") + (ws ? `?ws=${encodeURIComponent(ws)}` : "");
-        res.writeHead(403, {
-          "Cache-Control": "private, no-store",
-          "Content-Type": "text/html; charset=utf-8",
-        });
-        res.end(
-          `<!doctype html><meta charset="utf-8"><title>Preview unavailable</title><body style="margin:0;padding:24px;background:#282c34;color:#d7dae0;font:14px/1.5 system-ui,sans-serif"><p>UI previews are only available on loopback when authentication is disabled.</p><p><a href="${prodHref}" style="color:#a9bcf0">Return to Production</a></p></body>`,
-        );
-        return;
-      }
-      return json(res, 401, { error: "Unauthorized" });
-    }
-    const targets = id !== null || ui ? await this.previews.list() : [];
+    const targets = !this.demo && (id !== null || ui) ? await this.previews.list() : [];
     const preview = targets.find((t) => t.info.id === id);
     if (id !== null) {
       if (!preview) {

@@ -72,7 +72,8 @@ export class Previews {
       for (const record of stdout.split("\0\0")) {
         const [line, ...fields] = record.split("\0");
         if (!line.startsWith("worktree ") || fields.some((f) => f.startsWith("prunable"))) continue;
-        const root = line.slice(9);
+        // Git uses forward slashes even when the native canonical path uses backslashes.
+        const root = line.slice(9).replaceAll("/", path.sep);
         try {
           if (fs.realpathSync.native(root) !== root) continue;
         } catch {

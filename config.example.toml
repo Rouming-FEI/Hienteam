@@ -7,11 +7,13 @@
 # URL for remote image/file uploads (optional)
 # remote_uploads_url = "http://your-server/uploads"
 
-# Authentication (optional — remove this section to disable auth)
+# Login is required for LAN or reverse-proxy use. Replace BOTH example values.
+# Direct loopback only: remove this entire section to run without login.
+# A change to credentials or cookie lifetime signs out existing clients.
 [auth]
 username = "agent"
 # Plain-text password checked against the form input.
-# For production, consider hashing; the server compares raw values.
+# Use a long random value. Keep this file private.
 password = "changeme"
 # Random hex string used to sign session cookies. Generate with:
 #   openssl rand -hex 32

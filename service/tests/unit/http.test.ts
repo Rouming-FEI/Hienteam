@@ -22,6 +22,9 @@ let port: number;
 let authConfig: AuthConfig | null;
 let handler: HttpHandler;
 
+// Keep the escaping check on filesystems that reject angle brackets.
+const previewName = process.platform === "win32" ? "a&preview" : "<preview>";
+
 const AUTH: AuthConfig = {
   username: "u",
   password: "p",
@@ -61,7 +64,10 @@ function request(
 }
 
 const sign = (secret: string, payload: string) =>
-  crypto.createHmac("sha256", secret).update(payload).digest("hex");
+  crypto
+    .createHmac("sha256", secret)
+    .update(JSON.stringify([payload, AUTH.password, AUTH.max_age_days]))
+    .digest("hex");
 
 async function login(): Promise<string> {
   const res = await request("/login", {
@@ -75,7 +81,7 @@ async function login(): Promise<string> {
 }
 
 beforeAll(async () => {
-  base = fs.mkdtempSync(path.join(os.tmpdir(), "agent-team-http-"));
+  base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "agent-team-http-")));
   web = path.join(base, "web");
   uploads = path.join(base, "uploads");
   fs.mkdirSync(path.join(web, "assets"), { recursive: true });
@@ -85,7 +91,7 @@ beforeAll(async () => {
   fs.writeFileSync(path.join(web, "logo.png"), "png-bytes");
   authConfig = { ...AUTH };
   const auth = new Auth(() => authConfig);
-  const repo = path.join(base, "<preview>");
+  const repo = path.join(base, previewName);
   execFileSync("git", ["init", "-q", repo]);
   handler = new HttpHandler(
     auth,
@@ -560,7 +566,7 @@ describe("UI publishing", () => {
   });
 
   it("isolates static previews, injects crash-only rescue before gzip, filters identical builds, and shares backend routes", async () => {
-    const target = path.join(base, "<preview>/dist/webview-preview");
+    const target = path.join(base, previewName, "dist/webview-preview");
     const release = path.join(target, ".releases/demo");
     fs.mkdirSync(path.join(release, "assets"), { recursive: true });
     fs.writeFileSync(
@@ -601,7 +607,7 @@ describe("UI publishing", () => {
     for (const part of [
       "../../manifest.webmanifest",
       "../../icons/apple-touch-icon.png",
-      "&lt;preview&gt;",
+      process.platform === "win32" ? "a&amp;preview" : "&lt;preview&gt;",
       'href="../../">Production',
       "./api/ui",
       "ui:ready",

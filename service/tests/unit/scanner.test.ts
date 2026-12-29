@@ -49,6 +49,19 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("GitScanner", () => {
+  it("refreshes local changes without querying a PR in offline mode", async () => {
+    const t = target("a", "/r");
+    const scanner = new GitScanner(() => [t], vi.fn(), { checkPullRequests: false });
+    git.status.set(t.cwd, info("feat"));
+    await scanner.scan();
+    scanner.requestPrRefresh(t.cwd);
+    vi.advanceTimersByTime(61_000);
+    git.status.set(t.cwd, info("next", 2));
+    await scanner.scan();
+    expect(t.git).toEqual(info("next", 2));
+    expect(git.prCalls).toEqual([]);
+  });
+
   it("looks a PR up once a minute, again on request or branch change", async () => {
     const t = target("a", "/r");
     const changed: string[] = [];

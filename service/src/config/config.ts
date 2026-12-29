@@ -211,16 +211,27 @@ export function loadConfig(baseDir: string, env: NodeJS.ProcessEnv = process.env
 
   let auth: AuthConfig | null = null;
   const rawAuth = parsed.auth as Record<string, unknown> | undefined;
-  if (rawAuth) {
-    // A half-filled [auth] must not silently turn login off.
+  if (rawAuth !== undefined) {
+    if (!rawAuth || typeof rawAuth !== "object" || Array.isArray(rawAuth)) {
+      throw new Error("[auth] must be a table");
+    }
     for (const key of ["username", "password", "session_secret"]) {
-      if (!rawAuth[key]) throw new Error(`[auth] is missing ${key}`);
+      if (!readTrimmedString(rawAuth, key)) throw new Error(`[auth] is missing ${key}`);
+    }
+    const days = rawAuth.max_age_days ?? 30;
+    if (
+      typeof days !== "number" ||
+      !Number.isSafeInteger(days * 86400) ||
+      days * 86400 < 1 ||
+      !Number.isSafeInteger(Date.now() + days * 86400 * 1000)
+    ) {
+      throw new Error("[auth] max_age_days must be a positive duration in whole seconds");
     }
     auth = {
       username: rawAuth.username as string,
       password: rawAuth.password as string,
       session_secret: rawAuth.session_secret as string,
-      max_age_days: (rawAuth.max_age_days as number) ?? 30,
+      max_age_days: days,
     };
   }
 

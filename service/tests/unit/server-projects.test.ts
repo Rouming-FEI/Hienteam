@@ -21,6 +21,10 @@ vi.mock("../../src/server/quota", () => ({
 }));
 
 import { Server } from "../../src/server/server";
+import { BrowserController } from "../../src/browser/setup";
+import { QuotaMonitor } from "../../src/server/quota";
+import { LocalHost } from "../../src/session/host";
+import * as git from "../../src/repo/git";
 import { ProjectManager } from "../../src/project/manager";
 import { closeHistory, historyOf, saveIndex, saveWorkspace } from "../../src/workspace/state";
 import { ClaudeSession, MCP_TEXT_LIMIT } from "../../src/session/claude";
@@ -285,8 +289,13 @@ function seed(
   return { base, root, web };
 }
 
-async function start(base: string, web: string) {
-  const server = new Server(0, base, web);
+function removeFixture(base: string) {
+  // On Windows the final git status can still hold its working directory after server.close().
+  return fs.promises.rm(base, { recursive: true, force: true, maxRetries: 6 });
+}
+
+async function start(base: string, web: string, demo = false) {
+  const server = new Server(0, base, web, { demo });
   const port = await server.listening;
   const ws = new WebSocket(`ws://127.0.0.1:${port}/`);
   const frames: Array<Record<string, unknown>> = [];
@@ -313,6 +322,99 @@ const readState = (base: string, id: string): WorkspaceState => {
   return { ...meta, messages };
 };
 
+describe("offline demo", () => {
+  it("keeps the profile, credentials and real sessions out of startup and connections", async () => {
+    const { base, web, root } = seed();
+    const browser = vi.spyOn(BrowserController.prototype, "init").mockResolvedValue();
+    const quota = vi.spyOn(QuotaMonitor.prototype, "refreshIfStale");
+    const restore = vi.spyOn(LocalHost.prototype, "restoreSession");
+    const pr = vi.spyOn(git, "getPrInfo").mockResolvedValue(null);
+    vi.stubEnv("GEMINI_API_KEY", "unused-in-demo");
+    vi.stubEnv("AGENT_TEAM_HOST", "127.0.0.1");
+    const app = await start(base, web, true);
+    try {
+      const restart = vi
+        .spyOn(app.server as unknown as { restartServer(): void }, "restartServer")
+        .mockImplementation(() => {});
+      expect(browser).not.toHaveBeenCalled();
+      expect(quota).not.toHaveBeenCalled();
+      expect(restore).not.toHaveBeenCalled();
+      expect(app.frames[0]).toMatchObject({ config: { voiceEnabled: false, accounts: [] } });
+      const url = "http://127.0.0.1:" + app.port;
+      fs.writeFileSync(path.join(root, "hello.txt"), "demo");
+      const file = url + "/api/file?ws=ws-live&path=";
+      expect((await fetch(file + "hello.txt")).status).toBe(200);
+      expect((await fetch(file + "../config.toml")).status).toBe(403);
+      const diff = url + "/api/diff/file?ws=ws-live&scope=untracked&path=";
+      expect((await fetch(diff + "../config.toml")).status).toBe(403);
+      expect((await fetch(url + "/api/transcribe", { method: "POST" })).status).toBe(403);
+      expect((await fetch(url + "/api/ui")).status).toBe(200);
+      expect(pr).not.toHaveBeenCalled();
+      app.send({ type: "list_dirs", prefix: base });
+      app.send({ type: "create_workspace", path: base, name: "outside" });
+      app.send({ type: "restart_server" });
+      await until(() => app.frames.filter((f) => f.type === "error").length === 3, "refusals");
+      expect(app.frames.some((f) => f.type === "dirs")).toBe(false);
+      expect(restart).not.toHaveBeenCalled();
+    } finally {
+      app.stop();
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+      await removeFixture(base);
+    }
+  });
+
+  it("moves the worker task to review through a simulated report and restores it", async () => {
+    const { base, web } = seed();
+    fs.appendFileSync(
+      path.join(base, ".agent-team/projects/proj-1/objectives/core/o.toml"),
+      '[[tasks]]\nid = "toolbar"\ntext = "Toolbar"\nstate = "doing"\nsession = "ws-live"\n',
+    );
+    const app = await start(base, web, true);
+    try {
+      expect(app.frames[0]).toMatchObject({ hosts: [{ label: "本地演示" }] });
+      app.send({ type: "send_message", workspaceId: "ws-live", content: "提交审查" });
+      await until(
+        () => app.frames.some((f) => f.type === "message_done" && f.workspaceId === "ws-live"),
+        "demo reply",
+      );
+      await until(
+        () =>
+          app.frames.some(
+            (f) => f.type === "project_updated" && JSON.stringify(f.project).includes('"review"'),
+          ),
+        "task in review",
+      );
+      expect(launches).toHaveLength(0);
+    } finally {
+      app.stop();
+    }
+    const again = await start(base, web, true);
+    try {
+      expect(again.frames[0].projects).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: "proj-1",
+            objectives: [
+              expect.objectContaining({
+                id: "core/o",
+                tasks: [expect.objectContaining({ id: "toolbar", state: "review" })],
+              }),
+            ],
+          }),
+        ]),
+      );
+      again.send({ type: "load_messages", workspaceId: "ws-live" });
+      await until(() => again.frames.some((f) => f.type === "workspace_messages"), "history");
+      expect(JSON.stringify(again.frames)).toContain("mcp__panel__finish_task");
+      expect(launches).toHaveLength(0);
+    } finally {
+      again.stop();
+      await removeFixture(base);
+    }
+  });
+});
+
 describe("server restart with projects", () => {
   it("keeps links to projects whose metadata can be repaired", async () => {
     const { base, web } = seed();
@@ -330,7 +432,7 @@ describe("server restart with projects", () => {
       expect(log).toHaveBeenCalled();
     } finally {
       log.mockRestore();
-      fs.rmSync(base, { recursive: true, force: true });
+      await removeFixture(base);
     }
   });
 
@@ -379,7 +481,7 @@ describe("server restart with projects", () => {
         fs.writeFileSync(file, original);
         stop();
         log.mockRestore();
-        fs.rmSync(base, { recursive: true, force: true });
+        await removeFixture(base);
       }
     },
   );
@@ -445,7 +547,7 @@ describe("server restart with projects", () => {
       } finally {
         stop();
         log.mockRestore();
-        fs.rmSync(base, { recursive: true, force: true });
+        await removeFixture(base);
       }
     },
   );
@@ -499,7 +601,7 @@ describe("server restart with projects", () => {
         second.stop();
       }
     } finally {
-      fs.rmSync(base, { recursive: true, force: true });
+      await removeFixture(base);
     }
   });
 
@@ -548,7 +650,7 @@ describe("server restart with projects", () => {
     } finally {
       stop();
       log.mockRestore();
-      fs.rmSync(base, { recursive: true, force: true });
+      await removeFixture(base);
     }
   });
 
@@ -643,7 +745,7 @@ describe("server restart with projects", () => {
     } finally {
       stop();
       errLog.mockRestore();
-      fs.rmSync(base, { recursive: true, force: true });
+      await removeFixture(base);
     }
   });
 
@@ -723,7 +825,7 @@ describe("server restart with projects", () => {
     expect(saved.archivedAt).toBeNull();
     expect(saved.messages!.map((m) => m.id).slice(0, 2)).toEqual(["h1", "h2"]);
     expect(saved.messages!.some((m) => m.from?.role === "lead")).toBe(true);
-    fs.rmSync(base, { recursive: true, force: true });
+    await removeFixture(base);
   });
 
   it("shows a worker waiting for the user to a client that connects, and once restored", async () => {
@@ -795,7 +897,7 @@ describe("server restart with projects", () => {
       stop();
       log.mockRestore();
     }
-    fs.rmSync(base, { recursive: true, force: true });
+    await removeFixture(base);
   });
 
   it("has the projects check a worker whose turn ended or who went idle", async () => {
@@ -812,7 +914,7 @@ describe("server restart with projects", () => {
       idle.mockRestore();
       log.mockRestore();
     }
-    fs.rmSync(base, { recursive: true, force: true });
+    await removeFixture(base);
   });
 
   it("saves a worker's turn a shutdown cut off as cut by the restart, and what drove it", async () => {
@@ -832,7 +934,7 @@ describe("server restart with projects", () => {
     const saved = readState(base, "ws-live");
     const asked = saved.messages!.find((m) => m.content === "build it")!;
     expect(saved.agents[0].delivered).toMatchObject({ id: asked.id, stopped: "restart" });
-    fs.rmSync(base, { recursive: true, force: true });
+    await removeFixture(base);
   });
 
   it("retries the turns a rate limit paused before the restart, one at a time", async () => {
@@ -859,7 +961,7 @@ describe("server restart with projects", () => {
       log.mockRestore();
     }
     expect(readState(base, "ws-live").agents[0].pausedUntil).toBeUndefined();
-    fs.rmSync(base, { recursive: true, force: true });
+    await removeFixture(base);
   });
 
   it("retries a turn whose limit has reset without waiting behind another's retry hours away", async () => {
@@ -874,7 +976,7 @@ describe("server restart with projects", () => {
       stop();
       log.mockRestore();
     }
-    fs.rmSync(base, { recursive: true, force: true });
+    await removeFixture(base);
   });
 
   it("starts a queued message and a due retry one slot apart", async () => {
@@ -895,7 +997,7 @@ describe("server restart with projects", () => {
       stop();
       log.mockRestore();
     }
-    fs.rmSync(base, { recursive: true, force: true });
+    await removeFixture(base);
   });
 
   it("runs no retry for a worker archived while it waited for it", async () => {
@@ -917,7 +1019,7 @@ describe("server restart with projects", () => {
       log.mockRestore();
     }
     expect(readState(base, "ws-live").agents[0].pausedUntil).toBeUndefined();
-    fs.rmSync(base, { recursive: true, force: true });
+    await removeFixture(base);
   });
 
   it("archives a lead only with its project, which a session opened again brings back", async () => {
@@ -953,7 +1055,7 @@ describe("server restart with projects", () => {
     }
     expect(readState(base, "ws-lead").archivedAt).toBeNull();
     expect(readState(base, "ws-live").archivedAt).toBeGreaterThan(0);
-    fs.rmSync(base, { recursive: true, force: true });
+    await removeFixture(base);
   });
 
   it("archives at startup the sessions an archived project still had live", async () => {
@@ -968,7 +1070,7 @@ describe("server restart with projects", () => {
     for (const id of ["ws-lead", "ws-live"]) {
       expect(readState(base, id).archivedAt).toBeGreaterThan(0);
     }
-    fs.rmSync(base, { recursive: true, force: true });
+    await removeFixture(base);
   });
 
   it("runs a new lead and the workers it starts on the configured project model and effort", async () => {
@@ -998,7 +1100,7 @@ describe("server restart with projects", () => {
       stop();
       log.mockRestore();
     }
-    fs.rmSync(base, { recursive: true, force: true });
+    await removeFixture(base);
   });
 
   it("purges archived workers but never an archived lead, and the board forgets them", async () => {
@@ -1054,7 +1156,7 @@ describe("server restart with projects", () => {
       again.stop();
       log.mockRestore();
     }
-    fs.rmSync(base, { recursive: true, force: true });
+    await removeFixture(base);
   });
 });
 
@@ -1111,11 +1213,11 @@ describe("rate limits on the server", () => {
       stop();
       log.mockRestore();
     }
-    fs.rmSync(base, { recursive: true, force: true });
+    await removeFixture(base);
   });
 
   it("waits a Codex weekly limit out to its reset, switching no Claude account", async () => {
-    const { base, web } = seed({ liveCodex: true });
+    const { base, web, root } = seed({ liveCodex: true });
     fs.writeFileSync(path.join(base, "config.toml"), '[accounts.other]\noauth_token = "t"\n');
     const resetsAt = Math.floor(Date.now() / 1000) + 3 * 86400;
     // An app-server whose every turn the weekly limit refuses
@@ -1129,7 +1231,22 @@ describe("rate limits on the server", () => {
           write: (m) => {
             if (m.id == null || !m.method) return;
             if (m.method === "thread/start")
-              emit({ id: m.id, result: { thread: { id: "thr_1" } } });
+              emit({
+                id: m.id,
+                result: {
+                  thread: { id: "thr_1" },
+                  approvalPolicy: "never",
+                  cwd: root,
+                  runtimeWorkspaceRoots: [root],
+                  sandbox: {
+                    type: "workspaceWrite",
+                    writableRoots: [],
+                    networkAccess: false,
+                    excludeTmpdirEnvVar: true,
+                    excludeSlashTmp: true,
+                  },
+                },
+              });
             else if (m.method !== "turn/start") emit({ id: m.id, result: {} });
             else {
               const turn = { id: "turn_1", status: "inProgress", error: null };
@@ -1191,7 +1308,7 @@ describe("rate limits on the server", () => {
       stop();
       log.mockRestore();
     }
-    fs.rmSync(base, { recursive: true, force: true });
+    await removeFixture(base);
   });
 
   it("tells the agent to carry on after a limit on a turn the CLI started itself", async () => {
@@ -1215,7 +1332,7 @@ describe("rate limits on the server", () => {
     const saved = readState(base, "ws-live").agents[0];
     expect(saved.pausedUntil).toBeDefined();
     expect(saved.lastPrompt).toBeUndefined();
-    fs.rmSync(base, { recursive: true, force: true });
+    await removeFixture(base);
   });
 
   it("reports a wake-up the limit refuses while the retry waits, and keeps that retry", async () => {
@@ -1258,7 +1375,7 @@ describe("rate limits on the server", () => {
       pausedUntil: resetsAt * 1000 + 60_000,
       lastPrompt: "P",
     });
-    fs.rmSync(base, { recursive: true, force: true });
+    await removeFixture(base);
   });
 
   it("pauses for no 429 while no usage limit stands", async () => {
@@ -1283,7 +1400,7 @@ describe("rate limits on the server", () => {
     expect(reply?.events?.find((e) => e.kind === "error")?.content).toContain(
       "not your usage limit",
     );
-    fs.rmSync(base, { recursive: true, force: true });
+    await removeFixture(base);
   });
 
   it("waits half an hour, not a minute, when a refusal names a reset already past", async () => {
@@ -1312,7 +1429,7 @@ describe("rate limits on the server", () => {
     }
     const retryAt = readState(base, "ws-live").agents[0].pausedUntil!;
     expect(retryAt - before).toBeGreaterThanOrEqual(30 * 60_000);
-    fs.rmSync(base, { recursive: true, force: true });
+    await removeFixture(base);
   });
 
   it("saves the workspace once its retry has gone", async () => {
@@ -1332,6 +1449,6 @@ describe("rate limits on the server", () => {
       stop();
       log.mockRestore();
     }
-    fs.rmSync(base, { recursive: true, force: true });
+    await removeFixture(base);
   });
 });
