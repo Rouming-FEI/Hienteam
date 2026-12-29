@@ -95,6 +95,8 @@ export async function livePatch(root: string, key: string) {
 export async function previewMerge(root: string, receipt: Receipt): Promise<MergePreview> {
   const { tree } = receipt;
   const [target, source] = await Promise.all([snapshot(root, root), snapshot(root, tree.cwd)]);
+  if (receipt.target && receipt.target !== target.branch)
+    throw Error("请先切回计划目标分支 " + receipt.target + "。");
   if (path.relative(target.cwd, source.cwd) === "")
     throw Error("该任务在项目主工作树内完成，无需合并。");
   if (tree.head !== source.head || source.branch !== tree.branch)
@@ -123,7 +125,7 @@ export async function previewMerge(root: string, receipt: Receipt): Promise<Merg
   );
   let message = "",
     conflicts: string[] = [];
-  if (source.head === source.base) message = "项目已包含此提交。";
+  if (source.head === source.base && receipt.phase !== "pending") message = "项目已包含此提交。";
   else if (tree.dirty) message = "验收时有未提交改动，请先提交并重新验收。";
   else if (source.dirty || target.dirty) message = "请先处理来源或目标工作树中的未提交改动。";
   else if (target.branch === "HEAD") message = "目标工作树尚未切换到分支。";
@@ -150,7 +152,9 @@ export async function previewMerge(root: string, receipt: Receipt): Promise<Merg
   return {
     version,
     canMerge: !message,
-    message: message || "未发现合并冲突。",
+    message:
+      message ||
+      (source.head === source.base ? "目标已包含该提交，确认后同步交付状态。" : "未发现合并冲突。"),
     files,
     conflicts,
     source: source.branch,

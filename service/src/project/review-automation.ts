@@ -165,7 +165,7 @@ export class ReviewAutomation {
     // Pin the submitted checkout before waiting for another job to release it.
     const initial =
       before && t.cwd
-        ? snapshot(t.root, t.cwd).then(
+        ? snapshot(t.root, t.cwd, t.base).then(
             (tree) => tree.fingerprint,
             () => null,
           )

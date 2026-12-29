@@ -70,7 +70,7 @@ export function whitespaceCheck(base: string) {
   return ["git", ...gitOptions, ...diffOptions, "--check", base, "--"];
 }
 
-export async function snapshot(project: string, directory: string) {
+export async function snapshot(project: string, directory: string, start?: string) {
   const [root, cwd] = await Promise.all([fs.realpath(project), fs.realpath(directory)]);
   const trees = await git(root, "worktree", "list", "--porcelain", "-z");
   const registered = trees.split("\0\0").some((entry) => {
@@ -98,8 +98,9 @@ export async function snapshot(project: string, directory: string) {
   const [head, branch, gitDir] = revision.trimEnd().split(/\r?\n/);
   if (!/^[0-9a-f]{40,64}$/.test(head) || !branch || !gitDir) throw new Error("无法确认工作树版本");
   const metadata = await fs.stat(gitDir, { bigint: true });
-  const main = root === cwd ? head : (await git(root, "rev-parse", "HEAD")).trim();
+  const main = start ?? (root === cwd ? head : (await git(root, "rev-parse", "HEAD")).trim());
   const base = head === main ? head : (await git(cwd, "merge-base", main, head)).trim();
+  if (start && base !== start) throw Error("当前提交不再包含任务基准，请先核对分支。");
   const hash = createHash("sha256").update(
     JSON.stringify([
       cwd,

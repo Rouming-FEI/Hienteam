@@ -1,4 +1,5 @@
 export interface PlanStep {
+  direct?: boolean;
   id: string;
   text: string;
   role: string;

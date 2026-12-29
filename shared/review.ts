@@ -38,12 +38,15 @@ export function isReviewRunning(progress?: ReviewProgress) {
 }
 
 export interface ReviewEvidence {
+  pendingMerge?: boolean;
+  managed?: boolean;
   automation?: ReviewProgress;
   automationEnabled?: boolean;
   version: string;
   report?: string;
   canReturn: boolean;
   tree: {
+    dirty?: number;
     cwd: string;
     head: string;
     branch: string;

@@ -44,6 +44,9 @@ export const requestSchema = z.discriminatedUnion("action", [
 export type Locator = z.infer<typeof locator>;
 export type ReviewTarget = Locator & {
   root: string;
+  base?: string;
+  managed?: boolean;
+  pendingMerge?: boolean;
   cwd?: string;
   session?: string;
   identity: string;
@@ -217,7 +220,7 @@ export class ReviewService {
     });
     return job.finished
       .then(async (outcome) => {
-        const after = await snapshot(target.root, tree.cwd).catch(() => null);
+        const after = await snapshot(target.root, tree.cwd, target.base).catch(() => null);
         if (this.closed) return;
         const saved = this.read(key);
         const pending = saved.results?.find((r) => r.id === run.id);
@@ -246,7 +249,7 @@ export class ReviewService {
 
   async batch(target: ReviewTarget, signal: AbortSignal, expected?: string | null) {
     if (!target.cwd) throw Error("原 Worker 的工作目录不可用。");
-    const tree = await snapshot(target.root, target.cwd);
+    const tree = await snapshot(target.root, target.cwd, target.base);
     if (expected !== undefined && expected !== tree.fingerprint)
       throw Error("排队期间工作树已变化，请人工核对或重新验收。");
     this.verify(target, true);
@@ -281,7 +284,7 @@ export class ReviewService {
   }
 
   async confirmTree(target: ReviewTarget, fingerprint: string, signal: AbortSignal) {
-    const tree = target.cwd && (await snapshot(target.root, target.cwd));
+    const tree = target.cwd && (await snapshot(target.root, target.cwd, target.base));
     if (signal.aborted || !tree || tree.fingerprint !== fingerprint) throw conflict();
     this.verify(target, true);
   }
@@ -323,7 +326,9 @@ export class ReviewService {
       job.cancel();
       return { action: "cancel" as const };
     }
-    const tree = target.cwd ? await snapshot(target.root, target.cwd).catch(() => null) : null;
+    const tree = target.cwd
+      ? await snapshot(target.root, target.cwd, target.base).catch(() => null)
+      : null;
     if (!authorized()) throw conflict();
     this.verify(target);
     const info = this.read(key);
@@ -360,6 +365,7 @@ export class ReviewService {
       automation,
       key,
       tree?.fingerprint,
+      target.pendingMerge,
       results.map((r) => [r.id, r.state, r.stale]),
       choices.map((c) => c.id),
     ]);
@@ -367,6 +373,8 @@ export class ReviewService {
       return {
         version,
         automation,
+        managed: target.managed,
+        pendingMerge: target.pendingMerge,
         automationEnabled: this.automation?.enabled(target.projectId),
         tree,
         stale,
@@ -382,7 +390,11 @@ export class ReviewService {
         })),
       } satisfies ReviewEvidence;
     }
-    if (request.version !== version || info.decision) throw conflict();
+    if (
+      request.version !== version ||
+      (target.pendingMerge ? request.action !== "return" : !!info.decision)
+    )
+      throw conflict();
     if (request.action === "takeover") {
       if (!this.automation || !isReviewRunning(progress)) throw conflict();
       this.automation.stop(target);
@@ -422,6 +434,7 @@ export class ReviewService {
     request: Decision,
     tree: Awaited<ReturnType<typeof snapshot>> | null = null,
   ) {
+    const previous = info.decision;
     info.decision = {
       action: request.action,
       at: Date.now(),
@@ -433,7 +446,7 @@ export class ReviewService {
     try {
       this.decide(target, request, tree);
     } catch (e) {
-      delete info.decision;
+      info.decision = previous;
       this.store(target, info);
       throw e;
     }

@@ -7,18 +7,30 @@ export interface WorkerRole {
   tools: ToolScope;
 }
 export interface TeamConfig {
+  worktrees?: boolean;
   review?: import("./review").ReviewPolicy;
   name: string;
   concurrency: number;
   roles: WorkerRole[];
 }
 export interface PlanRun {
+  code?: string[];
+  target?: string;
   automatic: boolean;
   roles: Record<string, string>;
   profiles: WorkerRole[];
   held: Record<string, string>;
 }
+export interface TaskTree {
+  cwd: string;
+  branch: string;
+  base: string;
+  target: string;
+  phase: "active" | "pending" | "merged" | "recycled";
+  head?: string;
+}
 export interface ProjectTeam {
+  trees?: Record<string, TaskTree>;
   reviews?: Record<string, import("./review").ReviewProgress>;
   config: TeamConfig;
   paused: boolean;

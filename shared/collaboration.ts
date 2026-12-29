@@ -57,6 +57,7 @@ export interface Checkout {
   error?: string;
 }
 export interface AcceptedChange {
+  phase?: import("./teams").TaskTree["phase"];
   key: string;
   title: string;
   head: string;

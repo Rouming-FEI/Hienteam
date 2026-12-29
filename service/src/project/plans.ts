@@ -19,6 +19,7 @@ const proposal = z
       .array(
         z.object({
           id: stepId,
+          direct: z.boolean().optional(),
           text: line(planLimits.text),
           role: line(planLimits.role),
           dependsOn: z.array(stepId).max(planLimits.steps),
@@ -37,7 +38,12 @@ const input = ref.extend({ requirement: z.string().trim().min(1).max(planLimits.
 export const generatePlan = input.extend({ action: z.literal("generatePlan") }).strict();
 export const readPlan = ref.extend({ action: z.literal("readPlan") }).strict();
 export const startPlan = input
-  .extend({ action: z.literal("startPlan"), plan: proposal, automatic: z.boolean().optional() })
+  .extend({
+    action: z.literal("startPlan"),
+    plan: proposal,
+    worktrees: z.boolean().optional(),
+    automatic: z.boolean().optional(),
+  })
   .strict();
 
 export const PLAN_PROMPT = "工作台 · 仅生成执行计划";
@@ -45,7 +51,7 @@ export function planPrompt(requirement: string, roles: string[] = []) {
   return [
     PLAN_PROMPT,
     "基于当前项目拆解以下需求。当前仅供用户审阅，不执行需求、不写文件、不修改看板、不创建会话、不调用工具。",
-    "只返回一个 JSON 对象，无 Markdown。title 是简短计划名。steps 每项包含唯一顺序编号 id（t1、t2…）、单行可验收任务 text、建议角色 role 和前置任务 id 数组 dependsOn。独立任务可并行，不能循环。",
+    "只返回一个 JSON 对象，无 Markdown。title 是简短计划名。steps 每项包含唯一顺序编号 id（t1、t2…）、单行可验收任务 text、建议角色 role 和前置任务 id 数组 dependsOn。独立任务可并行，不能循环。仅方案讨论等不改仓库文件的任务标记 direct:true，改动代码或文档文件的任务不要标记。",
     `最多 ${planLimits.steps} 项。计划名、任务、角色长度分别不超过 ${planLimits.title}、${planLimits.text}、${planLimits.role} 字。`,
     '{"title":"计划名称","steps":[{"id":"t1","text":"交付内容","role":"开发","dependsOn":[]}]}',
     ...(roles.length

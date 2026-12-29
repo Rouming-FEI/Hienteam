@@ -1,0 +1,240 @@
+import { it, vi, expect, afterEach } from "vitest";
+import { execFileSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { setupProjects, tick } from "./projectHarness";
+import { WorkerScheduler } from "../../src/project/worker-scheduler";
+import { taskRequest } from "../../src/project/task-board";
+import type { CollaborationOp } from "../../src/project/collaboration";
+import { ProjectManager } from "../../src/project/manager";
+import { TeamStore } from "../../src/project/teams";
+import type { Workspace } from "../../src/workspace/workspace";
+
+afterEach(() => vi.restoreAllMocks());
+function scenario() {
+  vi.spyOn(WorkerScheduler.prototype, "spaceStart").mockReturnValue(0);
+  const h = setupProjects();
+  const {
+    project: { id: projectId },
+    lead,
+  } = h.create("sample");
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync("git", ["-C", cwd, ...args], { windowsHide: true, encoding: "utf8" }).trim();
+  const commit = (cwd: string, file: string, value: string) => {
+    fs.writeFileSync(path.join(cwd, file), value + "\n");
+    git(cwd, "add", file);
+    git(cwd, "commit", "-qm", "change");
+  };
+  git(h.root, "init", "-q", "-b", "main");
+  git(h.root, "config", "user.name", "Demo");
+  git(h.root, "config", "user.email", "demo@localhost");
+  git(h.root, "config", "core.autocrlf", "false");
+  commit(h.root, "app.txt", "initial");
+  const initial = git(h.root, "rev-parse", "HEAD");
+  const send = (value: object) => h.manager.changeTask(taskRequest.parse({ projectId, ...value }));
+  const start = (worktrees: boolean, parallel = false, automatic = true) =>
+    send({
+      action: "startPlan",
+      planId: "abcdefgh",
+      automatic,
+      worktrees,
+      requirement: "小应用",
+      plan: {
+        title: "新功能",
+        steps: [
+          { id: "t1", role: "后端开发", text: "接口", dependsOn: [] },
+          { id: "t2", role: "前端开发", text: "页面", dependsOn: parallel ? [] : ["t1"] },
+          { id: "t3", role: "架构师", text: "交付说明", dependsOn: ["t1", "t2"], direct: true },
+        ],
+      },
+    });
+  const op = (request: CollaborationOp) => h.manager.collaborate(projectId, request);
+  const locate = (i: number) => {
+    const objectiveId = "plan-abcdefgh/t" + i;
+    const o = h.objectives().find((o) => o.id === objectiveId)!;
+    return { projectId, objectiveId, taskId: "t1", updatedAt: o.updatedAt };
+  };
+  const worker = async (i: number) => {
+    let w: Workspace | undefined;
+    await vi.waitFor(
+      () => {
+        const o = h.objectives().find((o) => o.id === locate(i).objectiveId)!;
+        w = h.workers().find((w) => w.id === o.tasks[0].session);
+        expect(w).toBeDefined();
+      },
+      { timeout: 12000 },
+    );
+    return w!;
+  };
+  const finish = async (w: Workspace) => {
+    await h.call(w, "finish_task", { summary: "完成" });
+    h.endTurn(w);
+  };
+  const inspect = (i: number) => h.manager.reviews.handle({ ...locate(i), action: "inspect" });
+  const accept = async (i: number) => {
+    const { version } = await inspect(i);
+    return h.manager.reviews.handle({
+      ...locate(i),
+      action: "accept",
+      manual: true,
+      version: version!,
+    });
+  };
+  return {
+    ...h,
+    projectId,
+    lead,
+    git,
+    commit,
+    initial,
+    send,
+    start,
+    op,
+    locate,
+    worker,
+    finish,
+    inspect,
+    accept,
+  };
+}
+it("keeps committed changes in the main checkout's review and whitespace check", async () => {
+  const h = scenario();
+  h.start(false);
+  const w = await h.worker(1);
+  h.commit(w.cwd, "app.txt", "bad   ");
+  await h.finish(w);
+  const data = await h.inspect(1);
+  expect(data.tree?.base).toBe(h.initial);
+  expect(data.tree?.diff).toContain("+bad");
+  await h.manager.reviews.handle({
+    ...h.locate(1),
+    action: "run",
+    checkId: "git",
+    version: data.version!,
+  });
+  await vi.waitFor(async () => expect((await h.inspect(1)).check?.state).toBe("failed"), {
+    timeout: 6000,
+    interval: 250,
+  });
+}, 30000);
+it("isolates siblings, waits for both merges and reclaims only the delivered checkout", async () => {
+  const h = scenario();
+  h.start(true, true);
+  const a = await h.worker(1),
+    b = await h.worker(2);
+  expect(new Set([a.cwd, b.cwd, h.root]).size).toBe(3);
+  h.commit(a.cwd, "api.ts", "api");
+  h.commit(b.cwd, "ui.ts", "ui");
+  await h.finish(a);
+  await h.finish(b);
+  expect((await h.inspect(1)).tree?.diff).not.toContain("ui.ts");
+  await h.accept(1);
+  await h.accept(2);
+  const key = "plan-abcdefgh/t1/t1";
+  expect(new TeamStore(h.base).get(h.projectId)?.trees?.[key].phase).toBe("pending");
+  const merge = async (key: string) => {
+    const p = (await h.op({ op: "preview", key })).preview!;
+    expect(p.canMerge).toBe(true);
+    await h.op({ op: "merge", key, version: p.version });
+  };
+  await expect(h.op({ op: "recycle", key })).rejects.toThrow();
+  await merge(key);
+  await tick();
+  expect(h.workers()).toHaveLength(2);
+  h.manager.forget(b);
+  await merge("plan-abcdefgh/t2/t1");
+  const next = await h.worker(3);
+  expect(next.cwd).toBe(h.root);
+  expect(fs.existsSync(path.join(next.cwd, "api.ts"))).toBe(true);
+  expect(fs.existsSync(path.join(next.cwd, "ui.ts"))).toBe(true);
+  await h.finish(next);
+  await h.accept(3);
+  fs.writeFileSync(path.join(a.cwd, "scratch"), "keep");
+  await expect(h.op({ op: "recycle", key })).rejects.toThrow();
+  fs.unlinkSync(path.join(a.cwd, "scratch"));
+  await h.op({ op: "recycle", key });
+  expect(fs.existsSync(a.cwd)).toBe(false);
+  expect(fs.existsSync(b.cwd)).toBe(true);
+  expect((await h.op({ op: "diff", key })).patch?.diff).toContain("+api");
+  expect((await h.op({ op: "metrics" })).metrics?.tasks.filter((t) => t.accepted)).toHaveLength(3);
+}, 60000);
+it("keeps a manual code handoff pending across restart, then starts the next branch exactly once", async () => {
+  const h = scenario();
+  h.start(true, false, false);
+  const a = await h.worker(1);
+  const launch = {
+    action: "launchCode" as const,
+    projectId: h.projectId,
+    objectiveId: "plan-abcdefgh/t2",
+  };
+  h.commit(a.cwd, "api.ts", "from api");
+  await h.finish(a);
+  await h.accept(1);
+  expect(() => h.send(launch)).toThrow(/前置/);
+  const key = "plan-abcdefgh/t1/t1";
+  const locator = h.locate(1);
+  h.manager.close();
+  const restored = new ProjectManager(h.base, h.host);
+  // The harness binds addAgent to the original manager. Reattach it like a server restart.
+  vi.spyOn(h.manager, "toolsFor").mockImplementation((w) => restored.toolsFor(w));
+  try {
+    const evidence = await restored.reviews.handle({ ...locator, action: "inspect" });
+    expect(evidence.pendingMerge).toBe(true);
+    const op = (request: CollaborationOp) => restored.collaborate(h.projectId, request);
+    const preview = (await op({ op: "preview", key })).preview!;
+    await op({ op: "merge", key, version: preview.version });
+    expect(h.workers()).toHaveLength(1);
+    restored.changeTask(launch);
+    restored.changeTask(launch);
+    await vi.waitFor(() => expect(h.workers()).toHaveLength(2), { timeout: 10000 });
+    expect(h.git(h.workers()[1].cwd, "show", "HEAD:api.ts")).toBe("from api");
+  } finally {
+    restored.close();
+  }
+}, 45000);
+
+it("requires an explicit retry after a worktree cannot be provisioned", async () => {
+  const h = scenario();
+  h.git(h.root, "checkout", "--detach", "-q");
+  h.start(true);
+  const held = () =>
+    new TeamStore(h.base).get(h.projectId)?.runs["plan-abcdefgh"].held["plan-abcdefgh/t1"];
+  await vi.waitFor(() => expect(held()).toBeTruthy(), { timeout: 6000 });
+  expect(h.workers()).toHaveLength(0);
+  h.git(h.root, "checkout", "main", "-q");
+  h.send({ action: "pauseDispatch", paused: true });
+  h.send({ action: "retryDispatch", objectiveId: "plan-abcdefgh/t1" });
+  await tick();
+  expect(h.workers()).toHaveLength(0);
+  h.send({ action: "pauseDispatch", paused: false });
+  const w = await h.worker(1);
+  expect(w.cwd).not.toBe(h.root);
+  expect(held()).toBeUndefined();
+}, 20000);
+
+it("rejects dirty code, supports another review after acceptance and checks the target branch", async () => {
+  const h = scenario();
+  h.start(true);
+  const a = await h.worker(1);
+  expect(a.cwd).not.toBe(h.root);
+  fs.writeFileSync(path.join(a.cwd, "app.txt"), "draft");
+  await h.finish(a);
+  await expect(h.accept(1)).rejects.toThrow(/提交/);
+  h.commit(a.cwd, "app.txt", "ready");
+  await h.accept(1);
+  const key = "plan-abcdefgh/t1/t1";
+  expect((await h.inspect(1)).pendingMerge).toBe(true);
+  h.git(h.root, "checkout", "-qb", "other");
+  await expect(h.op({ op: "preview", key })).rejects.toThrow(/目标/);
+  h.git(h.root, "checkout", "-q", "main");
+  const version = (await h.inspect(1)).version!;
+  await h.manager.reviews.handle({ ...h.locate(1), action: "return", feedback: "修改", version });
+  await expect(h.op({ op: "preview", key })).rejects.toThrow();
+  h.commit(a.cwd, "app.txt", "revised");
+  await h.finish(a);
+  await h.accept(1);
+  const p = (await h.op({ op: "preview", key })).preview!;
+  await h.op({ op: "merge", key, version: p.version });
+  const b = await h.worker(2);
+  expect(h.git(b.cwd, "show", "HEAD:app.txt")).toBe("revised");
+}, 60000);

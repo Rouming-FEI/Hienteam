@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -9,12 +10,13 @@ import type { snapshot } from "../repo/review";
 
 type Tree = Awaited<ReturnType<typeof snapshot>>;
 type Entry = TaskMetric & {
+  baseline?: { cwd: string; head: string };
   runningSince?: number;
   at?: number;
   revision?: string;
   change?: Pick<AcceptedChange, "head" | "branch" | "dirty">;
 };
-export type Receipt = AcceptedChange & { tree: Tree };
+export type Receipt = AcceptedChange & { tree: Tree; target?: string };
 type Ledger = Record<string, Entry>;
 
 export function save(file: string, value: unknown) {
@@ -48,6 +50,35 @@ export class Activity {
   private ledger(pid: string): Ledger {
     const file = this.file(pid, "activity");
     return fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, "utf8")) as Ledger) : {};
+  }
+  baseline(pid: string, key: string, cwd?: string) {
+    const saved = this.ledger(pid)[key]?.baseline;
+    return saved && cwd && path.relative(cwd, saved.cwd) === "" ? saved.head : undefined;
+  }
+  // Record the checkout before the Worker receives the task. Existing linked
+  // worktrees keep their merge-base comparison unless provisioned by a plan.
+  private pin(pid: string, entry: Entry) {
+    const cwd = this.sessions.workers(pid).find((w) => w.id === entry.sessionId)?.cwd;
+    if (!cwd || entry.baseline?.cwd === cwd) return;
+    delete entry.baseline;
+    const tree = this.teams.get(pid)?.trees?.[entry.key];
+    if (tree) {
+      entry.baseline = { cwd, head: tree.base };
+      return;
+    }
+    if (!fs.statSync(path.join(cwd, ".git"), { throwIfNoEntry: false })?.isDirectory()) return;
+    try {
+      const head = execFileSync("git", ["rev-parse", "--verify", "HEAD"], {
+        cwd,
+        windowsHide: true,
+        timeout: 3000,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim();
+      entry.baseline = { cwd, head };
+    } catch {
+      // A repository without its first commit has no usable baseline yet.
+    }
   }
   private owner(pid: string, id: string | undefined, o: Objective, tid: string) {
     const w = id && this.sessions.workers(pid).find((w) => w.id === id);
@@ -114,15 +145,21 @@ export class Activity {
         state: t.state,
       };
       // Unlinking a former Worker does not undo an accepted handoff.
-      if (entry.accepted && t.state === "done" && t.text === entry.title && !t.session) continue;
+      if (entry.accepted && entry.state === t.state && t.text === entry.title && !t.session)
+        continue;
       closeInterval(entry, now);
       if (t.state === "doing") {
         entry.runningSince = now;
         if (prev?.state === "review") entry.reworks++;
         Object.assign(entry, this.owner(pid, t.session, next, t.id));
+        this.pin(pid, entry);
       }
       if (t.state === "review" && prev?.state !== "review") entry.submissions++;
-      if (t.state !== "done" || prev?.text !== t.text || prev?.session !== t.session) {
+      if (
+        t.state !== "done" ||
+        prev?.text !== t.text ||
+        (prev?.session !== t.session && !!t.session)
+      ) {
         entry.accepted = false;
         delete entry.revision;
         delete entry.change;
@@ -139,10 +176,11 @@ export class Activity {
       }
     if (records) save(this.file(pid, "activity"), records);
   }
-  accept(pid: string, key: string, tree: Tree | null) {
+  accept(pid: string, key: string, tree: Tree | null, pending = false) {
     const records = this.ledger(pid);
     const entry = records[key];
-    if (!entry || entry.state !== "done") return;
+    if (!entry || entry.state !== (pending ? "review" : "done"))
+      throw Error("任务执行记录缺失，无法保存验收版本。");
     entry.accepted = true;
     entry.at = Date.now();
     if (tree) {
@@ -171,7 +209,15 @@ export class Activity {
     return this.current(pid, objectives)
       .flatMap((entry) => {
         if (!entry.accepted || !entry.change) return [];
-        return [{ key: entry.key, title: entry.title, ...entry.change, at: entry.at! }];
+        return [
+          {
+            key: entry.key,
+            title: entry.title,
+            ...entry.change,
+            at: entry.at!,
+            phase: this.teams.get(pid)?.trees?.[entry.key]?.phase,
+          },
+        ];
       })
       .sort((a, b) => b.at - a.at);
   }
@@ -183,8 +229,13 @@ export class Activity {
     const entry = this.current(pid, objectives).find((e) => e.key === key && e.accepted);
     const tree = entry?.revision && this.readTree(pid, entry.revision);
     if (!tree || !entry) throw Error("未找到当前任务的验收版本。");
+    const managed = this.teams.get(pid)?.trees?.[key];
+    if (managed && (managed.head !== tree.head || managed.phase === "active"))
+      throw Error("验收版本已变化。");
     return {
       key,
+      phase: managed?.phase,
+      target: managed?.target,
       title: entry.title,
       head: tree.head,
       branch: tree.branch,
@@ -211,7 +262,7 @@ export class Activity {
           contributions: e.contributions,
           submissions: e.submissions,
           reworks: e.reworks,
-          accepted: e.accepted,
+          accepted: e.accepted && e.state === "done",
           state: e.state,
         };
       });

@@ -15,7 +15,8 @@ import type { ProjectStore } from "./store";
 import { requireProject } from "./project-host";
 import { awaitsUser } from "./worker-scheduler";
 import { save, type Activity } from "./activity";
-import { overview, livePatch, previewMerge, mergeReviewed } from "../repo/collaboration";
+import type { Delivery } from "./delivery";
+import { overview, livePatch, previewMerge } from "../repo/collaboration";
 
 const key = z.string().min(1);
 const text = z.string().trim().min(1).max(1500);
@@ -35,6 +36,7 @@ export const collaborationOp = z.discriminatedUnion("op", [
   z.object({ op: z.literal("git") }),
   z.object({ op: z.literal("diff"), key }),
   z.object({ op: z.literal("preview"), key }),
+  z.object({ op: z.literal("recycle"), key }),
   z.object({ op: z.literal("merge"), key, version: key }),
   z.object({ op: z.literal("notify"), sessionId: key, text }),
 ]);
@@ -49,6 +51,7 @@ export class Collaboration {
     private registry: BoardRegistry,
     private sessions: ProjectSessions,
     private activity: Activity,
+    private delivery: Delivery,
     private space: (w: Workspace) => void,
   ) {}
   private local(pid: string) {
@@ -252,10 +255,13 @@ export class Collaboration {
       }
       case "preview":
         return { preview: await previewMerge(root, receipt(op.key)) };
+      case "recycle":
+        return { message: await this.delivery.recycle(pid, root, op.key) };
       case "merge": {
         const r = receipt(op.key);
         return {
-          message: await mergeReviewed(
+          message: await this.delivery.merge(
+            pid,
             root,
             r,
             op.version,

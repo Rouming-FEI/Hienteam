@@ -26,6 +26,7 @@ const profile = z.object({
 const config = z
   .object({
     name,
+    worktrees: z.boolean().optional(),
     review: z
       .object({
         enabled: z.boolean(),
@@ -38,6 +39,8 @@ const config = z
   })
   .refine((c) => new Set(c.roles.map((r) => r.name)).size === c.roles.length);
 const run = z.object({
+  code: z.array(z.string()).optional(),
+  target: z.string().optional(),
   automatic: z.boolean(),
   roles: z.record(z.string(), name),
   profiles: z.array(profile),
@@ -58,6 +61,19 @@ const progress = z.object({
   fingerprint: z.string().optional(),
 });
 const teamSchema = z.object({
+  trees: z
+    .record(
+      z.string(),
+      z.object({
+        cwd: z.string(),
+        branch: z.string(),
+        base: z.string(),
+        target: z.string(),
+        phase: z.enum(["active", "pending", "merged", "recycled"]),
+        head: z.string().optional(),
+      }),
+    )
+    .optional(),
   reviews: z.record(z.string(), progress).optional(),
   config,
   paused: z.boolean(),
@@ -80,6 +96,7 @@ export const teamActions = [
       automatic: z.boolean(),
     })
     .strict(),
+  project.extend({ action: z.literal("launchCode"), objectiveId: z.string().min(1) }).strict(),
   project.extend({ action: z.literal("retryDispatch"), objectiveId: z.string().min(1) }).strict(),
 ] as const;
 

@@ -18,6 +18,7 @@ import type { Objective } from "./objectives";
 import { ProjectStore, type Project } from "./store";
 import { dependencies, type Stamp } from "./objectives";
 import { planPrompt, readProposal, writePlan } from "./plans";
+import { Delivery } from "./delivery";
 import { Activity } from "./activity";
 import { Collaboration, type CollaborationOp } from "./collaboration";
 import type { TaskRequest } from "./task-board";
@@ -97,11 +98,15 @@ export class ProjectManager {
     this.history = new HistoryTools(host, this.store, this.sessions);
     this.scheduler = new WorkerScheduler(host, this.store, this.sessions);
     const activity = (this.activity = new Activity(baseDir, this.sessions, this.teams));
+    const delivery = new Delivery(this.teams, activity, this.registry, this.host, (pid, o) =>
+      this.objectives.saveObjective(pid, o),
+    );
     this.collaboration = new Collaboration(
       this.store,
       this.registry,
       this.sessions,
       activity,
+      delivery,
       (w) => this.scheduler.spaceStart(w),
     );
     this.format = new ObjectiveFormat(host, this.store, this.registry, this.sessions);
@@ -142,7 +147,9 @@ export class ProjectManager {
             ...objective,
             tasks: objective.tasks.map((t) => (t.id === taskId ? { ...t, state } : t)),
           });
+        delivery.ensureIdle(target);
         if (request.action === "accept") {
+          if (target.managed) return delivery.stage(target, tree);
           saveDecision();
           try {
             activity.accept(projectId, objectiveId + "/" + taskId, tree);
@@ -168,6 +175,7 @@ export class ProjectManager {
               throw error;
             }
           });
+        if (request.action === "return" && target.pendingMerge) delivery.returned(target);
       },
       (request) => this.settleDecision(request),
     );
@@ -233,6 +241,14 @@ export class ProjectManager {
       case "planDispatch":
         this.dispatch.enable(projectId, request.area, request.automatic);
         return { action: request.action };
+      case "launchCode": {
+        this.dispatch.startCode(
+          projectId,
+          this.registry.objective(projectId, request.objectiveId),
+          false,
+        );
+        return { action: request.action };
+      }
       case "retryDispatch": {
         const o = this.registry.objective(projectId, request.objectiveId);
         this.teams.update(projectId, (s) => {
@@ -267,11 +283,13 @@ export class ProjectManager {
     if (request.action === "startPlan") {
       const first = writePlan(this.registry, request);
       const automatic = request.automatic === true;
-      this.dispatch.remember(projectId, first.area, request.plan, automatic);
+      const worktrees = request.worktrees ?? config.worktrees ?? false;
+      this.dispatch.remember(projectId, first.area, request.plan, automatic, worktrees);
       if (automatic) return { action: request.action };
       const step = request.plan.steps.find((t) => !t.dependsOn.length)!;
       try {
-        this.launchStep(projectId, first, resolveRole(config, step.role), false);
+        if (worktrees && !step.direct) this.dispatch.startCode(projectId, first, false);
+        else this.launchStep(projectId, first, resolveRole(config, step.role), false);
       } catch {
         return {
           action: request.action,
@@ -337,6 +355,7 @@ export class ProjectManager {
     if (blockers?.blockedBy.length) throw new Error("请先完成依赖目标再派发任务。");
     if (task.state === "doing" && task.session) throw new Error("请先暂停原任务，再重新分配。");
     const w = this.sessions.managed(projectId, request.sessionId);
+    this.checkTree(projectId, o, task.id, w.cwd);
     if (w.isArchived || !w.agents.size || !this.host.restoreWorkspace(w))
       throw new Error("Worker 会话不可用。");
     if (
@@ -355,6 +374,7 @@ export class ProjectManager {
       message,
       profile && "你的角色：" + profile.name,
       profile?.prompt,
+      this.deliveryInstructions(projectId, o, task.id),
       !w.projectLink?.isolated && this.collaboration.context(projectId),
       !w.projectLink?.isolated && `objective_id=${o.id}, task_id=${task.id}`,
     ]
@@ -448,6 +468,8 @@ export class ProjectManager {
       task?.state !== "review"
     )
       throw new Error("任务已变化或不在待审查列表，请重新打开目标。");
+    const key = objectiveId + "/" + taskId;
+    const tree = this.teams.get(projectId)?.trees?.[key];
     const candidate = task.session ? this.host.workspace(task.session) : undefined;
     const link = candidate?.projectLink;
     const worker =
@@ -462,7 +484,10 @@ export class ProjectManager {
       text: task.text,
       root: project.root,
       session: worker?.id,
-      cwd: worker?.cwd,
+      cwd: tree?.cwd ?? worker?.cwd,
+      managed: !!tree,
+      pendingMerge: tree?.phase === "pending",
+      base: tree?.base ?? this.activity.baseline(projectId, key, worker?.cwd),
       identity: JSON.stringify([project.createdAt, task.session, worker?.createdAt]),
       attempt: this.reviews.attempt(projectId, objective, task),
     };
@@ -916,18 +941,50 @@ export class ProjectManager {
       throw err;
     }
   }
+  private checkTree(pid: string, o: Objective, taskId: string, cwd: string) {
+    const team = this.teams.get(pid);
+    const tree = team?.trees?.[o.id + "/" + taskId];
+    if (taskId === "t1" && team?.runs[o.area]?.code?.includes(o.id)) {
+      if (!tree || tree.phase !== "active" || path.relative(tree.cwd, cwd) !== "")
+        throw Error("代码任务必须使用自己的独立工作树。");
+    } else if (
+      taskId === "t1" &&
+      team?.runs[o.area]?.code &&
+      path.relative(this.require(pid).root, cwd) !== ""
+    ) {
+      throw Error("直接交付任务请使用项目目录中的 Worker。");
+    } else if (Object.values(team?.trees ?? {}).some((t) => path.relative(t.cwd, cwd) === ""))
+      throw Error("此工作树已专用于其他代码任务。");
+  }
+  private deliveryInstructions(pid: string, o: Objective, taskId: string) {
+    const team = this.teams.get(pid);
+    if (taskId !== "t1" || !team?.runs[o.area]?.code) return;
+    const checkout = team.trees?.[o.id + "/t1"];
+    return checkout
+      ? "当前独立分支 " +
+          checkout.branch +
+          "，基准 " +
+          checkout.base +
+          "。完成验证后将本任务的改动提交到该分支，工作树保持干净。不要自行合并、推送或删除工作树。"
+      : "直接交付任务，请在汇报中给出成果，不修改仓库文件。";
+  }
   private launchStep(pid: string, o: Objective, r: WorkerRole, reuse: boolean) {
     const task = o.tasks.find((t) => t.id === "t1")!;
+    const checkout = this.teams.get(pid)?.trees?.[o.id + "/t1"];
     const defaults = this.defaultModel();
     const model = r.model || defaults.model;
     const effort = r.effort || (model === defaults.model ? defaults.effort : undefined);
     const profile = { ...r, model, effort: effort ?? "" };
     if (reuse) {
-      const workers = this.teams.get(pid)?.workers;
+      const team = this.teams.get(pid);
+      const workers = team?.workers;
+      const root = team?.runs[o.area]?.code && this.require(pid).root;
       const idle = this.sessions.workers(pid).find((w) => {
         const member = workers?.[w.id];
         if (
           !member ||
+          (root && path.relative(w.cwd, root) !== "") ||
+          Object.values(team?.trees ?? {}).some((t) => path.relative(w.cwd, t.cwd) === "") ||
           w.isArchived ||
           w.projectLink?.unreported ||
           w.agents.size !== 1 ||
@@ -978,6 +1035,7 @@ export class ProjectManager {
       "你的角色：" + r.name,
       r.prompt,
       "仅执行当前任务：" + task.text,
+      this.deliveryInstructions(pid, o, task.id),
       "完成后调用 finish_task 提交审查。" +
         (r.tools === "isolated" ? "" : `objective_id=${o.id}，task_id=${task.id}。`),
     ]
@@ -987,7 +1045,7 @@ export class ProjectManager {
       pid,
       {
         title: o.title,
-        cwd: ".",
+        cwd: checkout?.cwd ?? ".",
         task: prompt,
         objectiveId: o.id,
         taskId: task.id,
@@ -1031,7 +1089,10 @@ export class ProjectManager {
     if (a.taskId && objective?.tasks.some((t) => t.id === a.taskId && t.state === "review"))
       throw new Error("Only the developer can resolve a task in review");
     if (a.taskId && !objective) throw new Error("task_id needs objective_id");
-    if (objective && a.taskId) this.dispatch.checkAssignment(projectId, objective, a.taskId);
+    if (objective && a.taskId) {
+      this.checkTree(projectId, objective, a.taskId, cwd);
+      this.dispatch.checkAssignment(projectId, objective, a.taskId);
+    }
     if (a.taskId && !objective!.tasks.some((t) => t.id === a.taskId)) {
       throw new Error(`No task ${a.taskId} in ${objective!.id}`);
     }
