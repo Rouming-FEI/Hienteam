@@ -26,8 +26,10 @@ const help = {
 
 export function TeamSettings({ project, fixture, ready }: WorkProps) {
   const active = project.team?.config ?? builtInTeams[0];
-  const [draft, setConfig] = useState<TeamConfig>();
-  const config = draft ?? active;
+  const version = project.team?.quality?.version ?? 0;
+  const [draft, setConfig] = useState<{ config: TeamConfig; version: number }>();
+  const config = draft?.config ?? active;
+  const stale = draft !== undefined && draft.version !== version;
   const [catalog, setCatalog] = useState<Catalog>({ templates: [], models: [] });
   const [index, select] = useState(0);
   const selected = Math.min(index, config.roles.length - 1);
@@ -70,7 +72,7 @@ export function TeamSettings({ project, fixture, ready }: WorkProps) {
   }, [projectId, ready, fixture]);
 
   function edit(next: Partial<TeamConfig>) {
-    setConfig({ ...config, ...next });
+    setConfig({ config: { ...config, ...next }, version: draft?.version ?? version });
     setError("");
     setNotice("");
     setConfirm(null);
@@ -106,6 +108,7 @@ export function TeamSettings({ project, fixture, ready }: WorkProps) {
     try {
       const data = await request<Catalog>(action, {
         projectId,
+        ...(action === "configureTeam" ? { qualityVersion: draft?.version ?? version } : {}),
         ...(action === "deleteTemplate" ? { name: current } : { config }),
         ...(action === "saveTemplate" && existing ? { replace: true } : {}),
       });
@@ -185,7 +188,7 @@ export function TeamSettings({ project, fixture, ready }: WorkProps) {
           <button
             type="button"
             className="home-button home-primary"
-            disabled={locked || !valid}
+            disabled={locked || !valid || stale}
             onClick={() => void save("configureTeam")}
           >
             <Icon name="check" />
@@ -213,6 +216,14 @@ export function TeamSettings({ project, fixture, ready }: WorkProps) {
             确认{confirm === "deleteTemplate" ? "删除" : "覆盖"}
           </button>
         </div>
+      )}
+      {stale && (
+        <p role="alert">
+          项目配置已更新。
+          <button className="work-link" onClick={() => loadTemplate("")}>
+            重新加载
+          </button>
+        </p>
       )}
       {(!valid || error) && (
         <p role="alert">

@@ -128,6 +128,58 @@ it("holds a supervised worktree for merge before releasing its dependents", asyn
   await h.op({ op: "merge", key, version: preview.version });
   expect(h.git((await h.worker(2)).cwd, "show", "HEAD:foo.ts")).toBe("ready");
 }, 35000);
+it("invalidates overall sign-off when an accepted branch with the same summary is replaced", async () => {
+  const h = scenario();
+  h.start(true, true);
+  const a = await h.worker(1),
+    b = await h.worker(2);
+  const area = "plan-abcdefgh";
+  const live = livePlan(area, new TeamStore(h.base).get(h.projectId)!, h.objectives());
+  h.send({
+    action: "revisePlan",
+    area,
+    basis: live.basis,
+    requirement: live.requirement,
+    plan: { ...live.plan, steps: live.plan.steps.slice(0, 2) },
+  });
+  h.commit(a.cwd, "first.ts", "v1");
+  h.commit(b.cwd, "second.ts", "v1");
+  await h.finish(a);
+  await h.accept(1);
+  await h.finish(b);
+  h.send({
+    action: "configureQuality",
+    version: 0,
+    mode: "autonomous",
+    review: { enabled: true, reviewer: "", maxReworks: 0 },
+    critical: [],
+    checks: [],
+  });
+  const original = await h.inspect(2);
+  expect(original.gate?.final).toBeDefined();
+  const version = (await h.inspect(1)).version!;
+  await h.manager.reviews.handle({ ...h.locate(1), action: "return", feedback: "修改", version });
+  h.commit(a.cwd, "first.ts", "v2");
+  await h.finish(a);
+  await vi.waitFor(
+    () =>
+      expect(
+        new TeamStore(h.base).get(h.projectId)?.reviews?.[h.locate(1).objectiveId + "/t1"]?.phase,
+      ).toBe("ready"),
+    { timeout: 12000 },
+  );
+  await h.accept(1);
+  expect((await h.inspect(2)).version).not.toBe(original.version);
+  await expect(
+    h.manager.reviews.handle({
+      ...h.locate(2),
+      action: "accept",
+      manual: true,
+      version: original.version!,
+    }),
+  ).rejects.toThrow();
+}, 45000);
+
 it("requires a suspended checkout to pick up the new review commit before resume", async () => {
   const h = scenario();
   h.start(true);

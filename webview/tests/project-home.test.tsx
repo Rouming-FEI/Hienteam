@@ -1308,6 +1308,61 @@ function fakeReview(reply: (body: Record<string, unknown>) => unknown) {
   );
   return requests;
 }
+it("retains critical tasks outside the active board and flags a stale team draft", async () => {
+  const calls: Record<string, unknown>[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string, opts: RequestInit) => {
+      if (url !== "./api/tasks" || typeof opts.body !== "string")
+        return Promise.resolve(new Response("{}"));
+      const body = JSON.parse(opts.body) as Record<string, unknown>;
+      calls.push(body);
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            action: body.action,
+            templates: [],
+            models: [],
+            sources: [{ id: "node:test", command: "node --test", description: "built-in" }],
+            fixed: [],
+          }),
+        ),
+      );
+    }),
+  );
+  const socket = boot();
+  const update = (version: number) =>
+    socket.receive({
+      type: "project_updated",
+      project: {
+        ...project,
+        objectives: project.objectives.map((o) =>
+          o.id === "cli/edits" ? { ...o, status: "later" } : o,
+        ),
+        team: {
+          config: builtInTeams[0],
+          paused: false,
+          runs: {},
+          workers: {},
+          quality: { version, mode: "manual", checks: [], critical: ["cli/edits/t1"] },
+        },
+      },
+    });
+  update(1);
+  click("测试验收");
+  await screen.findByRole("option", { name: "node --test" });
+  click("添加检查");
+  click("保存配置");
+  await waitFor(() =>
+    expect(calls.find((c) => c.action === "configureQuality")?.critical).toEqual(["cli/edits/t1"]),
+  );
+  click("团队配置");
+  fireEvent.change(screen.getByLabelText("项目并发上限"), { target: { value: "4" } });
+  update(2);
+  expect(button("应用到项目").hasAttribute("disabled")).toBe(true);
+  click("重新加载");
+  expect(button("应用到项目").hasAttribute("disabled")).toBe(false);
+});
 it("configures checks in the workbench and trials only saved scripts", async () => {
   const calls: Record<string, unknown>[] = [];
   vi.stubGlobal(

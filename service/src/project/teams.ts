@@ -124,7 +124,13 @@ export const teamActions = [
     })
     .strict(),
   project.extend({ action: z.literal("teamCatalog") }).strict(),
-  project.extend({ action: z.literal("configureTeam"), config }).strict(),
+  project
+    .extend({
+      action: z.literal("configureTeam"),
+      config,
+      qualityVersion: z.number().int().nonnegative().optional(),
+    })
+    .strict(),
   project
     .extend({ action: z.literal("saveTemplate"), config, replace: z.boolean().optional() })
     .strict(),

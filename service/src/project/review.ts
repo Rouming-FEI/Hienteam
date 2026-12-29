@@ -418,6 +418,7 @@ export class ReviewService {
         ? {
             ...progress,
             phase: "manual" as const,
+            ai: undefined,
             message: "工作树已变化，原审查结论已过期，请重新检查。",
           }
         : progress;
@@ -500,6 +501,7 @@ export class ReviewService {
     automatic = false,
   ) {
     const previous = info.decision;
+    const progress = this.automation?.progress(target);
     info.decision = {
       action: request.action,
       at: Date.now(),
@@ -520,7 +522,7 @@ export class ReviewService {
               report: info.report,
               automatic,
               results: info.results ?? [],
-              ai: this.automation?.progress(target)?.ai,
+              ai: progress?.fingerprint === tree?.fingerprint ? progress?.ai : undefined,
             }
           : undefined,
       );

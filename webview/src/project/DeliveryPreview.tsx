@@ -188,7 +188,7 @@ export function GateSummary({ gate, projectId }: { gate: ReviewGate; projectId: 
           <p>{final.requirement}</p>
           <ol>
             {final.steps.map((step) => (
-              <li key={step.objectiveId + "/" + step.taskId}>
+              <li key={step.receipt ?? step.objectiveId + "/" + step.taskId}>
                 <strong>
                   {step.text} · {step.state}
                 </strong>

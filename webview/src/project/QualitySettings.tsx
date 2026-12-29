@@ -121,8 +121,13 @@ export function QualitySettings({
     }
   }
   function save() {
-    const keys = new Set(tasks.map(({ objective, task }) => objective.id + "/" + task.id));
-    void submit("configureQuality", { ...current, critical: critical.filter((k) => keys.has(k)) });
+    // A later or archived objective may return to the board with its critical flag.
+    const done = new Set(
+      items
+        .filter((i) => i.task.state === "done")
+        .map(({ objective, task }) => objective.id + "/" + task.id),
+    );
+    void submit("configureQuality", { ...current, critical: critical.filter((k) => !done.has(k)) });
   }
   return (
     <section className="team-settings quality-page" aria-label="测试与验收">

@@ -62,7 +62,14 @@ export interface ReviewGate {
   final?: {
     title: string;
     requirement: string;
-    steps: { text: string; state: string; report?: string; objectiveId: string; taskId: string }[];
+    steps: {
+      text: string;
+      state: string;
+      receipt?: string;
+      report?: string;
+      objectiveId: string;
+      taskId: string;
+    }[];
   };
 }
 export interface ReviewPolicy {

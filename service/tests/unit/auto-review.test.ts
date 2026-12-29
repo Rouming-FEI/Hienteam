@@ -6,6 +6,7 @@ import * as repoReview from "../../src/repo/review";
 import { setupProjects } from "./projectHarness";
 import { taskRequest } from "../../src/project/task-board";
 import { WorkerScheduler } from "../../src/project/worker-scheduler";
+import { livePlan } from "../../../shared/live-plan";
 import { builtInTeams } from "../../../shared/teams";
 
 afterEach(() => vi.restoreAllMocks());
@@ -202,6 +203,60 @@ it("shows unmet criteria and screenshot evidence and does not auto-accept it", a
   expect(result.gate?.reason).toMatch(/未完成|问题/);
   expect(h.current().status).toBe("active");
 }, 20000);
+it("rejects an older team draft after changing acceptance settings", () => {
+  const h = scenario();
+  configure(h, "supervised");
+  expect(() =>
+    h.send({
+      action: "configureTeam",
+      qualityVersion: 0,
+      config: { ...h.config, review: { ...h.config.review, enabled: false } },
+    }),
+  ).toThrow(/配置已变化/);
+  expect(h.manager.list()[0].team?.quality?.mode).toBe("supervised");
+});
+it("lets a disabled reviewer disappear from the team", () => {
+  const h = scenario();
+  const review = { ...h.config.review, enabled: false };
+  h.send({
+    action: "configureTeam",
+    config: {
+      ...h.config,
+      roles: h.config.roles.filter((r) => r.name !== review.reviewer),
+      review,
+    },
+  });
+  expect(() =>
+    h.send({
+      action: "configureQuality",
+      version: 0,
+      mode: "manual",
+      checks: [],
+      critical: [],
+      review,
+    }),
+  ).not.toThrow();
+});
+it("keeps outdated AI verdicts out of manually overridden receipts", async () => {
+  const h = scenario();
+  await h.finish();
+  await h.wait("reviewing");
+  h.reply(JSON.stringify({ verdict: "pass", summary: "之前的版本", issues: [] }));
+  await h.wait("ready");
+  fs.writeFileSync(path.join(h.root, "example.ts"), "edited");
+  const data = await h.inspect();
+  expect(data.automation?.phase).toBe("manual");
+  await h.manager.reviews.handle({
+    ...h.locate(),
+    action: "accept",
+    manual: true,
+    version: data.version!,
+  });
+  const receipt = h.send({ action: "deliveryPreview", objectiveId: h.current().id, taskId: "t1" });
+  expect(receipt).toHaveProperty("preview.report", "已实现登录");
+  expect(receipt).not.toHaveProperty("preview.ai.verdict");
+}, 20000);
+
 it("keeps autonomous plan sign-off for the last task with a summary of earlier deliveries", async () => {
   const h = scenario(0, false, "");
   configure(h, "autonomous");
@@ -218,6 +273,16 @@ it("keeps autonomous plan sign-off for the last task with a summary of earlier d
     () => expect(h.objectives().find((o) => o.id === first.id)?.status).toBe("done"),
     { timeout: 10000 },
   );
+  const live = livePlan(first.area, h.manager.list()[0].team!, h.objectives());
+  expect(() =>
+    h.send({
+      action: "revisePlan",
+      area: first.area,
+      basis: live.basis,
+      requirement: live.requirement,
+      plan: { ...live.plan, steps: live.plan.steps.slice(0, 1) },
+    }),
+  ).toThrow(/整体验收/);
   const second = h.objectives().find((o) => o.id !== first.id)!;
   h.send({
     action: "assign",

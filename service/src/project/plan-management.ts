@@ -119,6 +119,28 @@ export class PlanManagement {
       }
     } else {
       this.edit(live, updated, all, request.plan, request.requirement, edits);
+      const team = this.teams.get(pid)!;
+      if (
+        team.quality?.mode === "autonomous" &&
+        (request.requirement !== live.requirement ||
+          edits.some((e) => e.after.status === "dropped"))
+      ) {
+        // A plan cannot finish by editing away its last opportunity for sign-off.
+        const outstanding = request.plan.steps.some((step) => {
+          const id = area + "/" + step.id;
+          const prior = all.find((o) => o.id === id);
+          return (
+            !prior ||
+            prior.tasks.some(
+              (t) =>
+                t.state !== "done" &&
+                t.state !== "dropped" &&
+                team.trees?.[id + "/" + t.id]?.phase !== "pending",
+            )
+          );
+        });
+        if (!outstanding) throw Error("自主模式需要整体验收，请保留或新增一个待验收步骤。");
+      }
       if (updated.code?.length) updated.target ??= planTarget(root);
     }
     const board = this.registry.board(pid);

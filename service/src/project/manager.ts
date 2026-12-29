@@ -293,6 +293,11 @@ export class ProjectManager {
       case "configureTeam":
         validateRoles(request.config, this.workerModels());
         this.teams.update(projectId, (s) => {
+          if (request.qualityVersion !== undefined) {
+            if (request.qualityVersion !== (s.quality?.version ?? 0))
+              throw Error("配置已变化，请重新加载后再应用。");
+            s.quality ??= { version: 0, mode: "manual", checks: [], critical: [] };
+          }
           s.config = request.config;
           if (s.quality) {
             s.quality.version++;

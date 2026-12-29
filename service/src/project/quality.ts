@@ -91,7 +91,11 @@ export class ProjectQuality {
     if (mode !== "manual" && !review.enabled) throw Error("请先启用提交后自动验收。");
     this.teams.update(pid, (s) => {
       if (version !== (s.quality?.version ?? 0)) throw Error("配置已变化，请重新加载。");
-      if (review.reviewer && !s.config.roles.some((r) => r.name === review.reviewer))
+      if (
+        review.enabled &&
+        review.reviewer &&
+        !s.config.roles.some((r) => r.name === review.reviewer)
+      )
         throw Error("审查角色已变化，请重新选择。");
       s.quality = { version: version + 1, mode, checks, critical };
       s.config.review = review;
@@ -128,11 +132,10 @@ export class ProjectQuality {
     const team = this.teams.get(pid);
     const quality = team?.quality;
     const mode = team?.config.review?.enabled ? (quality?.mode ?? "manual") : "manual";
-    if (mode === "manual") return { mode, reason: "手动模式，等待你确认。" };
+    if (mode === "manual") return { mode, reason: "等待你确认。" };
     const key = objectiveId + "/" + taskId;
     const o = this.registry.objective(pid, objectiveId);
     const run = team?.runs[o.area];
-    if (run?.state || team?.paused) return { mode, reason: "项目或计划已暂停或取消，请人工确认。" };
     if (mode === "autonomous") {
       if (!run?.roles[o.id]) return { mode, reason: "独立任务需要人工验收。" };
       const all = this.registry.objectives(pid);
@@ -164,12 +167,13 @@ export class ProjectQuality {
             steps: steps.map((s) => ({
               ...s,
               state: s.key === key ? "本次提交" : s.state === "done" ? "已交付" : "待合并",
-              report: reports.get(s.key),
+              ...reports.get(s.key),
             })),
           },
         };
       }
     }
+    if (run?.state || team?.paused) return { mode, reason: "项目或计划已暂停或取消，请人工确认。" };
     if (quality?.critical.includes(key) || (mode === "supervised" && o.priority === "high"))
       return { mode, reason: "关键任务，等待你确认。" };
     if (o.decisions.some((d) => !d.outcome))

@@ -167,6 +167,7 @@ describe("panel tool arguments", () => {
     ]);
     expect(Object.keys(t.finish_task.shape)).toEqual([
       "summary",
+      "delivery",
       "context",
       "objective_id",
       "task_id",
@@ -180,13 +181,14 @@ describe("panel tool arguments", () => {
     const set = workerToolset(api, "ws-w", project, "/notes", true);
     const t = byName(set);
     expect(Object.keys(t)).toEqual(["report_progress", "finish_task", "current_task"]);
-    expect(Object.keys(t.finish_task.shape)).toEqual(["summary"]);
+    expect(Object.keys(t.finish_task.shape)).toEqual(["summary", "delivery"]);
     expect(Object.keys(t.current_task.shape)).toEqual([]);
-    await t.finish_task.handler({ summary: "done" });
+    const delivery = { criteria: [{ text: "verified", passed: true }], issues: [] };
+    await t.finish_task.handler({ summary: "done", delivery });
     await t.current_task.handler({});
     expect(calls).toEqual([
       ["startSession", "p1", { title: "w", cwd: "wt", task: "t", isolated: true }],
-      ["workerReport", "ws-w", "done", true, {}],
+      ["workerReport", "ws-w", "done", true, { delivery }],
       ["currentTask", "ws-w", undefined],
     ]);
     expect(set.instructions).toContain("Write to the user in 简体中文");

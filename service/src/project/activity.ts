@@ -198,7 +198,7 @@ export class Activity {
     return new Map(
       this.current(pid, objectives)
         .filter((e) => e.accepted)
-        .map((e) => [e.key, e.summary]),
+        .map((e) => [e.key, { report: e.summary, receipt: e.preview ?? e.revision }]),
     );
   }
   preview(pid: string, objectives: Objective[], key: string): DeliveryPreview {
