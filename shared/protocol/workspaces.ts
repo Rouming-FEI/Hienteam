@@ -16,6 +16,7 @@ export interface PrInfo {
   state: "open" | "merged" | "closed";
   draft: boolean;
   checks: "success" | "failure" | "pending" | null;
+  base?: string | null;
 }
 
 export interface AgentInfo {

@@ -8,7 +8,7 @@ import {
   BackgroundTask,
   ThinkingStats,
 } from "../session/claude";
-import type { GitInfo, PrInfo } from "../repo/git";
+import type { GitInfo, PrInfo } from "../../../shared/protocol/workspaces";
 import { HostSessionHandle, HostRegistry } from "../session/host";
 import type { RateLimitSnapshot } from "../session/codex-rpc";
 import { effortLevelsForModel } from "../config/presets";

@@ -1,4 +1,5 @@
-import { gitStatus, getPrInfo, type GitInfo, type PrInfo } from "./git";
+import type { GitInfo, PrInfo } from "../../../shared/protocol/workspaces";
+import { gitStatus, getPrInfo } from "./git";
 
 // What the scanner keeps up to date: anything that works in a folder.
 export interface GitTarget {
@@ -149,6 +150,7 @@ function samePr(a: PrInfo | null, b: PrInfo | null): boolean {
   if (!a || !b) return a === b;
   return (
     a.url === b.url &&
+    a.base === b.base &&
     a.title === b.title &&
     a.state === b.state &&
     a.draft === b.draft &&

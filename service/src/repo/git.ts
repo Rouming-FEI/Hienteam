@@ -1,32 +1,9 @@
 import { execFile, execFileSync } from "child_process";
 import * as path from "path";
+import type { GitInfo, PrInfo } from "../../../shared/protocol/workspaces";
 
 // Branch/PR lookups run on a timer across every live workspace folder, so
 // they must never block the event loop and must tolerate failures quietly.
-
-export interface GitInfo {
-  branch: string | null;
-  // Modified + untracked entries in the working tree.
-  dirty: number;
-  ahead: number;
-  behind: number;
-}
-
-export type PrState = "open" | "merged" | "closed";
-export type CheckState = "success" | "failure" | "pending";
-
-export interface PrInfo {
-  number: number;
-  url: string;
-  title: string;
-  state: PrState;
-  draft: boolean;
-  // Rolled-up CI status; null when the PR has no checks.
-  checks: CheckState | null;
-  // The branch it merges into.
-  base?: string | null;
-}
-
 function run(cmd: string, args: string[], cwd: string, timeout: number): Promise<string | null> {
   return new Promise((resolve) => {
     execFile(
@@ -122,9 +99,9 @@ export function parsePrJson(raw: unknown): PrInfo | null {
   const d = raw as Record<string, unknown> | null;
   if (!d || typeof d.url !== "string") return null;
   const stateRaw = text(d.state, "OPEN").toUpperCase();
-  const state: PrState =
+  const state: PrInfo["state"] =
     stateRaw === "MERGED" ? "merged" : stateRaw === "CLOSED" ? "closed" : "open";
-  let checks: CheckState | null = null;
+  let checks: PrInfo["checks"] = null;
   const rollup = d.statusCheckRollup as Array<Record<string, unknown>> | undefined;
   if (Array.isArray(rollup) && rollup.length > 0) {
     checks = "success";

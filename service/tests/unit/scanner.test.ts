@@ -1,7 +1,7 @@
 // GitScanner with git/gh stubbed: when the PR lookup (a network call) runs,
 // what survives a failed lookup, and which targets are told about changes.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import type { GitInfo, PrInfo } from "../../src/repo/git";
+import type { GitInfo, PrInfo } from "../../../shared/protocol/workspaces";
 
 const git = vi.hoisted(() => ({
   status: new Map<string, GitInfo | null>(),
@@ -136,6 +136,22 @@ describe("GitScanner", () => {
     expect(t.pr).toBeNull();
     expect(t.git).toMatchObject({ branch: "other" });
     expect(changed).toEqual(["a", "a"]);
+  });
+
+  it("publishes a retargeted PR even when only its base changes", async () => {
+    const t = target("a", "/r");
+    const bases: (string | null | undefined)[] = [];
+    const s = new GitScanner(
+      () => [t],
+      (x) => bases.push(x.pr?.base),
+    );
+    git.status.set("/r", info("feat"));
+    git.pr.set("/r@feat", { ...pr(1), base: "main" });
+    await s.scan();
+    git.pr.set("/r@feat", { ...pr(1), base: "release" });
+    s.requestPrRefresh(t.cwd);
+    await s.scan();
+    expect(bases).toEqual(["main", "release"]);
   });
 
   it("keeps the last PR through a failed lookup on the same branch", async () => {
