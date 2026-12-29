@@ -98,6 +98,7 @@ export interface BrokenIssueModule {
 export type IssueModules = Array<IssueModule | BrokenIssueModule>;
 
 export interface Project {
+  timelineVersion?: number;
   team?: import("../../../../shared/teams").ProjectTeam;
   id: string;
   name: string;

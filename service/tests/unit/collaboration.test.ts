@@ -38,6 +38,10 @@ it("shares curated memory and settled decisions with a new worker and keeps edit
     item_id: "d1",
     outcome: "HTTPS",
   });
+  expect((await h.op({ op: "timeline" })).timeline!.slice(0, 2)).toMatchObject([
+    { kind: "resolved", detail: "HTTPS" },
+    { kind: "decision", title: "使用哪种协议？" },
+  ]);
   await h.call(h.lead, "start_session", { title: "client", cwd: ".", task: "登录" });
   const w = h.workers()[0];
   expect(h.session(w).panelTools!.instructions).toContain("/v2/login");
@@ -209,6 +213,7 @@ it("tracks active execution excluding review, counts manual rework once and read
     );
   };
   clock.mockReturnValue(start + 2000);
+  await h.call(w, "report_progress", { text: "接口签名已确定" });
   await finish();
   vi.spyOn(w, "deliver").mockImplementationOnce(() => {
     throw Error("delivery unavailable");
@@ -226,6 +231,22 @@ it("tracks active execution excluding review, counts manual rework once and read
   clock.mockReturnValue(start + 15000);
   await decide("accept");
   clock.mockRestore();
+  const feed = (await h.op({ op: "timeline" })).timeline!;
+  expect(feed.filter((e) => e.taskId === "t1").map((e) => e.kind)).toEqual([
+    "done",
+    "submitted",
+    "rework",
+    "submitted",
+    "report",
+    "started",
+  ]);
+  expect(feed.find((e) => e.kind === "report")).toMatchObject({
+    detail: "接口签名已确定",
+    sessionId: w.id,
+  });
+  expect(feed[1]).toMatchObject({ detail: "ready", title: "implement" });
+  expect(new Set(feed.map((e) => e.id)).size).toBe(feed.length);
+  expect(h.manager.list()[0].timelineVersion).toBe(feed[0].id);
   h.session(w).usage.input_tokens = 13;
   h.session(w).usage.output_tokens = 5;
   for (let i = 0; i < 2; i++) {

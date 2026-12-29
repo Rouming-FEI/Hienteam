@@ -114,7 +114,10 @@ function save(file: string, data: unknown) {
 export class TeamStore {
   private state = new Map<string, ProjectTeam | null>();
   private dir: string;
-  constructor(base: string) {
+  constructor(
+    base: string,
+    private onSaved?: (pid: string, before: ProjectTeam | undefined, next: ProjectTeam) => void,
+  ) {
     this.dir = path.join(base, ".agent-team");
   }
 
@@ -137,7 +140,9 @@ export class TeamStore {
     );
     change(team);
     save(this.file(pid), team);
+    const before = this.get(pid);
     this.state.set(pid, team);
+    this.onSaved?.(pid, before, team);
   }
 
   catalog() {

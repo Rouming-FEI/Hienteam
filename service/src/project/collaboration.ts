@@ -32,6 +32,7 @@ export const collaborationOp = z.discriminatedUnion("op", [
     pinned: z.boolean(),
   }),
   z.object({ op: z.literal("deleteMemory"), id: key, version: key }),
+  z.object({ op: z.literal("timeline") }),
   z.object({ op: z.literal("metrics") }),
   z.object({ op: z.literal("git") }),
   z.object({ op: z.literal("diff"), key }),
@@ -228,6 +229,8 @@ export class Collaboration {
       }
       case "memory":
         return { items: this.memory(pid) };
+      case "timeline":
+        return { timeline: this.activity.timeline.read(pid) };
       case "metrics":
         return { metrics: this.activity.metrics(pid, objectives()) };
       case "notify":

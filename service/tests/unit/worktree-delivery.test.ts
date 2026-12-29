@@ -185,6 +185,10 @@ it("keeps committed changes in the main checkout's review and whitespace check",
     timeout: 6000,
     interval: 250,
   });
+  expect((await h.op({ op: "timeline" })).timeline![0]).toMatchObject({
+    kind: "check",
+    detail: "Git 空白检查 · 未通过",
+  });
 }, 30000);
 it("isolates siblings, waits for both merges and reclaims only the delivered checkout", async () => {
   const h = scenario();
@@ -199,6 +203,9 @@ it("isolates siblings, waits for both merges and reclaims only the delivered che
   expect((await h.inspect(1)).tree?.diff).not.toContain("ui.ts");
   await h.accept(1);
   await h.accept(2);
+  const timeline = async () => (await h.op({ op: "timeline" })).timeline!;
+  expect((await timeline()).filter((e) => e.kind === "pending")).toHaveLength(2);
+  expect((await timeline()).some((e) => e.kind === "done" || e.kind === "merged")).toBe(false);
   const key = "plan-abcdefgh/t1/t1";
   expect(new TeamStore(h.base).get(h.projectId)?.trees?.[key].phase).toBe("pending");
   const merge = async (key: string) => {
@@ -209,6 +216,9 @@ it("isolates siblings, waits for both merges and reclaims only the delivered che
   await expect(h.op({ op: "recycle", key })).rejects.toThrow();
   await merge(key);
   await tick();
+  expect(
+    (await timeline()).filter((e) => e.kind === "done" || e.kind === "merged").map((e) => e.kind),
+  ).toEqual(["merged"]);
   expect(h.workers()).toHaveLength(2);
   h.manager.forget(b);
   await merge("plan-abcdefgh/t2/t1");

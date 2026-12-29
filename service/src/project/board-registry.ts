@@ -15,6 +15,7 @@ export class BoardRegistry {
     private host: Pick<ProjectHost, "broadcast">,
     private team?: (id: string) => ProjectTeam | undefined,
     private onChanged?: (id: string) => void,
+    private version?: (id: string) => number | undefined,
   ) {}
 
   close(): void {
@@ -33,9 +34,12 @@ export class BoardRegistry {
   }
 
   list(): ProjectInfo[] {
-    return this.store
-      .list()
-      .map((p) => ({ ...p, team: this.team?.(p.id), objectives: this.board(p.id).list() }));
+    return this.store.list().map((p) => ({
+      ...p,
+      timelineVersion: this.version?.(p.id),
+      team: this.team?.(p.id),
+      objectives: this.board(p.id).list(),
+    }));
   }
 
   // Each project's issues, for a client that connects; those with none are
@@ -124,14 +128,25 @@ export class BoardRegistry {
   }
 
   changed(id: string): void {
+    if (!this.store.get(id)) return;
+    this.onChanged?.(id);
+    this.publish(id);
+  }
+
+  publish(id: string) {
+    if (this.closed) return;
     const project = this.store.get(id);
     if (!project) return;
     const objectives = this.board(id).list();
-    this.onChanged?.(id);
     try {
       this.host.broadcast({
         type: "project_updated",
-        project: { ...project, team: this.team?.(id), objectives },
+        project: {
+          ...project,
+          timelineVersion: this.version?.(id),
+          team: this.team?.(id),
+          objectives,
+        },
       });
     } catch (e) {
       console.error(`[projects] ${id}: update not broadcast`, e);

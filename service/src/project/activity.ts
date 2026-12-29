@@ -1,3 +1,4 @@
+import type { Timeline } from "./timeline";
 import { currentRevision } from "../repo/task-trees";
 import type { ProjectStore } from "./store";
 import { randomUUID } from "node:crypto";
@@ -45,6 +46,7 @@ export class Activity {
     private sessions: ProjectSessions,
     private teams: TeamStore,
     private projects: ProjectStore,
+    readonly timeline: Timeline,
   ) {}
   file(pid: string, name: string) {
     return path.join(this.base, ".agent-team", "projects", pid, name + ".json");
@@ -102,15 +104,18 @@ export class Activity {
     }
     transaction.flush?.();
   }
-  track(pid: string, before: Objective | undefined, next: Objective) {
+  track(pid: string, before: Objective | undefined, next: Objective, report?: string) {
+    const pending =
+      this.pending?.pid === pid && this.pending.objective === next.id ? this.pending : undefined;
     const flush = () => {
+      this.timeline.objective(pid, before, next, this.teams.get(pid), report, !!pending);
       try {
         this.record(pid, before, next);
       } catch {
         console.error("[activity] Could not record task transition", next.id);
       }
     };
-    if (this.pending?.pid === pid && this.pending.objective === next.id) this.pending.flush = flush;
+    if (pending) pending.flush = flush;
     else flush();
   }
   private record(pid: string, before: Objective | undefined, next: Objective) {

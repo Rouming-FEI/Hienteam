@@ -106,6 +106,11 @@ it("runs every preset before a separate reviewer and still waits for human accep
   const data = await h.inspect();
   expect(data.results?.map((c) => c.state)).toEqual(["passed", "passed"]);
   expect(data.automation?.ai?.summary).toBe("检查未发现问题");
+  const feed = (await h.manager.collaborate(h.locate().projectId, { op: "timeline" })).timeline!;
+  expect(feed.filter((e) => e.kind === "ai").map((e) => e.detail)).toEqual([
+    "通过 · 检查未发现问题",
+  ]);
+  expect(feed.filter((e) => e.kind === "check")).toHaveLength(2);
   expect(h.current().tasks[0].state).toBe("review");
   await h.manager.reviews.handle({ ...h.locate(), action: "accept", version: data.version! });
   expect(h.current().status).toBe("done");

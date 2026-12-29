@@ -1,6 +1,7 @@
 import { it, expect, vi } from "vitest";
 import { setupProjects, tick } from "./projectHarness";
 import { taskRequest } from "../../src/project/task-board";
+import { ProjectManager } from "../../src/project/manager";
 import { TeamStore } from "../../src/project/teams";
 import type { ExecutionPlan } from "../../../shared/execution-plan";
 import { livePlan, remainingPlan, deliveryImpact, reviewAgain } from "../../../shared/live-plan";
@@ -54,6 +55,26 @@ function fixture(automatic = true) {
   start();
   return { ...h, lead, send, step, start, save, control, read, state, deliver };
 }
+
+it("retains plan events in order across a restart, without seeding other projects", async () => {
+  const h = fixture();
+  const id = h.manager.list()[0].id;
+  const other = h.create("other").project;
+  h.control("pause");
+  h.save({ ...h.read().plan, title: "登录优化" });
+  h.control("cancel");
+  const entries = (await h.manager.collaborate(id, { op: "timeline" })).timeline!;
+  expect(entries.map((e) => e.kind)).toEqual(["cancelled", "revised", "paused", "planned"]);
+  expect(entries[1]).toMatchObject({ title: "登录优化", area });
+  expect((await h.manager.collaborate(other.id, { op: "timeline" })).timeline).toEqual([]);
+  const next = new ProjectManager(h.base, h.host);
+  try {
+    expect((await next.collaborate(id, { op: "timeline" })).timeline).toEqual(entries);
+    expect(next.list().find((p) => p.id === id)?.timelineVersion).toEqual(entries[0].id);
+  } finally {
+    next.close();
+  }
+});
 
 it("pauses one plan across writes and resumes the edited queue in the chosen order", async () => {
   const h = fixture();

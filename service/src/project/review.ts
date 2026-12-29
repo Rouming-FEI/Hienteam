@@ -84,6 +84,7 @@ export class ReviewService {
       tree: Awaited<ReturnType<typeof snapshot>> | null,
     ) => void,
     private readonly settle?: (request: SettleDecision) => { notified: number; missed: number },
+    private readonly onCheck?: (target: ReviewTarget, run: Run) => void,
   ) {
     this.dir = path.join(base, ".agent-team", "reviews");
   }
@@ -229,6 +230,7 @@ export class ReviewService {
           stale: pending.stale || after?.fingerprint !== run.fingerprint,
         });
         this.store(target, saved);
+        this.onCheck?.(target, pending);
         if (stopped || signal?.aborted || pending.stale || !queue.length) return;
         // Continue after a test failure to collect the rest of the report.
         // A changed assignment or checkout ends the batch.

@@ -1,4 +1,5 @@
 import { PlanManagement } from "./plan-management";
+import { Timeline } from "./timeline";
 import { checkPrerequisites, planTarget } from "../repo/task-trees";
 import * as os from "os";
 import * as path from "path";
@@ -98,12 +99,15 @@ export class ProjectManager {
     this.store = new ProjectStore(baseDir);
 
     this.sessions = new ProjectSessions(host, this.store);
-    this.teams = new TeamStore(baseDir);
+    this.teams = new TeamStore(baseDir, (pid, before, next) =>
+      this.activity.timeline.team(pid, before, next),
+    );
     this.registry = new BoardRegistry(
       this.store,
       host,
       (id) => this.teams.get(id),
       (id) => this.dispatch.schedule(id),
+      (id) => this.activity.timeline.version(id),
     );
     this.dispatch = new PlanDispatcher(this.teams, this.store, this.registry, (pid, o, r, reuse) =>
       this.launchStep(pid, o, r, reuse),
@@ -111,7 +115,18 @@ export class ProjectManager {
     this.plans = new PlanManagement(this.registry, this.teams, this.dispatch);
     this.history = new HistoryTools(host, this.store, this.sessions);
     this.scheduler = new WorkerScheduler(host, this.store, this.sessions);
-    const activity = (this.activity = new Activity(baseDir, this.sessions, this.teams, this.store));
+    const timeline = new Timeline(
+      (pid) => this.activity.file(pid, "timeline"),
+      this.registry,
+      (id) => host.workspace(id),
+    );
+    const activity = (this.activity = new Activity(
+      baseDir,
+      this.sessions,
+      this.teams,
+      this.store,
+      timeline,
+    ));
     const delivery = new Delivery(this.teams, activity, this.registry, this.host, (pid, o) =>
       this.objectives.saveObjective(pid, o),
     );
@@ -128,9 +143,9 @@ export class ProjectManager {
       this.registry,
       this.sessions,
       (pid, sid) => this.stamp(pid, sid),
-      (pid, before, next) => {
+      (pid, before, next, report) => {
         this.reviews.track(pid, before, next);
-        activity.track(pid, before, next);
+        activity.track(pid, before, next, report);
       },
     );
     this.reviews = new ReviewService(
@@ -192,6 +207,7 @@ export class ProjectManager {
         if (request.action === "return" && target.pendingMerge) delivery.returned(target);
       },
       (request) => this.settleDecision(request),
+      (t, run) => timeline.check(t, run),
     );
     this.automation = new ReviewAutomation(
       this.teams,
@@ -212,6 +228,7 @@ export class ProjectManager {
         if (this.registry.objective(location.projectId, location.objectiveId).status === "active")
           this.automation.begin(target);
       },
+      (pid, w, text) => timeline.report(pid, w, text),
     );
   }
 

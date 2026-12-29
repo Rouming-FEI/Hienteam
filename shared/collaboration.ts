@@ -83,7 +83,38 @@ export interface MergePreview {
   message: string;
   files: string[];
 }
+export interface ProjectEvent {
+  id: number;
+  at: number;
+  kind:
+    | "planned"
+    | "paused"
+    | "resumed"
+    | "cancelled"
+    | "revised"
+    | "held"
+    | "started"
+    | "suspended"
+    | "submitted"
+    | "rework"
+    | "pending"
+    | "merged"
+    | "done"
+    | "decision"
+    | "resolved"
+    | "report"
+    | "check"
+    | "ai";
+  title: string;
+  detail?: string;
+  area?: string;
+  objectiveId?: string;
+  taskId?: string;
+  sessionId?: string;
+  agent?: string;
+}
 export interface CollaborationResult {
+  timeline?: ProjectEvent[];
   items?: MemoryItem[];
   metrics?: ProjectMetrics;
   trees?: Checkout[];

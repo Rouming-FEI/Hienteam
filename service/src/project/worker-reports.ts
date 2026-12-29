@@ -14,6 +14,7 @@ export class WorkerReports {
     private registry: Pick<BoardRegistry, "objective" | "objectivesOf">,
     private objectives: Pick<ObjectiveService, "writeObjective" | "saveObjective">,
     private onReview?: (location: Locator, text: string) => void,
+    private onReport?: (pid: string, w: Workspace, text: string) => void,
   ) {}
 
   markAnswered(w: Workspace): boolean {
@@ -165,15 +166,20 @@ export class WorkerReports {
       { workspaceId: w.id, name: w.name, role: "worker" },
       `[From session "${w.name}" (${w.id})]${submission && (finish.objectiveId || finish.taskId) ? `\nReported tasks: ${submission.objectiveId} / ${[...submission.ids].join(", ")}` : ""}\n\n${body}`,
     );
+    if (!submission) this.onReport?.(projectId, w, text);
     if (final) {
       this.markAnswered(w);
       if (!submission) return "Reported to the lead." + unwritten;
       const { objectiveId, ids } = submission;
       const fresh = this.registry.objective(projectId, objectiveId);
-      this.objectives.saveObjective(projectId, {
-        ...fresh,
-        tasks: fresh.tasks.map((t) => (doing(t) ? { ...t, state: "review" as const } : t)),
-      });
+      this.objectives.saveObjective(
+        projectId,
+        {
+          ...fresh,
+          tasks: fresh.tasks.map((t) => (doing(t) ? { ...t, state: "review" as const } : t)),
+        },
+        text,
+      );
       const { updatedAt } = this.registry.objective(projectId, objectiveId);
       for (const taskId of ids) {
         try {

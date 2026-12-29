@@ -21,7 +21,12 @@ export class ObjectiveService {
     >,
     private sessions: Pick<ProjectSessions, "checkReporting">,
     private stamp: (projectId: string, sessionId?: string) => Promise<Stamp>,
-    private onWrite?: (pid: string, before: Objective | undefined, next: Objective) => void,
+    private onWrite?: (
+      pid: string,
+      before: Objective | undefined,
+      next: Objective,
+      report?: string,
+    ) => void,
   ) {}
 
   // Applies `change` to every objective on the board `match` picks, each
@@ -49,7 +54,7 @@ export class ObjectiveService {
     return written;
   }
 
-  private write(pid: string, before: Objective | undefined, o: Objective) {
+  private write(pid: string, before: Objective | undefined, o: Objective, report?: string) {
     const next = { ...o, updatedAt: Math.max(Date.now(), Math.floor(before?.updatedAt ?? 0) + 1) };
     if (next.status === "active" && complete(next)) next.status = "done";
     else if (
@@ -62,16 +67,16 @@ export class ObjectiveService {
       next.status = "active";
     this.registry.board(pid).write(next);
     try {
-      this.onWrite?.(pid, before, next);
+      this.onWrite?.(pid, before, next, report);
     } catch {
       console.error("[review] Cannot preserve review identities for", o.id);
     }
   }
 
   // The archive is read and deleted, never written.
-  saveObjective(projectId: string, o: Objective): void {
+  saveObjective(projectId: string, o: Objective, report?: string): void {
     if (o.archived) throw new Error(`${o.id} is in the archive: read-only`);
-    this.write(projectId, this.registry.board(projectId).get(o.id), o);
+    this.write(projectId, this.registry.board(projectId).get(o.id), o, report);
     this.registry.changed(projectId);
   }
 

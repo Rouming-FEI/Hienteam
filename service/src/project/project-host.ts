@@ -38,6 +38,7 @@ export interface ProjectHost {
 }
 
 export type ProjectInfo = Project & {
+  timelineVersion?: number;
   objectives: Array<Objective | BrokenObjective>;
   team?: ProjectTeam;
 };
