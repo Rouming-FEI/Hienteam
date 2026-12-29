@@ -628,8 +628,16 @@ function seed(): void {
       goal: "On a wide or full-screen window a panel can take most of the room, e.g. to read code.",
       priority: "high",
       tasks: [
-        { id: "default", text: "Default width grows with the window", state: "todo" },
-        { id: "max", text: "Maximise a panel over the chat", state: "todo" },
+        {
+          id: "default",
+          text: offline ? "面板默认宽度随窗口调整" : "Default width grows with the window",
+          state: "todo",
+        },
+        {
+          id: "max",
+          text: offline ? "支持在会话上方最大化面板" : "Maximise a panel over the chat",
+          state: "todo",
+        },
       ],
     }),
     objective({

@@ -56,6 +56,16 @@ them.
   open a session when needed. Phones show the team first. Select an
   objective to inspect its tasks and dependencies on the board. Direct
   links using `?ws=<id>` still open the conversation.
+- **Task board (任务看板)** — search and filter individual tasks across
+  active and completed objectives. Add a task to an objective and dispatch it
+  to an idle Worker. Pausing a task stops its turn and keeps the workspace.
+  Resume on the same Worker or send the task description to another one.
+  Local edits stay in the original checkout. Open 去验收 to inspect the
+  submitted report and decide whether to accept the work.
+- **Agent status (Agent 状态)** — see each agent's runtime state, activity and
+  model alongside the session's assignments. Expand 工作详情 for objective
+  progress and the checkout's local changes. Only opening the conversation
+  marks its messages as read.
 - **Inbox** — the project overview shows pending items for that project.
   Open 待办中心 from the navigation or a session's sidebar to see
   workers waiting for a reply, open decisions and tasks in review across
