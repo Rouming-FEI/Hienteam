@@ -1,4 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { DecisionPanel } from "./DecisionPanel";
+import { TaskReview, type ReviewContext } from "./TaskReview";
 import type { Objective } from "../state/useServer";
 import { InlineMd, MdBlock, NoLinks } from "../chat/markdown";
 import { formatRelative } from "../format";
@@ -6,10 +8,11 @@ import { Icon } from "../panels/Icon";
 import { progress, type Relations } from "./board";
 import { isOpen, issueSummary, type IssueEntry } from "./issues";
 import { DetailSection } from "./parts";
-import { STATUS_LABEL, TASK_MARK, type SessionInfo } from "./boardShared";
+import { priorityLabel, STATUS_LABEL, TASK_MARK, type SessionInfo } from "./boardShared";
 
 export function ObjectiveDetail({
   objective: o,
+  review,
   all,
   rel,
   sessions,
@@ -21,6 +24,7 @@ export function ObjectiveDetail({
   onAskLead,
 }: {
   objective: Objective;
+  review?: ReviewContext;
   all: Objective[];
   rel: Relations;
   sessions: Map<string, SessionInfo>;
@@ -40,7 +44,9 @@ export function ObjectiveDetail({
   }, []);
   const byId = new Map(all.map((x) => [x.id, x]));
   const { done, total } = progress(o);
-  const open = o.decisions.filter((d) => !d.outcome);
+  const [decisionId, selectDecision] = useState(review?.decisionId);
+  const selected = o.decisions.find((d) => d.id === decisionId);
+  const open = o.decisions.filter((d) => !d.outcome && d !== selected);
   const settled = o.decisions.filter((d) => d.outcome);
   // Dropped and kept as its title and the reason only.
   const kept =
@@ -98,7 +104,7 @@ export function ObjectiveDetail({
         <span className="bp-id">{o.id}</span>
         {onAskLead && (
           <button className="bp-ask" onClick={() => onAskLead(o.id)}>
-            Ask the lead
+            <Icon name="sessions" />与 Lead 对话
           </button>
         )}
         <button
@@ -114,10 +120,22 @@ export function ObjectiveDetail({
       </h2>
       <div className="bp-meta">
         <span className={`bp-pill st-${o.status}`}>{STATUS_LABEL[o.status]}</span>
-        {o.archived && <span className="bp-pill">Archived</span>}
-        <span className={`bp-prio prio-${o.priority}`}>{o.priority} priority</span>
-        <span className="bp-updated">updated {formatRelative(o.updatedAt)}</span>
+        {o.archived && <span className="bp-pill">已归档</span>}
+        <span className={`bp-prio prio-${o.priority}`}>{priorityLabel[o.priority]}</span>
+        <span className="bp-updated">更新于 {formatRelative(o.updatedAt)}</span>
       </div>
+      {review && selected && !o.archived && (o.status === "active" || selected.outcome) && (
+        <DecisionPanel
+          key={JSON.stringify([selected.id, selected.question])}
+          context={review}
+          objective={o}
+          decision={selected}
+          close={() => selectDecision(undefined)}
+        />
+      )}
+      {review && !o.archived && (o.status === "active" || o.status === "done") && (
+        <TaskReview context={review} objective={o} sessions={sessions} />
+      )}
       {o.reason && (
         <p className="bp-reason">
           <InlineMd>{o.reason}</InlineMd>
@@ -125,7 +143,7 @@ export function ObjectiveDetail({
       )}
 
       {o.goal && (
-        <DetailSection title="Goal">
+        <DetailSection title="目标">
           <p className="bp-goal">
             <InlineMd>{o.goal}</InlineMd>
           </p>
@@ -133,36 +151,36 @@ export function ObjectiveDetail({
       )}
 
       {!kept && (
-        <DetailSection title="Depends on">
+        <DetailSection title="依赖目标">
           {o.dependsOn.length ? (
             <div className="bp-refs">{o.dependsOn.map(ref)}</div>
           ) : (
-            <p className="bp-none">Nothing: it can start any time.</p>
+            <p className="bp-none">无依赖，可随时开始。</p>
           )}
         </DetailSection>
       )}
       {rel.unblocks.length > 0 && (
-        <DetailSection title="Needed by">
+        <DetailSection title="后续目标">
           <div className="bp-refs">{rel.unblocks.map(ref)}</div>
         </DetailSection>
       )}
 
       {o.context && (
-        <DetailSection title="Where it stands">
+        <DetailSection title="当前进展">
           <div className="message-content bp-md">
             <MdBlock>{o.context}</MdBlock>
           </div>
           {o.contextWritten !== undefined && (
             <p className="bp-updated bp-written">
-              written {formatRelative(o.contextWritten)}
-              {o.contextCommit && ` at ${o.contextCommit}`}
+              记录于 {formatRelative(o.contextWritten)}
+              {o.contextCommit && ` · ${o.contextCommit}`}
             </p>
           )}
         </DetailSection>
       )}
 
       {!kept && (
-        <DetailSection title={total ? `Tasks · ${done}/${total}` : "Tasks"}>
+        <DetailSection title={total ? `任务 · ${done}/${total}` : "任务"}>
           {o.tasks.length ? (
             <ul className="bp-tasks">
               {o.tasks.map((t) => (
@@ -178,24 +196,29 @@ export function ObjectiveDetail({
               ))}
             </ul>
           ) : (
-            <p className="bp-none">No tasks yet.</p>
+            <p className="bp-none">暂无任务</p>
           )}
         </DetailSection>
       )}
 
       {open.length > 0 && (
-        <DetailSection title={`To decide · ${open.length}`}>
+        <DetailSection title={`待决策 · ${open.length}`}>
           <ul className="bp-decisions open">
             {open.map((d) => (
               <li key={d.id}>
                 <InlineMd>{d.question}</InlineMd>
+                {review && !o.archived && o.status === "active" && (
+                  <button className="btn-secondary rv-answer" onClick={() => selectDecision(d.id)}>
+                    处理决策
+                  </button>
+                )}
               </li>
             ))}
           </ul>
         </DetailSection>
       )}
       {settled.length > 0 && (
-        <DetailSection title="Settled">
+        <DetailSection title="已决策">
           <ul className="bp-decisions">
             {settled.map((d) => (
               <li key={d.id}>
@@ -212,7 +235,7 @@ export function ObjectiveDetail({
       )}
 
       {issues.length > 0 && (
-        <DetailSection title={`Issues · ${openIssues.length} open`}>
+        <DetailSection title={`问题 · ${openIssues.length} 个未解决`}>
           {openIssues.length > 0 && (
             <ul className="bi-linked">
               {openIssues.map((e) => (
@@ -232,17 +255,17 @@ export function ObjectiveDetail({
               ))}
             </ul>
           )}
-          {accepted > 0 && <p className="bp-none">{accepted} accepted, not to be fixed.</p>}
+          {accepted > 0 && <p className="bp-none">已接受 {accepted} 个问题，暂不修复。</p>}
         </DetailSection>
       )}
 
       {o.sessions.some((s) => sessions.has(s)) && (
-        <DetailSection title="Sessions">
+        <DetailSection title="团队会话">
           <div className="bp-refs">{o.sessions.map(session)}</div>
         </DetailSection>
       )}
       {o.notes && (
-        <DetailSection title="Notes">
+        <DetailSection title="笔记">
           <div className="message-content bp-md">
             <MdBlock>{o.notes}</MdBlock>
           </div>

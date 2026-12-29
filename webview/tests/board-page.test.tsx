@@ -136,7 +136,7 @@ describe("BoardPage", () => {
       "infra",
     ]);
     expect(getByText("infra/broken.toml")).toBeTruthy();
-    expect(container.querySelector(".bp-summary")!.textContent).toBe("3 active · 1 later · 1 done");
+    expect(container.querySelector(".bp-summary")!.textContent).toBe("3 活跃 · 1 稍后 · 1 已完成");
   });
 
   it("puts the state of each card on its face", () => {
@@ -146,14 +146,14 @@ describe("BoardPage", () => {
         (c) => c.querySelector(".bp-card-title")!.textContent === title,
       )!;
     const identity = within(card("Declaration identity") as HTMLElement);
-    expect(identity.getByText("in progress")).toBeTruthy();
+    expect(identity.getByText("进行中")).toBeTruthy();
     expect(identity.getByTitle("1 of 2 tasks done")).toBeTruthy();
-    expect(identity.getByText("high")).toBeTruthy();
+    expect(identity.getByText("高优先级")).toBeTruthy();
     expect(
-      within(card("Multi-token name ranges") as HTMLElement).getByText("1 to decide"),
+      within(card("Multi-token name ranges") as HTMLElement).getByText("待决策 1"),
     ).toBeTruthy();
     expect(
-      within(card("Rename across the project") as HTMLElement).getByText("blocked by 2"),
+      within(card("Rename across the project") as HTMLElement).getByText("等待依赖 2"),
     ).toBeTruthy();
     expect(
       within(card("LTO build") as HTMLElement).getByText("after the toolchain bump"),
@@ -165,13 +165,13 @@ describe("BoardPage", () => {
     const nav = within(container.querySelector(".bp-nav") as HTMLElement);
     fireEvent.click(nav.getByRole("button", { name: /^infra/ }));
     expect(cards()).toEqual(["LTO build"]);
-    fireEvent.click(nav.getByRole("button", { name: /^Dropped/ }));
+    fireEvent.click(nav.getByRole("button", { name: /^已放弃/ }));
     expect(cards()).toEqual(["LTO build", "Drop codec"]);
-    fireEvent.click(nav.getByRole("button", { name: /^All areas/ }));
-    fireEvent.change(getByPlaceholderText("Search objectives…"), { target: { value: "closure" } });
+    fireEvent.click(nav.getByRole("button", { name: /^全部领域/ }));
+    fireEvent.change(getByPlaceholderText("搜索目标…"), { target: { value: "closure" } });
     expect(cards()).toEqual(["Declaration identity"]);
-    fireEvent.change(getByPlaceholderText("Search objectives…"), { target: { value: "zzz" } });
-    expect(container.querySelector(".bp-empty")!.textContent).toBe("Nothing matches.");
+    fireEvent.change(getByPlaceholderText("搜索目标…"), { target: { value: "zzz" } });
+    expect(container.querySelector(".bp-empty")!.textContent).toBe("没有符合条件的结果");
   });
 
   it("opens an objective in full and walks its dependencies", () => {
@@ -187,14 +187,14 @@ describe("BoardPage", () => {
       ["cli/edits", false],
     ]);
     fireEvent.click(detail().getByText("Declaration identity"));
-    expect(detail().getByText("Tasks · 1/2")).toBeTruthy();
-    expect(detail().getByText("Needed by")).toBeTruthy();
+    expect(detail().getByText("任务 · 1/2")).toBeTruthy();
+    expect(detail().getByText("后续目标")).toBeTruthy();
     expect(detail().getByText("hash width?")).toBeTruthy();
     expect(detail().getByText("64 bits")).toBeTruthy();
     expect(container.querySelector(".bp-detail strong")!.textContent).toBe("index");
     fireEvent.click(container.querySelector(".bp-detail .bp-session")!);
     expect(onOpenSession).toHaveBeenCalledWith("w1");
-    fireEvent.click(detail().getByText("Ask the lead"));
+    fireEvent.click(detail().getByText("与 Lead 对话"));
     expect(onAskLead).toHaveBeenCalledWith("foundation/identity");
   });
 
@@ -242,7 +242,7 @@ describe("BoardPage", () => {
 
   it("draws the dependency graph in columns with an edge per prerequisite", () => {
     const { getByRole, container } = page();
-    fireEvent.click(getByRole("button", { name: "Dependencies" }));
+    fireEvent.click(getByRole("button", { name: "依赖图" }));
     const columns = [...container.querySelectorAll(".bp-column")].map((c) =>
       [...c.querySelectorAll(".bp-node-title")].map((n) => n.textContent),
     );
@@ -279,7 +279,7 @@ describe("BoardPage", () => {
 
   it("explains an empty board", () => {
     const { container } = page({ ...project, objectives: [] });
-    expect(container.querySelector(".bp-empty")!.textContent).toContain("No objectives yet");
+    expect(container.querySelector(".bp-empty")!.textContent).toContain("暂无目标");
   });
 });
 
@@ -302,9 +302,9 @@ describe("BoardPage header", () => {
   it("asks to delete the project and closes on the backdrop", () => {
     const { getByText, container, onDelete, onClose } = page();
     // At the foot of the filters, away from Close.
-    expect(getByText("Delete project").parentElement!.className).toBe("bp-nav");
-    expect(container.querySelector(".bp-head")!.textContent).not.toContain("Delete");
-    fireEvent.click(getByText("Delete project"));
+    expect(getByText("删除项目").parentElement!.className).toBe("bp-nav");
+    expect(container.querySelector(".bp-head")!.textContent).not.toContain("删除");
+    fireEvent.click(getByText("删除项目"));
     expect(onDelete).toHaveBeenCalled();
     fireEvent.click(container.querySelector(".board-page")!);
     expect(onClose).not.toHaveBeenCalled();
@@ -334,10 +334,10 @@ describe("archiving the project from its board", () => {
       onDelete: vi.fn(),
     };
     const { getByText, rerender } = render(<BoardPage project={p} {...props} />);
-    fireEvent.click(getByText("Archive project"));
+    fireEvent.click(getByText("归档项目"));
     expect(onArchive).toHaveBeenCalledWith(true);
     rerender(<BoardPage project={{ ...p, archivedAt: 1 }} {...props} />);
-    fireEvent.click(getByText("Restore project"));
+    fireEvent.click(getByText("恢复项目"));
     expect(onArchive).toHaveBeenLastCalledWith(false);
   });
 });

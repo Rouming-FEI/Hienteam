@@ -20,9 +20,9 @@ import { DetailSection, FilterChip } from "./parts";
 
 export const ISSUE_STATES: IssueState[] = ["open", "decision", "accepted"];
 export const ISSUE_STATE_LABEL: Record<IssueState, string> = {
-  open: "Open",
-  decision: "To decide",
-  accepted: "Accepted",
+  open: "未解决",
+  decision: "待决策",
+  accepted: "已接受",
 };
 const EVIDENCE: Evidence[] = ["R", "V", "H", "S", "C"];
 const EVIDENCE_LABEL: Record<Evidence, string> = {
@@ -64,7 +64,7 @@ export function IssueNav({
           className={`bp-area${filter.module === null ? " active" : ""}`}
           onClick={() => onFilter({ ...filter, module: null })}
         >
-          <span className="bp-area-name">All modules</span>
+          <span className="bp-area-name">全部模块</span>
           <span className="bp-count">{inView}</span>
         </button>
         {moduleCounts(modules, entries, filter).map(({ module: m, count: n }) => (
@@ -280,8 +280,8 @@ export function IssueDetail({
         ))}
         {x.written !== undefined && (
           <span className="bp-updated">
-            written {formatRelative(x.written)}
-            {x.commit && ` at ${x.commit}`}
+            记录于 {formatRelative(x.written)}
+            {x.commit && ` · ${x.commit}`}
           </span>
         )}
       </div>
@@ -293,20 +293,20 @@ export function IssueDetail({
         <MdBlock>{x.text}</MdBlock>
       </div>
       {e.group?.notes && (
-        <DetailSection title="In common with its group">
+        <DetailSection title="分组说明">
           <div className="message-content bp-md">
             <MdBlock>{e.group.notes}</MdBlock>
           </div>
         </DetailSection>
       )}
       {e.module.notes && (
-        <DetailSection title="About the module">
+        <DetailSection title="模块说明">
           <div className="message-content bp-md">
             <MdBlock>{e.module.notes}</MdBlock>
           </div>
         </DetailSection>
       )}
-      <DetailSection title="Objectives">
+      <DetailSection title="关联目标">
         {linked.length ? (
           <div className="bp-refs">
             {linked.map((id) => {
@@ -333,7 +333,7 @@ export function IssueDetail({
             })}
           </div>
         ) : (
-          <p className="bp-none">No objective works on it yet.</p>
+          <p className="bp-none">暂无关联目标</p>
         )}
       </DetailSection>
     </aside>

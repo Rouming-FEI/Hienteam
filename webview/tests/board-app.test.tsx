@@ -259,7 +259,7 @@ describe("Issues from the server", () => {
     await openBoard();
     fireEvent.click(
       [...document.querySelectorAll(".bp-modes button")].find((b) =>
-        b.textContent.startsWith("Issues"),
+        b.textContent.startsWith("问题"),
       )!,
     );
     expect(rows()).toEqual(["10-07#1"]);

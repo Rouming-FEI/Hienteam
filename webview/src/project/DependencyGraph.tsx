@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Objective } from "../state/useServer";
 import { InlineMd } from "../chat/markdown";
 import { layout, reach, stage, type Relations } from "./board";
-import { STATUS_LABEL, reveal } from "./boardShared";
+import { stages, STATUS_LABEL, reveal } from "./boardShared";
 
 type Edge = { from: string; to: string; d: string };
 
@@ -110,13 +110,15 @@ export function DependencyGraph({
         </span>
         <span className="bp-node-meta">
           {o.id}
-          {st && <span className={`bp-stage stage-${st.replace(" ", "-")}`}>{st}</span>}
+          {st && (
+            <span className={`bp-stage stage-${st.replace(" ", "-")}`}>{stages[st].label}</span>
+          )}
           {o.status !== "active" && (
             <span className={`bp-pill st-${o.status}`}>{STATUS_LABEL[o.status]}</span>
           )}
           {hidden.length > 0 && (
-            <span className="bp-hidden" title={`Not shown: ${hidden.join(", ")}`}>
-              +{hidden.length} not shown
+            <span className="bp-hidden" title={`未显示的依赖：${hidden.join("、")}`}>
+              另有 {hidden.length} 个未显示
             </span>
           )}
         </span>
@@ -138,13 +140,13 @@ export function DependencyGraph({
       {lines("under")}
       {columns.map((col, i) => (
         <div key={i} className="bp-column">
-          <div className="bp-column-title">Step {i + 1}</div>
+          <div className="bp-column-title">阶段 {i + 1}</div>
           {col.map(node)}
         </div>
       ))}
       {independent.length > 0 && (
         <div className="bp-column bp-independent">
-          <div className="bp-column-title">Independent</div>
+          <div className="bp-column-title">独立目标</div>
           {independent.map(node)}
         </div>
       )}

@@ -35,7 +35,7 @@ export function BoardNav({
           className={`bp-area${filter.area === null ? " active" : ""}`}
           onClick={() => onSelectArea(null)}
         >
-          <span className="bp-area-name">All areas</span>
+          <span className="bp-area-name">全部领域</span>
           <span className="bp-count">{inView}</span>
         </button>
         {areaCounts(objectives, filter).map((a) => (
@@ -64,7 +64,7 @@ export function BoardNav({
           {archivedCount > 0 && (
             <FilterChip
               className="bp-archive-toggle"
-              label="Archive"
+              label="已归档"
               count={archivedCount}
               pressed={filter.archive}
               onClick={onToggleArchiveFilter}
@@ -74,11 +74,11 @@ export function BoardNav({
       </div>
       {onArchive && (
         <button className="bp-archive" onClick={() => onArchive(!projectArchived)}>
-          {projectArchived ? "Restore project" : "Archive project"}
+          {projectArchived ? "恢复项目" : "归档项目"}
         </button>
       )}
       <button className="bp-delete" onClick={onDelete}>
-        Delete project
+        删除项目
       </button>
     </nav>
   );

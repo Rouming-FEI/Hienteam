@@ -4,7 +4,7 @@ import { InlineMd } from "../chat/markdown";
 import { formatRelative } from "../format";
 import { openDecisions, progress, stage, type Relations } from "./board";
 import { isOpen, type IssueEntry } from "./issues";
-import { STATUS_LABEL, reveal, type SessionInfo } from "./boardShared";
+import { stages, priorityLabel, STATUS_LABEL, reveal, type SessionInfo } from "./boardShared";
 
 export function ObjectiveList({
   objectives,
@@ -83,7 +83,7 @@ function ObjectiveCard({
       <span className="bp-card-top">
         <span className="bp-id">{o.id}</span>
         {o.priority !== "normal" && (
-          <span className={`bp-prio prio-${o.priority}`}>{o.priority}</span>
+          <span className={`bp-prio prio-${o.priority}`}>{priorityLabel[o.priority]}</span>
         )}
         {o.status !== "active" && (
           <span className={`bp-pill st-${o.status}`}>{STATUS_LABEL[o.status]}</span>
@@ -107,18 +107,15 @@ function ObjectiveCard({
             {done}/{total}
           </span>
         )}
-        {toDecide > 0 && !o.archived && <span className="bp-decide">{toDecide} to decide</span>}
-        {openIssues > 0 && !o.archived && (
-          <span className="bi-count">
-            {openIssues} issue{openIssues === 1 ? "" : "s"}
-          </span>
-        )}
+        {toDecide > 0 && !o.archived && <span className="bp-decide">待决策 {toDecide}</span>}
+        {openIssues > 0 && !o.archived && <span className="bi-count">问题 {openIssues}</span>}
         {st && (
           <span className={`bp-stage stage-${st.replace(" ", "-")}`}>
-            {st === "blocked" ? `blocked by ${rel.blockedBy.length}` : st}
+            {stages[st].label}
+            {st === "blocked" && ` ${rel.blockedBy.length}`}
           </span>
         )}
-        {o.archived && <span className="bp-updated">archived {formatRelative(o.updatedAt)}</span>}
+        {o.archived && <span className="bp-updated">已归档 · {formatRelative(o.updatedAt)}</span>}
         {live.length > 0 && (
           <span className="bp-live" title={live.map((s) => sessions.get(s)!.name).join(", ")}>
             <span className="streaming-dot" /> {live.length}

@@ -113,7 +113,7 @@ function page(p: Project = project, modules: IssueModules = issues) {
   const utils = render(<BoardPage project={p} issues={modules} sessions={new Map()} {...props} />);
   const rows = () =>
     [...utils.container.querySelectorAll(".bi-row .bp-id")].map((e) => e.textContent);
-  const toIssues = () => fireEvent.click(screen.getByRole("button", { name: /^Issues/ }));
+  const toIssues = () => fireEvent.click(screen.getByRole("button", { name: /^问题/ }));
   const nav = () => within(screen.getByRole("navigation", { name: "Issue filters" }));
   return { ...utils, ...props, rows, toIssues, nav };
 }
@@ -125,11 +125,11 @@ beforeEach(() => {
 describe("the issues view", () => {
   it("shows the open and to-decide issues by module and group, with the group's notes", () => {
     const { rows, toIssues, container } = page();
-    expect(screen.getByRole("button", { name: /^Issues/ }).textContent).toBe("Issues3");
+    expect(screen.getByRole("button", { name: /^问题/ }).textContent).toBe("问题3");
     toIssues();
     expect(rows()).toEqual(["09-23#12", "h3r2#1", "10-06#1"]);
     expect(container.querySelector(".bp-summary")!.textContent).toBe(
-      "2 open · 1 to decide · 1 accepted",
+      "2 未解决 · 1 待决策 · 1 已接受",
     );
     const titles = [...container.querySelectorAll(".bp-group-title")].map((e) => e.textContent);
     expect(titles).toEqual([
@@ -144,9 +144,7 @@ describe("the issues view", () => {
     expect(row.querySelector(".bi-evidence")!.textContent).toBe("R");
     expect(row.querySelector(".bi-tag")!.textContent).toBe("部分");
     expect(row.querySelector(".bi-row-text")!.textContent).toBe("Header picks a.cpp as its host.");
-    expect(container.querySelector('[data-issue="h3r2#1"] .bp-pill')!.textContent).toBe(
-      "To decide",
-    );
+    expect(container.querySelector('[data-issue="h3r2#1"] .bp-pill')!.textContent).toBe("待决策");
     expect(container.querySelector(".bp-broken")!.textContent).toContain("03-paths.toml");
   });
 
@@ -157,13 +155,13 @@ describe("the issues view", () => {
       .getAllByRole("button")
       .filter((b) => b.classList.contains("bp-area"))
       .map((b) => b.textContent);
-    expect(areas).toEqual(["All modules3", "宿主选择与依赖图2", "Features1"]);
+    expect(areas).toEqual(["全部模块3", "宿主选择与依赖图2", "Features1"]);
 
-    fireEvent.click(nav().getByRole("button", { name: /^Accepted/ }));
+    fireEvent.click(nav().getByRole("button", { name: /^已接受/ }));
     expect(rows()).toEqual(["10-07#5", "09-23#12", "h3r2#1", "10-06#1"]);
     fireEvent.click(nav().getByRole("button", { name: /^Features/ }));
     expect(rows()).toEqual(["10-06#1"]);
-    fireEvent.click(nav().getByRole("button", { name: /^All modules/ }));
+    fireEvent.click(nav().getByRole("button", { name: /^全部模块/ }));
 
     fireEvent.click(nav().getByRole("button", { name: /^H / }));
     expect(rows()).toEqual(["h3r2#1"]);
@@ -172,7 +170,7 @@ describe("the issues view", () => {
     expect(rows()).toEqual(["10-06#1"]);
     fireEvent.click(nav().getByRole("button", { name: /^崩溃/ }));
 
-    fireEvent.change(screen.getByPlaceholderText("Search issues…"), {
+    fireEvent.change(screen.getByPlaceholderText("搜索问题…"), {
       target: { value: "B.CPP" },
     });
     expect(rows()).toEqual(["h3r2#1"]);
@@ -184,7 +182,7 @@ describe("the issues view", () => {
     fireEvent.click(container.querySelector('[data-issue="09-23#12"]')!);
     const detail = within(screen.getByRole("complementary", { name: "Issue 09-23#12" }));
     expect(detail.getByText("R · Reproduced by a script")).toBeTruthy();
-    expect(detail.getByText("written 2d ago at a75797dc1")).toBeTruthy();
+    expect(detail.getByText("记录于 2 天前 · a75797dc1")).toBeTruthy();
     expect(container.querySelector(".bi-where")!.textContent).toBe(
       "宿主选择与依赖图（hosting.cpp、dependency_graph.cpp） › Host chains",
     );
@@ -195,7 +193,7 @@ describe("the issues view", () => {
     expect(detail.getByRole("button", { name: "Hosts" }).title).toBe("goal of index/hosts");
     fireEvent.click(detail.getByRole("button", { name: "Hosts" }));
     expect(screen.getByRole("complementary", { name: "Hosts" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Objectives" }).getAttribute("aria-pressed")).toBe(
+    expect(screen.getByRole("button", { name: "项目目标" }).getAttribute("aria-pressed")).toBe(
       "true",
     );
   });
@@ -217,7 +215,7 @@ describe("the issues view", () => {
   it("steps back with Escape: the search, then the issue, then the page", () => {
     const { toIssues, container, onClose } = page();
     toIssues();
-    const search = screen.getByPlaceholderText("Search issues…");
+    const search = screen.getByPlaceholderText("搜索问题…");
     fireEvent.change(search, { target: { value: "cuda" } });
     fireEvent.keyDown(search, { key: "Escape" });
     expect((search as HTMLInputElement).value).toBe("");
@@ -230,8 +228,8 @@ describe("the issues view", () => {
 
   it("says so when there are none yet", () => {
     page(project, []);
-    fireEvent.click(screen.getByRole("button", { name: /^Issues/ }));
-    expect(screen.getByText(/No issues yet/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^问题/ }));
+    expect(screen.getByText(/暂无问题/)).toBeTruthy();
   });
 });
 
@@ -239,16 +237,16 @@ describe("issues on the objectives' side", () => {
   it("counts an objective's open issues on its card", () => {
     const { container } = page();
     const card = (id: string) => container.querySelector(`[data-objective="${id}"]`)!;
-    expect(card("index/hosts").querySelector(".bi-count")!.textContent).toBe("2 issues");
-    expect(card("service/release-fixes").querySelector(".bi-count")!.textContent).toBe("1 issue");
+    expect(card("index/hosts").querySelector(".bi-count")!.textContent).toBe("问题 2");
+    expect(card("service/release-fixes").querySelector(".bi-count")!.textContent).toBe("问题 1");
   });
 
   it("lists the issues linked to an objective, and opens one", () => {
     const { container } = page();
     fireEvent.click(container.querySelector('[data-objective="index/hosts"]')!);
     const detail = within(screen.getByRole("complementary", { name: "Hosts" }));
-    expect(detail.getByText("Issues · 2 open")).toBeTruthy();
-    expect(detail.getByText("1 accepted, not to be fixed.")).toBeTruthy();
+    expect(detail.getByText("问题 · 2 个未解决")).toBeTruthy();
+    expect(detail.getByText("已接受 1 个问题，暂不修复。")).toBeTruthy();
     fireEvent.click(detail.getByRole("button", { name: /^h3r2#1/ }));
     expect(screen.getByRole("complementary", { name: "Issue h3r2#1" })).toBeTruthy();
   });
@@ -267,9 +265,9 @@ describe("issues on the objectives' side", () => {
 
   it("shows an issue the filter hides when it is opened from an objective", () => {
     const { container, nav } = page();
-    fireEvent.click(screen.getByRole("button", { name: /^Issues/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^问题/ }));
     fireEvent.click(nav().getByRole("button", { name: /^Features/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Objectives" }));
+    fireEvent.click(screen.getByRole("button", { name: "项目目标" }));
     fireEvent.click(container.querySelector('[data-objective="index/hosts"]')!);
     fireEvent.click(screen.getByRole("button", { name: /^h3r2#1/ }));
     expect(container.querySelector('[data-issue="h3r2#1"]')!.classList).toContain("selected");
@@ -347,7 +345,7 @@ describe("issue view edge cases from review", () => {
     const { rerender } = render(
       <BoardPage project={project} issues={one} sessions={new Map()} {...props} />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /^Issues/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^问题/ }));
     fireEvent.click(nav().getByRole("button", { name: /^崩溃/ }));
     expect(rows()).toEqual(["a"]);
     rerender(
@@ -375,7 +373,7 @@ describe("issue view edge cases from review", () => {
     const { container } = render(
       <BoardPage project={project} issues={m} sessions={new Map()} {...props} />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /^Issues/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^问题/ }));
     expect(container.querySelector(".bi-module-notes")!.textContent).toBe(
       "All paths go through one table.",
     );
@@ -394,7 +392,7 @@ describe("issue view edge cases from review", () => {
       }),
     ];
     render(<BoardPage project={project} issues={m} sessions={new Map()} {...props} />);
-    fireEvent.click(screen.getByRole("button", { name: /^Issues/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^问题/ }));
     const h = nav().getByRole("button", { name: /^H / });
     expect(h.textContent).toBe("H 1");
     fireEvent.click(h);
@@ -409,7 +407,7 @@ describe("issue view edge cases from review", () => {
     const { container } = render(
       <BoardPage project={project} issues={m} sessions={new Map()} {...props} />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /^Issues/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^问题/ }));
     expect(rows()).toEqual(["F7"]);
     expect(container.querySelector(".bp-broken")!.textContent).toContain("F7");
   });
@@ -419,7 +417,7 @@ describe("issue view edge cases from review", () => {
     const { container } = render(
       <BoardPage project={project} issues={m} sessions={new Map()} {...props} />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /^Issues/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^问题/ }));
     fireEvent.click(container.querySelector('[data-issue="a"]')!);
     fireEvent.click(
       screen.getByRole("complementary", { name: "Issue a" }).querySelector(".issue-ref")!,
@@ -436,7 +434,7 @@ describe("issue view edge cases from review", () => {
     const { container } = render(
       <BoardPage project={p} issues={m} sessions={new Map()} {...props} />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /^Issues/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^问题/ }));
     fireEvent.click(container.querySelector('[data-issue="a"]')!);
     fireEvent.click(screen.getByRole("button", { name: "Done one" }));
     expect(container.querySelector('[data-objective="x/done"]')!.classList).toContain("selected");
@@ -491,7 +489,7 @@ describe("the board's filters and badges", () => {
     toIssues();
     const row = container.querySelector('[data-issue="h3r2#1"] .bi-row-top')!;
     expect(row.querySelector(".bi-evidence")!.className).toBe("bi-evidence ev-H");
-    expect(row.querySelector(".bp-pill")!.textContent).toBe("To decide");
+    expect(row.querySelector(".bp-pill")!.textContent).toBe("待决策");
     expect(container.querySelector('[data-issue="09-23#12"] .bi-tag')!.textContent).toBe("部分");
     fireEvent.click(container.querySelector('[data-issue="h3r2#1"]')!);
     const meta = container.querySelector(".bp-detail .bi-meta")!;

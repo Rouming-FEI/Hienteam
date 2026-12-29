@@ -10,10 +10,10 @@
   padding: 0 6px;
   font-size: var(--fs-tag);
   font-weight: 400;
-  line-height: 15px;
-  border-radius: 8px;
+  line-height: 21px;
+  border-radius: var(--radius-sm);
   color: var(--warning);
-  background: rgba(229, 192, 123, 0.14);
+  background: var(--warning-soft);
 }
 .avatar-from {
   display: flex;
@@ -71,12 +71,12 @@
 .board-page {
   display: flex;
   flex-direction: column;
-  width: min(1400px, 94vw);
-  height: 90vh;
+  width: min(1600px, 96vw);
+  height: 93dvh;
   overflow: hidden;
   background: var(--bg-primary);
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
+  border-radius: var(--radius-panel);
   box-shadow: var(--shadow-lg);
   font-size: var(--fs-text);
   /* Paths, URLs and identifiers break rather than run out of their box. */
@@ -86,18 +86,30 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--border);
+  padding: 15px 20px;
+  border-bottom: 1px solid var(--border-strong);
   background: var(--bg-secondary);
   min-width: 0;
+}
+.bp-project {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 9px;
+  margin-right: 6px;
+  color: var(--text-strong);
+}
+.bp-project .icon {
+  width: 24px;
+  height: 24px;
 }
 .bp-name,
 .bp-name-input {
   min-width: 0;
   font-family: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-primary);
+  font-size: 21px;
+  font-weight: 650;
+  color: var(--text-strong);
 }
 .bp-name {
   background: none;
@@ -123,28 +135,35 @@
 }
 .bp-search {
   margin-left: auto;
-  width: 220px;
+  width: clamp(170px, 18vw, 300px);
   min-width: 0;
-  padding: 5px 9px;
+  height: 36px;
+  padding: 0 12px;
   font: inherit;
   color: var(--text-primary);
-  background: var(--bg-tertiary);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  background: var(--bg-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
   outline: none;
 }
 .bp-search:focus {
   border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
 }
 .bp-views {
   display: flex;
   flex-shrink: 0;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-control);
+  background: var(--bg-primary);
 }
 .bp-views button {
-  padding: 4px 10px;
+  white-space: nowrap;
+  min-height: 28px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
   font: inherit;
   font-size: var(--fs-meta);
   color: var(--text-secondary);
@@ -152,9 +171,14 @@
   border: none;
   cursor: pointer;
 }
+.bp-views button:hover {
+  color: var(--text-strong);
+  background: var(--bg-hover);
+}
 .bp-views button[aria-pressed="true"] {
-  color: var(--text-primary);
-  background: var(--bg-active);
+  color: var(--accent);
+  background: var(--surface-selected);
+  font-weight: 600;
 }
 /* Out of the way, at the foot of the filters: not beside Close. */
 .bp-archive,
@@ -210,10 +234,10 @@
 /* Areas and status filters */
 .bp-nav {
   flex-shrink: 0;
-  width: 190px;
+  width: clamp(192px, 16vw, 260px);
   display: flex;
   flex-direction: column;
-  padding: 10px 8px;
+  padding: 18px 12px;
   overflow-y: auto;
   border-right: 1px solid var(--border);
   background: var(--bg-secondary);
@@ -230,7 +254,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 8px;
+  padding: 9px 10px;
   font: inherit;
   text-align: left;
   color: var(--text-secondary);
@@ -243,8 +267,8 @@
   background: var(--bg-hover);
 }
 .bp-area.active {
-  color: var(--text-primary);
-  background: var(--bg-active);
+  color: var(--text-strong);
+  background: var(--surface-selected);
 }
 .bp-area-name {
   flex: 1;
@@ -280,15 +304,15 @@
   flex-shrink: 0;
   align-items: center;
   gap: 4px;
-  height: 22px;
-  padding: 0 8px;
+  height: 30px;
+  padding: 0 9px;
   font: inherit;
   font-size: var(--fs-meta);
   line-height: 1;
   color: var(--text-secondary);
   background: none;
   border: 1px solid var(--border-strong);
-  border-radius: 11px;
+  border-radius: var(--radius);
   white-space: nowrap;
   cursor: pointer;
 }
@@ -296,9 +320,9 @@
   border-color: var(--text-muted);
 }
 .bp-chip[aria-pressed="true"] {
-  color: var(--text-primary);
+  color: var(--accent);
   border-color: transparent;
-  background: var(--bg-active);
+  background: var(--surface-selected);
 }
 .bp-chip:disabled {
   opacity: 0.35;
@@ -319,7 +343,7 @@
   flex: 1;
   min-width: 0;
   overflow: auto;
-  padding: 12px 16px 24px;
+  padding: 18px 20px 28px;
 }
 /* The graph fills what the banners above it leave, and they stay in view
    when it scrolls sideways. */
@@ -350,30 +374,28 @@
   margin-top: 18px;
 }
 .bp-group-title {
-  margin: 0 0 8px;
-  font-size: var(--fs-meta);
+  margin: 0 0 10px;
+  font-size: var(--fs-name);
   font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--text-muted);
+  color: var(--text-strong);
 }
 .bp-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 274px), 1fr));
+  gap: 12px;
 }
 .bp-card {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 7px;
   min-width: 0;
-  padding: 10px 12px;
+  padding: 13px 15px;
   font: inherit;
   text-align: left;
   color: var(--text-primary);
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
+  background: var(--bg-primary);
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-control);
   cursor: pointer;
 }
 .bp-card:hover {
@@ -381,7 +403,7 @@
 }
 .bp-card.selected {
   border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg-primary));
 }
 .bp-node.prio-high {
   border-left-color: var(--error);
@@ -435,7 +457,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin-top: 3px;
+  padding-top: 4px;
+  margin-top: auto;
   font-size: var(--fs-meta);
   color: var(--text-muted);
 }
@@ -445,16 +468,17 @@
   gap: 5px;
 }
 .bp-bar {
-  width: 54px;
-  height: 4px;
+  width: 58px;
+  height: 5px;
   overflow: hidden;
-  border-radius: 2px;
-  background: var(--bg-tertiary);
+  border-radius: 4px;
+  background: var(--track);
 }
 .bp-bar > span {
   display: block;
   height: 100%;
-  background: var(--success);
+  border-radius: inherit;
+  background: var(--accent);
 }
 .bp-pill,
 .bp-prio,
@@ -463,8 +487,8 @@
   flex-shrink: 0;
   padding: 0 6px;
   font-size: var(--fs-tag);
-  line-height: 15px;
-  border-radius: 8px;
+  line-height: 21px;
+  border-radius: var(--radius-sm);
   white-space: nowrap;
 }
 .bp-pill {
@@ -477,13 +501,12 @@
 }
 .bp-pill.st-later {
   color: var(--warning);
-  background: rgba(229, 192, 123, 0.12);
+  background: var(--warning-soft);
 }
 .bp-pill.st-done {
   color: var(--success);
-  background: rgba(152, 195, 121, 0.12);
+  background: var(--accent-soft);
 }
-/* Priority is words, not a colour: red belongs to "blocked". */
 .bp-prio {
   background: none;
 }
@@ -497,23 +520,29 @@
 }
 .bp-decide {
   color: var(--warning);
-  background: rgba(229, 192, 123, 0.12);
+  background: var(--warning-soft);
 }
 .bp-stage.stage-ready {
-  color: var(--success);
-  background: rgba(152, 195, 121, 0.12);
+  color: var(--text-secondary);
+  background: var(--control-bg);
 }
 .bp-stage.stage-blocked {
-  color: var(--error);
-  background: rgba(224, 108, 117, 0.1);
+  color: var(--warning);
+  background: var(--warning-soft);
 }
 .bp-stage.stage-in-progress {
+  color: var(--info);
+  background: var(--info-soft);
+}
+.bp-stage.stage-decision {
+  color: var(--warning);
+}
+.bp-stage.stage-done {
   color: var(--accent);
-  background: var(--accent-soft);
 }
 .bp-stage.stage-review {
   color: var(--purple);
-  background: rgba(198, 120, 221, 0.12);
+  background: var(--review-soft);
 }
 .bp-live {
   display: inline-flex;
@@ -623,6 +652,10 @@
   border-radius: 8px;
   font-size: var(--fs-tag);
 }
+.bp-node-meta .bp-stage,
+.bp-node-meta .bp-pill {
+  font-family: var(--font-ui);
+}
 .bp-node-meta {
   display: flex;
   flex-wrap: wrap;
@@ -639,9 +672,9 @@
 }
 .bp-detail {
   flex-shrink: 0;
-  width: 440px;
+  width: clamp(344px, 30vw, 464px);
   overflow-y: auto;
-  padding: 12px 22px 32px;
+  padding: 18px 22px 32px;
   border-left: 1px solid var(--border);
   background: var(--bg-secondary);
 }
@@ -655,21 +688,26 @@
 }
 .bp-ask {
   flex-shrink: 0;
-  padding: 3px 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
   font: inherit;
   font-size: var(--fs-meta);
-  color: var(--purple);
-  background: rgba(198, 120, 221, 0.1);
-  border: 1px solid rgba(198, 120, 221, 0.35);
-  border-radius: var(--radius-sm);
+  font-weight: 600;
+  color: var(--action-ink);
+  background: var(--action-top);
+  border: 0;
+  border-radius: var(--radius-control);
   cursor: pointer;
 }
 .bp-ask:hover {
-  background: rgba(198, 120, 221, 0.18);
+  background: var(--accent-hover);
 }
 .bp-detail-title {
-  margin: 12px 0 10px;
-  font-size: 16px;
+  margin: 20px 0 12px;
+  font-size: 21px;
   line-height: 1.35;
   color: var(--text-strong);
 }
@@ -701,10 +739,8 @@
 }
 .bp-section-title {
   margin: 0 0 10px;
-  font-size: var(--fs-tag);
+  font-size: var(--fs-name);
   font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
   color: var(--text-secondary);
 }
 .bp-goal {
@@ -727,14 +763,13 @@
   align-items: center;
   gap: 5px;
   max-width: 100%;
-  padding: 2px 8px;
-  line-height: 16px;
+  padding: 4px 8px;
   font: inherit;
   font-size: var(--fs-meta);
   color: var(--text-secondary);
-  background: var(--bg-tertiary);
+  background: var(--bg-primary);
   border: 1px solid var(--border-strong);
-  border-radius: 10px;
+  border-radius: var(--radius);
   cursor: pointer;
   overflow: hidden;
   white-space: nowrap;
@@ -748,8 +783,8 @@
   color: var(--success);
 }
 .bp-ref.blocking {
-  color: var(--error);
-  border-color: rgba(224, 108, 117, 0.45);
+  color: var(--warning);
+  border-color: color-mix(in srgb, var(--warning) 45%, transparent);
 }
 .bp-ref.missing {
   font-style: italic;
@@ -764,7 +799,7 @@
   background: var(--text-muted);
 }
 .bp-session.ss-working .bp-session-dot {
-  background: var(--accent);
+  background: var(--info);
 }
 .bp-tasks,
 .bp-decisions {
@@ -792,7 +827,7 @@
   max-width: 50%;
 }
 .task-doing .bp-task-mark {
-  color: var(--accent);
+  color: var(--info);
 }
 .task-review .bp-task-mark {
   color: var(--purple);
@@ -855,7 +890,7 @@
 /* Evidence by its colour: a letter on a filter, a tinted badge on an issue. */
 .ev-R {
   --ev: var(--success);
-  --ev-bg: rgba(152, 195, 121, 0.14);
+  --ev-bg: var(--accent-soft);
 }
 .ev-V {
   --ev: var(--accent);
@@ -864,7 +899,7 @@
 .ev-H,
 .ev-C {
   --ev: var(--warning);
-  --ev-bg: rgba(229, 192, 123, 0.14);
+  --ev-bg: var(--warning-soft);
 }
 .ev-S {
   --ev: var(--text-secondary);
@@ -968,7 +1003,7 @@
 }
 .bp-pill.is-decision {
   color: var(--warning);
-  background: rgba(229, 192, 123, 0.12);
+  background: var(--warning-soft);
 }
 .bi-count {
   color: var(--text-secondary);
@@ -1133,6 +1168,9 @@
 
 /* Too narrow for three columns: the details slide over the cards. */
 @media (max-width: 1100px) {
+  .bp-summary {
+    display: none;
+  }
   .bp-detail {
     position: absolute;
     top: 0;
@@ -1155,6 +1193,25 @@
     border-radius: 0;
     padding-top: env(safe-area-inset-top, 0px);
   }
+  .bp-project {
+    flex: 1;
+    margin-right: 0;
+    gap: 6px;
+  }
+  .bp-project .icon {
+    width: 19px;
+    height: 19px;
+  }
+  .bp-name,
+  .bp-name-input {
+    font-size: 17px;
+  }
+  .bp-views button {
+    padding-inline: clamp(5px, 1.8vw, 8px);
+  }
+  .bp-main {
+    padding: 14px;
+  }
   .bp-head {
     flex-wrap: wrap;
     gap: 8px;
@@ -1170,7 +1227,7 @@
   /* The second row: search, and the objectives' views beside it. */
   .bp-search {
     order: 5;
-    flex: 1 1 50%;
+    flex: 1 1 44%;
     width: auto;
     margin-left: 0;
   }
@@ -1217,10 +1274,10 @@
   }
   .bp-area {
     flex-shrink: 0;
-    height: 28px;
+    height: 30px;
     padding: 0 11px;
     border: 1px solid var(--border-strong);
-    border-radius: 14px;
+    border-radius: var(--radius);
   }
   .bp-area.active {
     border-color: transparent;

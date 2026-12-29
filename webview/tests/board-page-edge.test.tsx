@@ -78,7 +78,7 @@ function page(p: Project) {
 }
 
 const graph = (c: HTMLElement) =>
-  fireEvent.click(within(c).getByRole("button", { name: "Dependencies" }));
+  fireEvent.click(within(c).getByRole("button", { name: "依赖图" }));
 const node = (c: HTMLElement, id: string) =>
   [...c.querySelectorAll<HTMLElement>(".bp-node")].find((n) => n.dataset.objective === id)!;
 const card = (c: HTMLElement, id: string) =>
@@ -165,16 +165,16 @@ describe("graph columns", () => {
     const { container } = page(project(objs));
     graph(container);
     expect([...container.querySelectorAll(".bp-column-title")].map((t) => t.textContent)).toEqual([
-      "Step 1",
-      "Step 2",
+      "阶段 1",
+      "阶段 2",
     ]);
-    expect(node(container, "cli/edits").textContent).toContain("+1 not shown");
+    expect(node(container, "cli/edits").textContent).toContain("另有 1 个未显示");
     const nav = within(container.querySelector(".bp-nav") as HTMLElement);
     fireEvent.click(nav.getByRole("button", { name: /^cli/ }));
     const lint = node(container, "cli/lint");
-    expect(lint.textContent).toContain("blocked");
+    expect(lint.textContent).toContain("等待依赖");
     expect(lint.querySelector(".bp-hidden")!.getAttribute("title")).toBe(
-      "Not shown: foundation/identity",
+      "未显示的依赖：foundation/identity",
     );
   });
 });
@@ -182,7 +182,7 @@ describe("graph columns", () => {
 describe("Escape", () => {
   it("clears the search first", () => {
     const { getByPlaceholderText, onClose } = page(project([o("a/x")]));
-    const search = getByPlaceholderText("Search objectives…") as HTMLInputElement;
+    const search = getByPlaceholderText("搜索目标…") as HTMLInputElement;
     fireEvent.change(search, { target: { value: "x" } });
     fireEvent.keyDown(search, { key: "Escape" });
     expect(search.value).toBe("");
@@ -193,7 +193,7 @@ describe("Escape", () => {
 
   it("leaves an Escape that belongs to an IME composition alone", () => {
     const { getByPlaceholderText, onClose } = page(project([o("a/x")]));
-    const search = getByPlaceholderText("Search objectives…");
+    const search = getByPlaceholderText("搜索目标…");
     fireEvent.keyDown(search, { key: "Escape", isComposing: true, keyCode: 229 });
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -231,7 +231,7 @@ describe("broken files and counts", () => {
     );
     const nav = within(container.querySelector(".bp-nav") as HTMLElement);
     expect(nav.getByRole("button", { name: /^infra/ }).textContent).toBe("infra2");
-    expect(nav.getByRole("button", { name: /^All areas/ }).textContent).toBe("All areas2");
+    expect(nav.getByRole("button", { name: /^全部领域/ }).textContent).toBe("全部领域2");
     expect(container.querySelectorAll(".bp-card")).toHaveLength(2);
   });
 });
@@ -239,7 +239,7 @@ describe("broken files and counts", () => {
 describe("what is left of dropped and done work", () => {
   it("shows no archive filter when nothing is archived", () => {
     const { queryByRole } = page(project([o("index/format")]));
-    expect(queryByRole("button", { name: /^Archive\b/ })).toBeNull();
+    expect(queryByRole("button", { name: /^已归档(?:\s|$)/ })).toBeNull();
   });
 
   it("shows a dropped objective kept as its title and the reason, and nothing it no longer has", () => {
@@ -253,7 +253,7 @@ describe("what is left of dropped and done work", () => {
         }),
       ]),
     );
-    fireEvent.click(within(container).getByRole("button", { name: /^Dropped/ }));
+    fireEvent.click(within(container).getByRole("button", { name: /^已放弃/ }));
     const c = card(container, "build/cmake");
     expect(c.querySelector(".bp-card-goal")).toBeNull();
     expect(within(c as HTMLElement).getByText("Bazel builds clice")).toBeTruthy();
@@ -278,7 +278,7 @@ describe("what is left of dropped and done work", () => {
         }),
       ]),
     );
-    fireEvent.click(within(container).getByRole("button", { name: /^Dropped/ }));
+    fireEvent.click(within(container).getByRole("button", { name: /^已放弃/ }));
     fireEvent.click(card(container, "build/cmake"));
     expect(
       within(container.querySelector(".bp-detail") as HTMLElement).getByText("presets"),
@@ -297,7 +297,7 @@ describe("what is left of dropped and done work", () => {
     );
     fireEvent.click(card(container, "index/format"));
     expect(container.querySelector(".bp-detail .bp-written")!.textContent).toBe(
-      "written 3d ago at 6974365ab",
+      "记录于 3 天前 · 6974365ab",
     );
   });
 });
@@ -314,29 +314,29 @@ describe("the archive", () => {
     expect([...container.querySelectorAll(".bp-card .bp-id")].map((e) => e.textContent)).toEqual([
       "index/format",
     ]);
-    expect(within(card(container, "index/format") as HTMLElement).getByText("ready")).toBeTruthy();
+    expect(within(card(container, "index/format") as HTMLElement).getByText("待开始")).toBeTruthy();
   });
 
   it("lists them on their own, read-only, with the status filters set aside", () => {
     const { container, getByRole } = page(project(objs));
-    fireEvent.click(getByRole("button", { name: /^Archive/ }));
+    fireEvent.click(getByRole("button", { name: /^已归档/ }));
     expect([...container.querySelectorAll(".bp-card .bp-id")].map((e) => e.textContent)).toEqual([
       "foundation/paths",
       "infra/mingw",
     ]);
-    expect(getByRole("button", { name: /^Active/ })).toHaveProperty("disabled", true);
+    expect(getByRole("button", { name: /^活跃/ })).toHaveProperty("disabled", true);
     expect(
       within(card(container, "infra/mingw") as HTMLElement).getByText("MSVC only"),
     ).toBeTruthy();
     fireEvent.click(card(container, "infra/mingw"));
-    expect(container.querySelector(".bp-detail")!.textContent).toContain("Archived");
+    expect(container.querySelector(".bp-detail")!.textContent).toContain("已归档");
   });
 
   it("goes back to the board once the last archived objective is deleted", () => {
     const { container, getByRole, queryByRole, rerender, onClose, onOpenSession, onAskLead } = page(
       project(objs),
     );
-    fireEvent.click(getByRole("button", { name: /^Archive/ }));
+    fireEvent.click(getByRole("button", { name: /^已归档/ }));
     rerender(
       <BoardPage
         project={project([objs[2]])}
@@ -344,8 +344,8 @@ describe("the archive", () => {
         {...{ onClose, onOpenSession, onAskLead, onRename: vi.fn(), onDelete: vi.fn() }}
       />,
     );
-    expect(queryByRole("button", { name: /^Archive/ })).toBeNull();
-    expect(getByRole("button", { name: /^Active/ })).toHaveProperty("disabled", false);
+    expect(queryByRole("button", { name: /^已归档/ })).toBeNull();
+    expect(getByRole("button", { name: /^活跃/ })).toHaveProperty("disabled", false);
     expect([...container.querySelectorAll(".bp-card .bp-id")].map((e) => e.textContent)).toEqual([
       "index/format",
     ]);

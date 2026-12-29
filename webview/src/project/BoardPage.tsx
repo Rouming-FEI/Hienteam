@@ -42,13 +42,16 @@ const NO_MODULES: IssueModules = [];
 // The project's objectives on a page of their own: areas on the left, the
 // objectives as cards or as a dependency graph in the middle, the selected
 // one in full on the right, and the archive of finished ones; its issues
-// the same way, a switch away. Read-only: the lead keeps the board, the
+// the same way, a switch away. The lead keeps the board, the
 // user talks to it ("Ask the lead").
 export const BoardPage = memo(function BoardPage({
   project,
   issues = NO_MODULES,
   sessions,
   initialObjectiveId = null,
+  initialTaskId,
+  initialDecisionId,
+  reviewMode,
   onClose,
   onOpenSession,
   onAskLead,
@@ -60,6 +63,9 @@ export const BoardPage = memo(function BoardPage({
   issues?: IssueModules;
   sessions: Map<string, SessionInfo>;
   initialObjectiveId?: string | null;
+  initialTaskId?: string;
+  initialDecisionId?: string;
+  reviewMode?: "live" | "fixture" | "offline";
   onClose: () => void;
   onOpenSession: (workspaceId: string) => void;
   onAskLead: ((objectiveId: string) => void) | null;
@@ -334,23 +340,26 @@ export const BoardPage = memo(function BoardPage({
         onClick={(e) => e.stopPropagation()}
       >
         <header className={`bp-head${showNotes ? " no-search" : ""}`}>
-          <ProjectName name={project.name} onRename={onRename} />
+          <div className="bp-project">
+            <Icon name="cube" />
+            <ProjectName name={project.name} onRename={onRename} />
+          </div>
           <div className="bp-views bp-modes" role="group" aria-label="Show">
             <button aria-pressed={mode === "objectives"} onClick={() => choose("objectives")}>
-              Objectives
+              项目目标
             </button>
             <button aria-pressed={showIssues} onClick={() => choose("issues")}>
-              Issues{openIssues > 0 && <span className="bp-count">{openIssues}</span>}
+              问题{openIssues > 0 && <span className="bp-count">{openIssues}</span>}
             </button>
             <button aria-pressed={showNotes} onClick={() => choose("notes")}>
-              Notes
+              笔记
             </button>
           </div>
           {!showNotes && (
             <span className="bp-summary">
               {showIssues
-                ? `${entries.filter((e) => e.issue.state === "open").length} open · ${entries.filter((e) => e.issue.state === "decision").length} to decide · ${entries.filter((e) => e.issue.state === "accepted").length} accepted`
-                : `${counts.active} active · ${counts.later} later · ${counts.done} done`}
+                ? `${entries.filter((e) => e.issue.state === "open").length} 未解决 · ${entries.filter((e) => e.issue.state === "decision").length} 待决策 · ${entries.filter((e) => e.issue.state === "accepted").length} 已接受`
+                : `${counts.active} 活跃 · ${counts.later} 稍后 · ${counts.done} 已完成`}
             </span>
           )}
           {!showNotes && (
@@ -358,7 +367,7 @@ export const BoardPage = memo(function BoardPage({
               ref={searchRef}
               className="bp-search"
               type="search"
-              placeholder={showIssues ? "Search issues…" : "Search objectives…"}
+              placeholder={showIssues ? "搜索问题…" : "搜索目标…"}
               value={showIssues ? issueFilter.search : filter.search}
               onChange={(e) =>
                 showIssues
@@ -370,10 +379,10 @@ export const BoardPage = memo(function BoardPage({
           {mode === "objectives" && (
             <div className="bp-views" role="group" aria-label="View">
               <button aria-pressed={view === "list"} onClick={() => setView("list")}>
-                List
+                列表
               </button>
               <button aria-pressed={view === "graph"} onClick={() => setView("graph")}>
-                Dependencies
+                依赖图
               </button>
             </div>
           )}
@@ -422,12 +431,11 @@ export const BoardPage = memo(function BoardPage({
               {entries.length === 0 ? (
                 brokenModules.length === 0 && (
                   <div className="bp-empty">
-                    No issues yet. The agents record the known defects here, each with its evidence
-                    and the objectives that work on it, and delete one once its fix is merged.
+                    暂无问题。Agent 会在这里记录已知问题、证据和关联目标。
                   </div>
                 )
               ) : shownIssues.length === 0 ? (
-                <div className="bp-empty">Nothing matches.</div>
+                <div className="bp-empty">没有符合条件的结果</div>
               ) : (
                 links(
                   <IssueList
@@ -478,16 +486,13 @@ export const BoardPage = memo(function BoardPage({
                 ))}
               {objectives.length === 0 ? (
                 broken.length === 0 && (
-                  <div className="bp-empty">
-                    No objectives yet. Tell the lead what you want done, put off or dropped; it
-                    keeps the board.
-                  </div>
+                  <div className="bp-empty">暂无目标。与 Lead 对话，规划项目任务。</div>
                 )
               ) : shown.length === 0 ? (
                 <div className="bp-empty">
                   {filter.archive && !filter.search && !filter.area
-                    ? "Nothing archived."
-                    : "Nothing matches."}
+                    ? "暂无归档内容"
+                    : "没有符合条件的结果"}
                 </div>
               ) : view === "list" || filter.archive ? (
                 <ObjectiveList
@@ -514,6 +519,17 @@ export const BoardPage = memo(function BoardPage({
                 <ObjectiveDetail
                   key={current.id}
                   objective={current}
+                  review={
+                    reviewMode && project.archivedAt == null
+                      ? {
+                          mode: reviewMode,
+                          projectId: project.id,
+                          taskId: current.id === initialObjectiveId ? initialTaskId : undefined,
+                          decisionId:
+                            current.id === initialObjectiveId ? initialDecisionId : undefined,
+                        }
+                      : undefined
+                  }
                   all={objectives}
                   rel={rel.get(current.id)!}
                   sessions={sessions}

@@ -296,7 +296,7 @@ describe("paths in prose", () => {
 describe("the notes view", () => {
   it("lists the notes as a tree, the archive closed, and shows one in full", async () => {
     const { container } = board();
-    fireEvent.click(screen.getByRole("button", { name: "Notes" }));
+    fireEvent.click(screen.getByRole("button", { name: "笔记" }));
     const tree = within(await screen.findByRole("tree", { name: "Notes" }));
     await tree.findByRole("treeitem", { name: /docs-truth\.md/ });
     expect(tree.getByRole("treeitem", { name: /_archive/ }).getAttribute("aria-expanded")).toBe(
@@ -333,7 +333,7 @@ describe("the notes view", () => {
     fireEvent.click(within(detail).getByText("src/server/a.cpp:12"));
     const shown = await preview();
     await waitFor(() => expect(shown.textContent).toContain("int b;"));
-    expect(screen.getByRole("button", { name: "Notes" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "笔记" }).getAttribute("aria-pressed")).toBe("true");
     expect(container.querySelector(".code-mark")).not.toBeNull();
     expect(opens).toEqual([]);
   });
@@ -349,7 +349,7 @@ describe("the notes view", () => {
     await waitFor(() =>
       expect(opens).toEqual([{ project: "p1", path: "src/server/a.cpp", line: 12 }]),
     );
-    expect(screen.getByRole("button", { name: "Objectives" }).getAttribute("aria-pressed")).toBe(
+    expect(screen.getByRole("button", { name: "项目目标" }).getAttribute("aria-pressed")).toBe(
       "true",
     );
 
@@ -371,10 +371,10 @@ describe("the notes view", () => {
     // A folder is not offered to VS Code from its view either.
     expect(within(folder).queryByRole("button", { name: "VS Code" })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Objectives" }));
+    fireEvent.click(screen.getByRole("button", { name: "项目目标" }));
     fireEvent.click(within(objective(container)).getByText("notes/rules/cli.md"));
     await waitFor(() => expect(opens).toHaveLength(2));
-    expect(screen.getByRole("button", { name: "Objectives" }).getAttribute("aria-pressed")).toBe(
+    expect(screen.getByRole("button", { name: "项目目标" }).getAttribute("aria-pressed")).toBe(
       "true",
     );
 
@@ -403,7 +403,7 @@ describe("the notes view", () => {
 
   it("says when VS Code did not open the file from its view", async () => {
     board(VSCODE_UA);
-    fireEvent.click(screen.getByRole("button", { name: "Notes" }));
+    fireEvent.click(screen.getByRole("button", { name: "笔记" }));
     fireEvent.click(await screen.findByRole("treeitem", { name: /ideas\.md/ }));
     const shown = await preview();
     editor = "down";
@@ -432,7 +432,7 @@ describe("the notes view", () => {
       },
     ];
     const { container } = board(undefined, issues);
-    fireEvent.click(screen.getByRole("button", { name: /^Issues/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^问题/ }));
     const refs = [...container.querySelectorAll(".bp-main .file-ref")].map((e) => e.textContent);
     expect(refs).toEqual(["src/feature/hover.cpp"]);
     expect(container.querySelector(".bi-row .file-ref")).toBeNull();
@@ -441,7 +441,7 @@ describe("the notes view", () => {
   it("tells a failed listing of the notes from no notes", async () => {
     broken.add("notes");
     board();
-    fireEvent.click(screen.getByRole("button", { name: "Notes" }));
+    fireEvent.click(screen.getByRole("button", { name: "笔记" }));
     await screen.findByText("Permission denied");
   });
 
@@ -460,7 +460,7 @@ describe("the notes view", () => {
     expect(container.querySelector(".board-page")).not.toBeNull();
 
     // From the notes' own tree, it goes back to the tree.
-    fireEvent.click(screen.getByRole("button", { name: "Notes" }));
+    fireEvent.click(screen.getByRole("button", { name: "笔记" }));
     fireEvent.click(await screen.findByRole("treeitem", { name: /ideas\.md/ }));
     await preview();
     fireEvent.keyDown(document.body, { key: "Escape" });
@@ -505,7 +505,7 @@ describe("the notes view", () => {
     };
     try {
       board();
-      fireEvent.click(screen.getByRole("button", { name: "Notes" }));
+      fireEvent.click(screen.getByRole("button", { name: "笔记" }));
       fireEvent.click(await screen.findByRole("treeitem", { name: /ideas\.md/ }));
       fireEvent.click(await within(await preview()).findByText("rules/cli.md"));
       // Shown again under the path found: the one the tree and its links go by.
@@ -555,7 +555,7 @@ describe("the notes view", () => {
     fireEvent.keyDown(document.body, { key: "Escape" });
     await resolveRequest(gates[0]);
     expect(container.querySelector(".bn-preview")).toBeNull();
-    expect(screen.getByRole("button", { name: "Objectives" }).getAttribute("aria-pressed")).toBe(
+    expect(screen.getByRole("button", { name: "项目目标" }).getAttribute("aria-pressed")).toBe(
       "true",
     );
   });
@@ -587,10 +587,10 @@ describe("the notes view", () => {
     ];
     try {
       board(undefined, issues);
-      fireEvent.click(screen.getByRole("button", { name: "Notes" }));
+      fireEvent.click(screen.getByRole("button", { name: "笔记" }));
       fireEvent.click(await screen.findByRole("treeitem", { name: /ideas\.md/ }));
       fireEvent.click(await within(await preview()).findByText("10-01#1"));
-      expect(screen.getByRole("button", { name: /^Issues/ }).getAttribute("aria-pressed")).toBe(
+      expect(screen.getByRole("button", { name: /^问题/ }).getAttribute("aria-pressed")).toBe(
         "true",
       );
     } finally {
@@ -608,7 +608,7 @@ it.each(["success", "failure"])(
       vi.fn(() => new Promise<Response>((resolve) => requests.push(resolve))),
     );
     board(undefined, undefined, true);
-    fireEvent.click(screen.getByRole("button", { name: "Notes" }));
+    fireEvent.click(screen.getByRole("button", { name: "笔记" }));
     expect(requests).toHaveLength(2);
     const listing = (name: string) =>
       Response.json({ kind: "dir", entries: [{ name, dir: false, size: 1 }] });

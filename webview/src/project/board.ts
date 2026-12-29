@@ -1,3 +1,4 @@
+import { complete, finishedTasks } from "../../../shared/progress";
 import type { BrokenObjective, Objective, ObjectiveStatus, Priority } from "../state/useServer";
 
 // The board's view of a project's objectives: dependencies both ways, where
@@ -36,17 +37,19 @@ export function relations(objectives: Objective[]): Map<string, Relations> {
       }
       out.get(dep)!.unblocks.push(o.id);
       if (target.status === "dropped") own.dropped.push(dep);
-      else if (target.status !== "done") own.blockedBy.push(dep);
+      else if (target.status !== "done" && !(target.status === "active" && complete(target)))
+        own.blockedBy.push(dep);
     }
   }
   return out;
 }
 
 // Where an active objective stands, for the badge on its card.
-export type Stage = "blocked" | "ready" | "in progress" | "review";
+export type Stage = "blocked" | "ready" | "in progress" | "review" | "decision" | "done";
 
 export function stage(o: Objective, rel: Relations): Stage | null {
   if (o.status !== "active") return null;
+  if (finishedTasks(o)) return openDecisions(o) ? "decision" : "done";
   if (o.tasks.some((t) => t.state === "doing")) return "in progress";
   if (o.tasks.some((t) => t.state === "review")) return "review";
   return rel.blockedBy.length ? "blocked" : "ready";
