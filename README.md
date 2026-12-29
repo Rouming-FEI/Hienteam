@@ -84,9 +84,12 @@ them.
   limit of 1–4 across automatic plans. The dispatcher reuses idle Workers
   with matching profiles for shared tasks. Independent code steps start in
   their own worktrees. Existing start spacing still applies. Downstream tasks
-  wait for every prerequisite to be delivered. A failure holds that task for manual recovery while
-  unrelated branches can proceed. 暂停调度 stops new dispatches across the
+  wait for every prerequisite to be delivered. By default, failures hold the
+  affected task for manual recovery. Other branches can proceed. 暂停调度 stops new dispatches across the
   project and leaves assigned work running. Use 继续调度 to resume.
+- **[Agent coordination](#agent-coordination) (Agent 自主协调)** — Workers can
+  consult other roles, retry interrupted tasks and hand off an assignment
+  with its progress, advice and checkout intact.
 - **Agent status (Agent 状态)** — see each agent's runtime state, activity and
   model alongside the session's assignments. Expand 工作详情 for objective
   progress and the checkout's local changes. Only opening the conversation
@@ -225,6 +228,12 @@ in a Worker session with a running task. Watch the board while the independent
 demo reviewer requests changes. After the Worker receives its feedback,
 send 提交审查 to see the successful review and the earlier feedback together.
 Demo reviews use simulated model replies and the actual Git whitespace check.
+
+To try coordination, enable **Agent 自主协调** and **允许自动改派** in
+团队配置. Choose a concurrency limit of at least two and apply the settings.
+Start an automatic plan with a free slot. Send 模拟协助 in the architect's
+session, then 模拟交接 after the answer arrives. Expand **协调记录** in
+**Agent 状态** to compare the two sessions and check the handoff.
 
 Type `r` and Enter in the terminal to restart on the same port with the same
 history and board. Type `q` and Enter to stop and remove this run's temporary
@@ -484,6 +493,29 @@ Back up `memory.json`, `activity.json` and `accepted-*.json` under
 `.agent-team/projects/<project-id>/` in the service data directory with
 the board. Older builds ignore these files. Changes made while running
 an older build lack activity history.
+
+### Agent coordination
+
+In **团队配置**, turn on **Agent 自主协调** and apply the settings to the
+project. It is off by default. The policy applies to active automatic plans.
+Pausing the project or plan suspends further automatic recovery.
+
+- Workers can use `request_role_help` to ask another role for advice.
+  A temporary session occupies a free project slot for up to three minutes.
+  The original Worker keeps the task. If a running Worker stops reporting
+  progress, the Lead receives one reminder per quiet period (default 30 minutes).
+- Set **失败重试上限** to 0–3 (default 1). Failed starts back off in 30-second
+  increments. Execution errors and interrupted assignments can resume in
+  the same session. Stopped turns and pending user decisions stay with you.
+- With **允许自动改派**, exhausted retries or `request_handoff` can transfer
+  the task once to a fresh Worker of the same role. The new Worker uses the
+  existing checkout and receives the handoff summary. Pick **备用模型** to
+  switch on a quota pause, or leave it empty to wait for the original model.
+  If the replacement fails, the task needs manual attention.
+- After a restart, the service checks unfinished assignments and marks
+  interrupted consultations as failed. Inspect **Agent 状态 → 协调与恢复** or
+  the task board for the latest advice, retry count and session links.
+  Task acceptance, merging and dependency requirements still apply.
 
 ### Project checks and acceptance
 

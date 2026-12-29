@@ -141,6 +141,12 @@ Acceptance criteria
   merging one leaves the dependent blocked, merging both releases it with both commits, and a
   direct report needs no merge. Restart with a pending merge, return a changed revision for
   review, and verify that reclaiming an idle checkout preserves its branch and accepted patch.
+- **[Agent coordination](../README.md#agent-coordination).** Enable recovery for a project and
+  request a peer opinion with and without a spare slot. Restart during a consultation, then
+  check that the slot is released. Test failure before dispatch, an interrupted execution,
+  a quota pause and a voluntary handoff. Verify the same checkout, progress and latest advice
+  reach a single replacement. A repeated idle notification must never start a second Worker.
+  Confirm manual stops remain stopped and one stalled interval prompts the Lead only once.
 - **Project activity.** Follow [the timeline](../README.md#project-activity)
   while a second client starts a plan and returns a failed check for rework.
   Leave the overview, complete an assignment, and return. Compare the catch-up
