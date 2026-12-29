@@ -1493,6 +1493,64 @@ describe("server restart with projects", () => {
     await removeFixture(base);
   });
 
+  it.each(["project", "worker"])(
+    "keeps the project archived when the lead cannot be saved on %s restore",
+    async (source) => {
+      const { base, web } = seed();
+      const lead = path.join(base, ".agent-team", "cache", "workspaces", "ws-lead.json");
+      const file = path.join(base, ".agent-team", "projects", "proj-1", "project.json");
+      const project = () => JSON.parse(fs.readFileSync(file, "utf8")) as Project;
+      const { frames, send, stop } = await start(base, web);
+      const archive = { type: "archive_project", projectId: "proj-1" };
+      try {
+        send({ ...archive, archived: true });
+        await until(
+          () =>
+            frames.some((f) => f.type === "project_updated" && (f.project as Project).archivedAt),
+          "archive",
+        );
+        const archivedAt = project().archivedAt;
+        const before = frames.length;
+        fs.renameSync(lead, lead + ".bak");
+        fs.mkdirSync(lead);
+        try {
+          send(
+            source === "project"
+              ? { ...archive, archived: false }
+              : { type: "unarchive_workspace", workspaceId: "ws-w" },
+          );
+          send({ type: "ping" });
+          await until(() => frames.slice(before).some((f) => f.type === "pong"), "restore attempt");
+        } finally {
+          fs.rmdirSync(lead);
+          fs.renameSync(lead + ".bak", lead);
+        }
+        expect(project().archivedAt).toBe(archivedAt);
+        expect(frames.slice(before)).toContainEqual(expect.objectContaining({ type: "error" }));
+        expect(frames.slice(before).some((f) => f.type === "workspace_unarchived")).toBe(false);
+      } finally {
+        stop();
+      }
+      expect(readState(base, "ws-lead").archivedAt).toBeGreaterThan(0);
+      expect(readState(base, "ws-w").archivedAt).toBeGreaterThan(0);
+      const again = await start(base, web);
+      try {
+        expect(again.frames[0].projects).toContainEqual(
+          expect.objectContaining({ id: "proj-1", archivedAt: project().archivedAt }),
+        );
+        again.send({ ...archive, archived: false });
+        await until(
+          () => again.frames.some((f) => f.type === "workspace_unarchived"),
+          "lead restored",
+        );
+        expect(project().archivedAt).toBeNull();
+      } finally {
+        again.stop();
+        await removeFixture(base);
+      }
+    },
+  );
+
   it("archives at startup the sessions an archived project still had live", async () => {
     const { base, web } = seed();
     const file = path.join(base, ".agent-team", "projects", "proj-1", "project.json");

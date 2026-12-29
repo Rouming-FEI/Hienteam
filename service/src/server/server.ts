@@ -971,12 +971,18 @@ systemctl --user restart agent-team-server
       ws.archivedAt = archivedAt;
       return false;
     }
-    this.broadcastUI({ type: "workspace_unarchived", workspaceId: ws.id });
+    const linked = !!ws.projectLink;
     try {
       this.projects.restored(ws);
     } catch (e) {
+      if (linked) {
+        ws.archivedAt = archivedAt;
+        this.persistence.flush(ws.id);
+        throw e;
+      }
       console.error(`[projects] ${ws.id} stays outside a project`, e);
     }
+    this.broadcastUI({ type: "workspace_unarchived", workspaceId: ws.id });
     this.resumeQueues(ws, true);
     this.projects.showAwaiting(ws);
     return true;

@@ -795,11 +795,27 @@ export class ProjectManager {
     if (archived && busy.length) {
       throw new Error(`Still busy: ${busy.map((w) => `"${w.name}"`).join(", ")}; stop them first`);
     }
+    const previous = project.archivedAt;
     project.archivedAt = archived ? Date.now() : null;
-    this.store.save(project);
+    try {
+      this.store.save(project);
+    } catch (error) {
+      project.archivedAt = previous;
+      throw error;
+    }
     const lead = this.sessions.leadOf(id);
-    if (archived) for (const w of live) this.host.archiveWorkspace(w);
-    else if (lead?.isArchived) this.host.restoreWorkspace(lead);
+    try {
+      if (archived) {
+        for (const w of live) if (w !== lead) this.host.archiveWorkspace(w);
+        if (lead && live.includes(lead)) this.host.archiveWorkspace(lead);
+      } else if (lead?.isArchived && !this.host.restoreWorkspace(lead)) {
+        throw new Error(`Cannot restore the lead of "${project.name}"`);
+      }
+    } catch (error) {
+      project.archivedAt = previous;
+      this.store.save(project);
+      throw error;
+    }
     this.registry.changed(id);
     for (const w of this.sessions.members(id)) this.showAwaiting(w);
   }
