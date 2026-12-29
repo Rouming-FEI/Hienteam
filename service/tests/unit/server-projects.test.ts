@@ -933,6 +933,8 @@ describe("server restart with projects", () => {
         "search_history",
         "read_entry",
         "query_history",
+        "read_project_memory",
+        "request_collaboration",
       ]);
       await until(
         () => frames.some((f) => f.type === "new_message" && f.workspaceId === "ws-w"),

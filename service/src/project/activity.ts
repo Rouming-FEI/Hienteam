@@ -1,0 +1,232 @@
+import { randomUUID } from "node:crypto";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import type { AcceptedChange, ProjectMetrics, TaskMetric } from "../../../shared/collaboration";
+import type { Objective } from "./objectives";
+import type { ProjectSessions } from "./project-sessions";
+import type { TeamStore } from "./teams";
+import type { snapshot } from "../repo/review";
+
+type Tree = Awaited<ReturnType<typeof snapshot>>;
+type Entry = TaskMetric & {
+  runningSince?: number;
+  at?: number;
+  revision?: string;
+  change?: Pick<AcceptedChange, "head" | "branch" | "dirty">;
+};
+export type Receipt = AcceptedChange & { tree: Tree };
+type Ledger = Record<string, Entry>;
+
+export function save(file: string, value: unknown) {
+  const tmp = file + "." + randomUUID() + ".tmp";
+  fs.writeFileSync(tmp, JSON.stringify(value), { mode: 0o600 });
+  fs.renameSync(tmp, file);
+}
+
+export class Activity {
+  constructor(
+    private base: string,
+    private sessions: ProjectSessions,
+    private teams: TeamStore,
+  ) {}
+  file(pid: string, name: string) {
+    return path.join(this.base, ".agent-team", "projects", pid, name + ".json");
+  }
+  private ledger(pid: string): Ledger {
+    const file = this.file(pid, "activity");
+    return fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, "utf8")) as Ledger) : {};
+  }
+  private owner(pid: string, id: string | undefined, o: Objective, tid: string) {
+    const w = id && this.sessions.workers(pid).find((w) => w.id === id);
+    const a = w && w.agents.size === 1 ? w.resolveAgent() : undefined;
+    const team = this.teams.get(pid);
+    const role =
+      (tid === "t1" && team?.runs[o.area]?.roles[o.id]) ||
+      (id && team?.workers[id]?.name) ||
+      "其他";
+    return {
+      sessionId: id,
+      agent: a?.info.name ?? (w ? w.name : "未分配"),
+      model: a?.info.model ?? "未知",
+      role,
+    };
+  }
+  // Assignment and rework save the board before synchronous delivery. If delivery
+  // fails the caller restores the board. Neither transition belongs in the ledger.
+  private pending?: { pid: string; objective: string; flush?: () => void };
+  onDelivery(pid: string, objective: string, deliver: () => void) {
+    const previous = this.pending;
+    const transaction: NonNullable<typeof this.pending> = { pid, objective };
+    this.pending = transaction;
+    try {
+      deliver();
+    } finally {
+      this.pending = previous;
+    }
+    transaction.flush?.();
+  }
+  track(pid: string, before: Objective | undefined, next: Objective) {
+    const flush = () => {
+      try {
+        this.record(pid, before, next);
+      } catch {
+        console.error("[activity] Could not record task transition", next.id);
+      }
+    };
+    if (this.pending?.pid === pid && this.pending.objective === next.id) this.pending.flush = flush;
+    else flush();
+  }
+  private record(pid: string, before: Objective | undefined, next: Objective) {
+    const now = Date.now();
+    let records: Ledger | undefined;
+    for (const t of next.tasks) {
+      const prev = before?.tasks.find((task) => task.id === t.id);
+      if (prev?.state === t.state && prev.session === t.session && prev.text === t.text) continue;
+      if (!prev && t.state !== "doing") {
+        records ??= this.ledger(pid);
+        delete records[next.id + "/" + t.id];
+        continue;
+      }
+      const key = next.id + "/" + t.id;
+      records ??= this.ledger(pid);
+      const existing = records[key];
+      const entry: Entry =
+        prev && existing
+          ? existing
+          : {
+              key,
+              title: t.text,
+              ...this.owner(pid, t.session, next, t.id),
+              durationMs: t.state === "doing" ? 0 : null,
+              submissions: 0,
+              reworks: 0,
+              accepted: false,
+              state: t.state,
+            };
+      if (entry.runningSince !== undefined) {
+        if (entry.durationMs !== null) entry.durationMs += Math.max(0, now - entry.runningSince);
+        delete entry.runningSince;
+      }
+      if (t.state === "doing") {
+        entry.runningSince = now;
+        if (prev?.state === "review") entry.reworks++;
+        Object.assign(entry, this.owner(pid, t.session, next, t.id));
+      }
+      if (t.state === "review" && prev?.state !== "review") entry.submissions++;
+      if (t.state !== "done" || prev?.text !== t.text || prev?.session !== t.session) {
+        entry.accepted = false;
+        delete entry.revision;
+        delete entry.change;
+        delete entry.at;
+      }
+      entry.title = t.text;
+      entry.state = t.state;
+      records[key] = entry;
+    }
+    for (const t of before?.tasks ?? [])
+      if (!next.tasks.some((x) => x.id === t.id)) {
+        records ??= this.ledger(pid);
+        delete records[next.id + "/" + t.id];
+      }
+    if (records) save(this.file(pid, "activity"), records);
+  }
+  accept(pid: string, key: string, tree: Tree | null) {
+    const records = this.ledger(pid);
+    const entry = records[key];
+    if (!entry || entry.state !== "done") return;
+    entry.accepted = true;
+    entry.at = Date.now();
+    if (tree) {
+      const revision = "accepted-" + randomUUID();
+      save(this.file(pid, revision), tree);
+      entry.revision = revision;
+      entry.change = { head: tree.head, branch: tree.branch, dirty: tree.dirty };
+    }
+    save(this.file(pid, "activity"), records);
+  }
+  private current(pid: string, objectives: Objective[]) {
+    const all = this.ledger(pid);
+    return objectives.flatMap((o) =>
+      o.tasks.flatMap((t) => {
+        const entry = all[o.id + "/" + t.id];
+        return entry &&
+          t.state === entry.state &&
+          t.text === entry.title &&
+          t.session === entry.sessionId
+          ? [entry]
+          : [];
+      }),
+    );
+  }
+  accepted(pid: string, objectives: Objective[]): AcceptedChange[] {
+    return this.current(pid, objectives)
+      .flatMap((entry) => {
+        if (!entry.accepted || !entry.change) return [];
+        return [{ key: entry.key, title: entry.title, ...entry.change, at: entry.at! }];
+      })
+      .sort((a, b) => b.at - a.at);
+  }
+  private readTree(pid: string, id: string) {
+    const file = this.file(pid, id);
+    return fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, "utf8")) as Tree) : undefined;
+  }
+  receipt(pid: string, objectives: Objective[], key: string): Receipt {
+    const entry = this.current(pid, objectives).find((e) => e.key === key && e.accepted);
+    const tree = entry?.revision && this.readTree(pid, entry.revision);
+    if (!tree || !entry) throw Error("未找到当前任务的验收版本。");
+    return {
+      key,
+      title: entry.title,
+      head: tree.head,
+      branch: tree.branch,
+      dirty: tree.dirty,
+      at: entry.at!,
+      tree,
+    };
+  }
+  metrics(pid: string, objectives: Objective[]): ProjectMetrics {
+    const now = Date.now();
+    const tasks = this.current(pid, objectives)
+      .filter((e) => e.state !== "dropped")
+      .map((e) => ({
+        key: e.key,
+        title: e.title,
+        sessionId: e.sessionId,
+        agent: e.agent,
+        model: e.model,
+        role: e.role,
+        durationMs:
+          e.durationMs === null
+            ? null
+            : e.durationMs + (e.runningSince === undefined ? 0 : Math.max(0, now - e.runningSince)),
+        submissions: e.submissions,
+        reworks: e.reworks,
+        accepted: e.accepted,
+        state: e.state,
+      }));
+    const usage = this.sessions.members(pid).map((w) => {
+      const u = {
+        id: w.id,
+        name: w.name,
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        turns: 0,
+      };
+      for (const a of w.agents.values()) {
+        const n = a.session.usage;
+        u.input += n.input_tokens;
+        u.output += n.output_tokens;
+        u.cacheRead += n.cache_read_tokens;
+        u.cacheWrite += n.cache_creation_tokens;
+        u.turns += n.turns;
+      }
+      return u;
+    });
+    const historical =
+      objectives.flatMap((o) => o.tasks).filter((t) => t.state === "done").length -
+      tasks.filter((t) => t.accepted).length;
+    return { tasks, usage, historical };
+  }
+}

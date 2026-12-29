@@ -1,7 +1,7 @@
 import type * as http from "http";
 import * as path from "path";
 import type { Auth } from "./auth";
-import { taskRequest, type TaskRequest } from "../project/task-board";
+import { panelRequest, type PanelRequest } from "../project/task-board";
 import { requestSchema, type ReviewService } from "../project/review";
 import type { VoiceConfig } from "../config/config";
 import { MediaPreviewCache } from "./media";
@@ -64,7 +64,9 @@ export class HttpHandler {
     rootsOf?: (workspaceId: string) => WorkspaceRootSource[],
     private readonly demo = false,
     private readonly reviews?: ReviewService,
-    private readonly changeTask?: (request: TaskRequest) => { action: string },
+    private readonly changeTask?: (
+      request: PanelRequest,
+    ) => { action: string } | Promise<{ action: string }>,
   ) {
     this.mediaCache = mediaCache ?? new MediaPreviewCache();
     this.assets = new Assets(webDir);
@@ -263,9 +265,11 @@ export class HttpHandler {
       try {
         if (pathname === "/api/tasks") {
           if (!this.changeTask) return json(res, 404, { error: "任务看板暂不可用。" });
-          const parsed = taskRequest.safeParse(body);
+          const parsed = panelRequest.safeParse(body);
           if (!parsed.success) return json(res, 400, { error: "请检查任务内容、角色和依赖关系。" });
-          return json(res, 200, this.changeTask(parsed.data));
+          const result = await this.changeTask(parsed.data);
+          if (!authorized()) return json(res, 401, { error: "请重新登录" });
+          return json(res, 200, result);
         }
         if (!this.reviews) return json(res, 404, { error: "任务验收暂不可用。" });
         const parsed = requestSchema.safeParse(body);

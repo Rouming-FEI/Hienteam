@@ -54,7 +54,7 @@ function checkEnv() {
   return { ...env, CI: "1", GIT_TERMINAL_PROMPT: "0", GIT_ALLOW_PROTOCOL: "file" };
 }
 
-async function git(cwd: string, ...args: string[]) {
+export async function git(cwd: string, ...args: string[]) {
   const { stdout } = await exec("git", [...gitOptions, ...args], {
     cwd,
     env: checkEnv(),
@@ -170,6 +170,7 @@ export async function snapshot(project: string, directory: string) {
   const diff = clean(raw).slice(0, limit);
   return {
     cwd,
+    dirty: entries.length,
     head,
     branch: branch.trim(),
     base,

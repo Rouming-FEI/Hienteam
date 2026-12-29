@@ -75,7 +75,11 @@ export class ReviewService {
     base: string,
     private readonly checks: ReviewCheck[],
     private readonly resolve: (request: Locator, continuing?: boolean) => ReviewTarget,
-    private readonly decide: (target: ReviewTarget, request: Decision) => void,
+    private readonly decide: (
+      target: ReviewTarget,
+      request: Decision,
+      tree: Awaited<ReturnType<typeof snapshot>> | null,
+    ) => void,
     private readonly settle?: (request: SettleDecision) => { notified: number; missed: number },
   ) {
     this.dir = path.join(base, ".agent-team", "reviews");
@@ -409,10 +413,15 @@ export class ReviewService {
       throw new Error("还有检查未通过、未运行或已过期，请明确确认手动验收。");
     }
     if (request.action === "return" && !target.session) throw new Error("原 Worker 不可用。");
-    this.applyDecision(target, info, request);
+    this.applyDecision(target, info, request, tree);
     return { action: request.action };
   }
-  private applyDecision(target: ReviewTarget, info: RecordData, request: Decision) {
+  private applyDecision(
+    target: ReviewTarget,
+    info: RecordData,
+    request: Decision,
+    tree: Awaited<ReturnType<typeof snapshot>> | null = null,
+  ) {
     info.decision = {
       action: request.action,
       at: Date.now(),
@@ -422,7 +431,7 @@ export class ReviewService {
     };
     this.store(target, info);
     try {
-      this.decide(target, request);
+      this.decide(target, request, tree);
     } catch (e) {
       delete info.decision;
       this.store(target, info);

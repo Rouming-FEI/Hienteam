@@ -18,6 +18,8 @@ import type { Objective } from "./objectives";
 import { ProjectStore, type Project } from "./store";
 import { dependencies, type Stamp } from "./objectives";
 import { planPrompt, readProposal, writePlan } from "./plans";
+import { Activity } from "./activity";
+import { Collaboration, type CollaborationOp } from "./collaboration";
 import type { TaskRequest } from "./task-board";
 import { locate, type IssueModule, type ModuleEntry } from "./issues";
 import {
@@ -57,6 +59,8 @@ const PEER_WINDOW_MS = 10 * 60_000;
 // projects' leads. Every message between sessions goes through the normal
 // send path, shown with its sender (Message.from).
 export class ProjectManager {
+  private collaboration: Collaboration;
+  private activity: Activity;
   private store: ProjectStore;
   private teams: TeamStore;
   private dispatch: PlanDispatcher;
@@ -92,18 +96,29 @@ export class ProjectManager {
     );
     this.history = new HistoryTools(host, this.store, this.sessions);
     this.scheduler = new WorkerScheduler(host, this.store, this.sessions);
+    const activity = (this.activity = new Activity(baseDir, this.sessions, this.teams));
+    this.collaboration = new Collaboration(
+      this.store,
+      this.registry,
+      this.sessions,
+      activity,
+      (w) => this.scheduler.spaceStart(w),
+    );
     this.format = new ObjectiveFormat(host, this.store, this.registry, this.sessions);
     this.objectives = new ObjectiveService(
       this.registry,
       this.sessions,
       (pid, sid) => this.stamp(pid, sid),
-      (pid, before, next) => this.reviews.track(pid, before, next),
+      (pid, before, next) => {
+        this.reviews.track(pid, before, next);
+        activity.track(pid, before, next);
+      },
     );
     this.reviews = new ReviewService(
       baseDir,
       checks,
       (r, continuing) => this.reviewTarget(r, false, continuing),
-      (target, request) => {
+      (target, request, tree) => {
         const { projectId, objectiveId, taskId, session } = target;
         const objective = this.registry.objective(projectId, objectiveId);
         const worker =
@@ -122,25 +137,37 @@ export class ProjectManager {
           throw new Error("原 Worker 正在处理其他任务，请待其完成或暂停后退回。");
         if (worker) this.dispatch.checkAssignment(projectId, objective, taskId);
         const state = request.action === "accept" ? ("done" as const) : ("doing" as const);
-        this.objectives.saveObjective(projectId, {
-          ...objective,
-          tasks: objective.tasks.map((t) => (t.id === taskId ? { ...t, state } : t)),
-        });
-        if (request.action === "return" && worker) {
-          const message = `任务退回修改 · ${objectiveId} / ${taskId}\n${target.text}\n\n${request.feedback}\n\n修改后请用 finish_task 重新提交审查。`;
+        const saveDecision = () =>
+          this.objectives.saveObjective(projectId, {
+            ...objective,
+            tasks: objective.tasks.map((t) => (t.id === taskId ? { ...t, state } : t)),
+          });
+        if (request.action === "accept") {
+          saveDecision();
           try {
-            this.scheduler.spaceStart(worker);
-            this.sessions.deliver(
-              worker,
-              message,
-              { role: "panel", name: "任务验收", workspaceId: worker.id },
-              message,
-            );
-          } catch (error) {
-            this.objectives.saveObjective(projectId, objective);
-            throw error;
+            activity.accept(projectId, objectiveId + "/" + taskId, tree);
+          } catch {
+            console.error("[activity] Could not save accepted revision", objectiveId, taskId);
           }
         }
+        if (request.action === "return")
+          activity.onDelivery(projectId, objectiveId, () => {
+            saveDecision();
+            if (!worker) return;
+            const message = `任务退回修改 · ${objectiveId} / ${taskId}\n${target.text}\n\n${request.feedback}\n\n修改后请用 finish_task 重新提交审查。`;
+            try {
+              this.scheduler.spaceStart(worker);
+              this.sessions.deliver(
+                worker,
+                message,
+                { role: "panel", name: "任务验收", workspaceId: worker.id },
+                message,
+              );
+            } catch (error) {
+              this.objectives.saveObjective(projectId, objective);
+              throw error;
+            }
+          });
       },
       (request) => this.settleDecision(request),
     );
@@ -164,6 +191,10 @@ export class ProjectManager {
           this.automation.begin(target);
       },
     );
+  }
+
+  collaborate(pid: string, request: CollaborationOp) {
+    return this.collaboration.handle(pid, request);
   }
 
   changeTask(request: TaskRequest) {
@@ -324,19 +355,22 @@ export class ProjectManager {
       message,
       profile && "你的角色：" + profile.name,
       profile?.prompt,
+      !w.projectLink?.isolated && this.collaboration.context(projectId),
       !w.projectLink?.isolated && `objective_id=${o.id}, task_id=${task.id}`,
     ]
       .filter(Boolean)
       .join("\n\n");
-    update("doing", w.id);
-    try {
-      this.scheduler.spaceStart(w);
-      const [from, prompt] = this.sessions.fromLead(projectId, instructions);
-      this.sessions.deliver(w, message, { ...from, name: BOARD_ASSIGNMENT }, prompt);
-    } catch (error) {
-      this.objectives.saveObjective(projectId, o);
-      throw error;
-    }
+    this.activity.onDelivery(projectId, o.id, () => {
+      update("doing", w.id);
+      try {
+        this.scheduler.spaceStart(w);
+        const [from, prompt] = this.sessions.fromLead(projectId, instructions);
+        this.sessions.deliver(w, message, { ...from, name: BOARD_ASSIGNMENT }, prompt);
+      } catch (error) {
+        this.objectives.saveObjective(projectId, o);
+        throw error;
+      }
+    });
     if (run?.held[o.id] && task.id === "t1") {
       this.teams.update(projectId, (s) => {
         delete s.runs[o.area].held[o.id];
@@ -797,17 +831,23 @@ export class ProjectManager {
     }
     if (!link || !project) return null;
     if (link.role === "lead")
-      return leadToolset(this.api, project, this.store.notesDir(project.id), this.workerModels());
-    return applyRole(
-      workerToolset(
-        this.api,
-        workspace.id,
-        project,
-        this.store.notesDir(project.id),
-        link.isolated === true,
-        link.unreported === true,
+      return this.collaboration.tools(
+        workspace,
+        leadToolset(this.api, project, this.store.notesDir(project.id), this.workerModels()),
+      );
+    return this.collaboration.tools(
+      workspace,
+      applyRole(
+        workerToolset(
+          this.api,
+          workspace.id,
+          project,
+          this.store.notesDir(project.id),
+          link.isolated === true,
+          link.unreported === true,
+        ),
+        link.unreported ? undefined : this.teams.get(project.id)?.workers[workspace.id],
       ),
-      link.unreported ? undefined : this.teams.get(project.id)?.workers[workspace.id],
     );
   }
 

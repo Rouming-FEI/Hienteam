@@ -1,0 +1,87 @@
+export const memoryCategories = ["架构", "方案", "接口", "偏好", "问题", "决策"] as const;
+export interface MemoryItem {
+  id: string;
+  version: string;
+  category: (typeof memoryCategories)[number];
+  title: string;
+  body: string;
+  pinned: boolean;
+  source: "手动" | "目标" | "决策" | "笔记";
+  updatedAt: number;
+}
+export interface TaskMetric {
+  key: string;
+  title: string;
+  sessionId?: string;
+  agent: string;
+  model: string;
+  role: string;
+  durationMs: number | null;
+  submissions: number;
+  reworks: number;
+  accepted: boolean;
+  state: string;
+}
+export interface SessionUsage {
+  id: string;
+  name: string;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  turns: number;
+}
+export interface ProjectMetrics {
+  tasks: TaskMetric[];
+  usage: SessionUsage[];
+  historical: number;
+}
+export interface Checkout {
+  key: string;
+  cwd: string;
+  branch: string;
+  head: string;
+  dirty: number;
+  ahead: number;
+  behind: number;
+  files: string[];
+  sessions: string[];
+  tasks: string[];
+  error?: string;
+}
+export interface AcceptedChange {
+  key: string;
+  title: string;
+  head: string;
+  branch: string;
+  dirty: number;
+  at: number;
+}
+export interface Patch {
+  title: string;
+  head: string;
+  branch: string;
+  diff: string;
+  truncated: boolean;
+}
+export interface MergePreview {
+  version: string;
+  source: string;
+  sourceHead: string;
+  target: string;
+  targetHead: string;
+  conflicts: string[];
+  canMerge: boolean;
+  message: string;
+  files: string[];
+}
+export interface CollaborationResult {
+  items?: MemoryItem[];
+  metrics?: ProjectMetrics;
+  trees?: Checkout[];
+  accepted?: AcceptedChange[];
+  overlaps?: string[];
+  patch?: Patch;
+  preview?: MergePreview;
+  message?: string;
+}

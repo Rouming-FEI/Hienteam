@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { generatePlan, readPlan, startPlan } from "./plans";
+import { collaborationRequest } from "./collaboration";
 import { teamActions } from "./teams";
 import { LIMITS } from "./objectives";
 
@@ -22,3 +23,5 @@ export const taskRequest = z.discriminatedUnion("action", [
   task.extend({ action: z.literal("pause") }).strict(),
 ]);
 export type TaskRequest = z.infer<typeof taskRequest>;
+export const panelRequest = z.union([taskRequest, collaborationRequest]);
+export type PanelRequest = z.infer<typeof panelRequest>;

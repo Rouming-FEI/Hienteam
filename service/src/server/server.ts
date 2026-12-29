@@ -221,7 +221,13 @@ export class Server {
       },
       options.demo,
       this.projects.reviews,
-      (request) => this.projects.changeTask(request),
+      async (request) =>
+        request.action === "collaboration"
+          ? {
+              action: request.action,
+              ...(await this.projects.collaborate(request.projectId, request.request)),
+            }
+          : this.projects.changeTask(request),
     );
     this.httpServer = http.createServer((req, res) => this.http.handle(req, res));
     this.wss = new WebSocketServer({
