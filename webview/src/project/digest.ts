@@ -46,9 +46,11 @@ export function periodEntries(
   period: Period,
   now: number,
   cursor: number | null,
+  through = Infinity,
 ) {
   if (period === "all") return events;
-  if (period === "away") return cursor === null ? [] : events.filter((e) => e.id > cursor);
+  if (period === "away")
+    return cursor === null ? [] : events.filter((e) => e.id > cursor && e.id <= through);
   const start = new Date(now);
   start.setHours(0, 0, 0, 0);
   if (period === "week") start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
@@ -92,6 +94,10 @@ export function reportText(
       "计划与决策",
       lines(events.filter((e) => ["decision", "plan"].includes(category(e.kind)))),
     ),
+    ...section(
+      "任务派发",
+      lines(events.filter((e) => e.kind === "started" || e.kind === "suspended")),
+    ),
     ...section("检查与审查", lines(events.filter((e) => ["check", "ai"].includes(e.kind)))),
     ...section("当前阻塞", blockers),
     ...section("下一步", next),
@@ -107,7 +113,7 @@ export function overview(project: Project, items: WorkItem[], all: Objective[], 
     const w = t.session ? workers.get(t.session) : undefined;
     const agent = w?.agents.map((a) => a.name).join("、") || role || "待分配";
     const key = o.id + "/" + t.id;
-    const held = role && run?.held[o.id];
+    const held = role ? run?.held[o.id] : undefined;
     const pending = project.team?.trees?.[key]?.phase === "pending";
     const waiting = role ? o.dependsOn.filter((id) => byId.get(id)?.status !== "done") : blockedBy;
     const state =
@@ -121,17 +127,19 @@ export function overview(project: Project, items: WorkItem[], all: Objective[], 
               : isReviewRunning(project.team?.reviews?.[key])
                 ? "检查中"
                 : "待验收"
-            : held
-              ? "派发受阻"
-              : waiting.length
-                ? "等待依赖"
-                : t.session
-                  ? "任务暂停"
-                  : run?.state === "paused"
-                    ? "计划暂停"
-                    : run?.automatic && project.team?.paused
-                      ? "调度暂停"
-                      : "待派发";
+            : run?.state === "cancelled"
+              ? "已取消"
+              : held
+                ? "派发受阻"
+                : waiting.length
+                  ? "等待依赖"
+                  : t.session
+                    ? "任务暂停"
+                    : run?.state === "paused"
+                      ? "计划暂停"
+                      : run?.automatic && project.team?.paused
+                        ? "调度暂停"
+                        : "待派发";
     const reason =
       state === "派发受阻"
         ? held
@@ -148,20 +156,26 @@ export function overview(project: Project, items: WorkItem[], all: Objective[], 
               })
               .join("、")
           : undefined;
-    return { o, t, agent, key, state, reason };
+    return { o, t, agent, key, state, reason, waiting };
   });
-  const blockers: {
-    objectiveId: string;
-    taskId?: string;
-    title: string;
-    reason?: string | false;
-  }[] = rows
-    .filter((r) => r.reason)
-    .map(({ o, t, reason }) => ({ objectiveId: o.id, taskId: t.id, title: t.text, reason }));
+  type Block = {
+    reason: string;
+    targets: { objectiveId: string; taskId?: string; title: string }[];
+  };
+  const grouped = new Map<string, Block>();
+  for (const { o, t, reason, key, waiting, state } of rows) {
+    if (!reason) continue;
+    const group = state === "等待依赖" ? JSON.stringify([...waiting].sort()) : key;
+    const block: Block = grouped.get(group) ?? { reason, targets: [] };
+    block.targets.push({ objectiveId: o.id, taskId: t.id, title: t.text });
+    grouped.set(group, block);
+  }
+  const blockers = [...grouped.values()];
   for (const o of all) {
     if (o.status !== "active" || o.archived) continue;
     for (const d of o.decisions)
-      if (!d.outcome) blockers.push({ objectiveId: o.id, title: d.question, reason: "等待决策" });
+      if (!d.outcome)
+        blockers.push({ reason: "等待决策", targets: [{ objectiveId: o.id, title: d.question }] });
   }
   const groups = new Map<string, typeof rows>();
   for (const r of rows) {

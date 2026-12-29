@@ -18,4 +18,7 @@ it("uses local midnight and Monday and an event cursor for two changes in one mi
   expect(report).toContain("已交付 2");
   expect(report).toContain("待合并");
   expect(report).toContain("方案");
+  expect(
+    reportText("项目日报", [{ id: 1, at: now, title: "派发项", kind: "started" }], [], []),
+  ).toContain("派发项");
 });

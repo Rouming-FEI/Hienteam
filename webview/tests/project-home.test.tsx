@@ -25,6 +25,7 @@ const init = {
 
 beforeEach(() => {
   sessionStorage.clear();
+  localStorage.removeItem("projectTimeline:" + project.id);
   FakeSocket.instances = [];
   vi.stubGlobal("WebSocket", FakeSocket);
   Element.prototype.scrollIntoView = vi.fn();
@@ -554,6 +555,55 @@ it("opens legacy plan management without starting automatic dispatch", async () 
   });
   expect(screen.getByLabelText<HTMLInputElement>("任务 1").value).toBe("继续迁移");
 });
+it("keeps today's report stable when another event arrives while reading it", async () => {
+  localStorage.setItem("projectTimeline:" + project.id, "1");
+  const socket = boot();
+  const current = overviewData();
+  const events = [{ id: 1, at: Date.now(), kind: "started", title: "工作一" }];
+  const update = () =>
+    socket.receive({
+      type: "project_updated",
+      project: { ...current, timelineVersion: events[0].id },
+    });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() =>
+      Promise.resolve(new Response(JSON.stringify({ action: "collaboration", timeline: events }))),
+    ),
+  );
+  update();
+  click("项目动态");
+  await screen.findByText("工作一");
+  events.unshift({ ...events[0], id: 2, title: "工作二" });
+  update();
+  await screen.findByText("工作二");
+  expect(button("今天").getAttribute("aria-pressed")).toBe("true");
+  click("离开期间");
+  expect(home().textContent).not.toContain("工作二");
+});
+it("does not recommend pending tasks of cancelled plans", () => {
+  const socket = boot(),
+    current = overviewData();
+  const o = current.objectives[2];
+  const orphan = {
+    ...o,
+    dependsOn: [],
+    tasks: [...o.tasks, { ...o.tasks[0], id: "t2", text: "遗留任务" }],
+  };
+  socket.receive({
+    type: "project_updated",
+    project: {
+      ...current,
+      objectives: [orphan],
+      team: {
+        ...current.team,
+        runs: { [o.area]: { ...current.team.runs["plan-abcdefgh"], state: "cancelled" } },
+      },
+    },
+  });
+  click("项目动态");
+  expect(home().textContent).not.toContain("遗留任务");
+});
 function overviewData() {
   const o = project.objectives.find((o) => o.id === "cli/edits")!;
   if (!("tasks" in o)) throw Error();
@@ -615,6 +665,40 @@ it("groups plan tasks once and opens a filtered board from the overview", async 
   );
   fireEvent.click(within(card).getByRole("button", { name: "查看详情" }));
   expect(button("管理计划")).toBeTruthy();
+});
+it("groups tasks sharing a blocker and keeps every affected task reachable", () => {
+  const socket = boot(),
+    current = overviewData(),
+    client = current.objectives[2];
+  current.objectives.push({
+    ...client,
+    id: client.area + "/t4",
+    tasks: [{ ...client.tasks[0], text: "短信联调" }],
+  });
+  socket.receive({ type: "project_updated", project: current });
+  expect(screen.getByRole("region", { name: "新版登录" }).textContent).toContain("等待依赖 2");
+  click("项目动态");
+  fireEvent.click(screen.getByText("2 项任务等待同一前置条件"));
+  expect(button(/短信联调/)).toBeTruthy();
+  expect(button(/客户端联调/)).toBeTruthy();
+});
+it("opens today's report and the complete timeline from their corresponding shortcuts", async () => {
+  const socket = boot();
+  const event = { id: 1, at: Date.now() - 86400000, kind: "started", title: "历史任务" };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() =>
+      Promise.resolve(new Response(JSON.stringify({ action: "collaboration", timeline: [event] }))),
+    ),
+  );
+  socket.receive({ type: "project_updated", project: { ...overviewData(), timelineVersion: 1 } });
+  await screen.findByText("历史任务");
+  click("查看全部");
+  expect(button("全部动态").getAttribute("aria-pressed")).toBe("true");
+  expect(home().textContent).toContain("历史任务");
+  click("项目概览");
+  click(/今日交付/);
+  expect(button("今天").getAttribute("aria-pressed")).toBe("true");
 });
 it("shows new project events after leaving, filters downtime and copies the weekly handoff", async () => {
   const socket = boot(),

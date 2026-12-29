@@ -112,17 +112,18 @@ export function EventList({
 export function ProjectHistory({
   history,
   now,
+  initial,
   data,
   ...props
-}: Links & { history: HistoryData; now: number; data: Overview }) {
-  const [chosen, choose] = useState<Period>();
+}: Links & { history: HistoryData; now: number; data: Overview; initial?: Period }) {
+  const [chosen, choose] = useState<Period | undefined>(initial);
   const [filter, select] = useState<keyof typeof filters>("all");
   const [limit, show] = useState(30);
   const [copy, setCopy] = useState("");
   const { events, cursor } = history;
-  const unseen = periodEntries(events, "away", now, cursor);
+  const unseen = periodEntries(events, "away", now, cursor, history.through);
   const period = chosen ?? (unseen.length ? "away" : "today");
-  const range = periodEntries(events, period, now, cursor);
+  const range = periodEntries(events, period, now, cursor, history.through);
   const visible = range.filter((e) => filter === "all" || category(e.kind) === filter);
   const stats = counts(range);
   const name = period === "week" ? "周报" : period === "today" ? "日报" : "摘要";
@@ -150,7 +151,7 @@ export function ProjectHistory({
         date +
         (truncated ? "（仅含最近记录）" : ""),
       range,
-      data.blockers.map((b) => b.title + " · " + b.reason),
+      data.blockers.map((b) => b.targets.map((t) => t.title).join("、") + " · " + b.reason),
       next.map((r) => [r.agent, r.t.text, r.state].join(" · ")),
     );
     setCopy((await copyText(text)) ? "已复制" : "复制失败，请重试");
@@ -205,18 +206,31 @@ export function ProjectHistory({
             当前阻塞 <span>{data.blockers.length}</span>
           </h3>
           {!data.blockers.length && <p className="overview-muted">暂无阻塞</p>}
-          {data.blockers.map((b, i) => (
-            <button
-              key={i}
-              type="button"
-              className="history-action"
-              disabled={!props.ready}
-              onClick={() => props.onBoard(props.project.id, b.objectiveId, b.taskId)}
-            >
-              <strong>{b.title}</strong>
-              <small>{b.reason}</small>
-            </button>
-          ))}
+          {data.blockers.map(({ targets, reason }, i) => {
+            const links = targets.map((b) => (
+              <button
+                key={b.objectiveId + "/" + b.taskId}
+                type="button"
+                className="history-action"
+                disabled={!props.ready}
+                onClick={() => props.onBoard(props.project.id, b.objectiveId, b.taskId)}
+              >
+                <strong>{b.title}</strong>
+                {targets.length === 1 && <small>{reason}</small>}
+              </button>
+            ));
+            return targets.length === 1 ? (
+              <Fragment key={i}>{links}</Fragment>
+            ) : (
+              <details key={i} className="shared-blocker">
+                <summary>
+                  <span>{targets.length} 项任务等待同一前置条件</span>
+                  <small>{reason}</small>
+                </summary>
+                {links}
+              </details>
+            );
+          })}
           <h3>
             Agent 工作汇报 <span>{reports.size}</span>
           </h3>

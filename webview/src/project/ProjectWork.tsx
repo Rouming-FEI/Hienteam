@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
+import type { Period } from "./digest";
 import { ProjectOverview } from "./ProjectOverview";
 import { Collaboration } from "./Collaboration";
 import { Icon } from "../panels/Icon";
@@ -27,9 +28,10 @@ export function ProjectWork({
   archived,
   ...props
 }: WorkProps & { archived: Workspace[]; children: ReactNode; pending: ReactNode }) {
-  const [{ view, filter }, setTab] = useState<{
+  const [{ view, filter, period }, setTab] = useState<{
     view: (typeof views)[number]["key"];
     filter?: StartedPlan;
+    period?: Period;
   }>({ view: "overview" });
   const openPlan = (plan: StartedPlan) =>
     setTab((current) => (current.view === "plan" ? { view: "tasks", filter: plan } : current));
@@ -73,7 +75,8 @@ export function ProjectWork({
           items={items}
           pending={pending}
           detailed={view === "history"}
-          navigate={(view) => setTab({ view })}
+          initial={period}
+          navigate={(view, period) => setTab({ view, period })}
           onPlan={(filter) => setTab({ view: "tasks", filter })}
         >
           {children}

@@ -16,6 +16,8 @@ export function useTimeline({ project, ready, fixture }: WorkProps) {
   const { id: projectId, timelineVersion: version } = project;
   const key = "projectTimeline:" + projectId;
   const [cursor, setCursor] = useState(() => cursorFor(key));
+  const [through, setThrough] = useState<number | null>(ready ? (version ?? 0) : null);
+  if (through === null && ready) setThrough(version ?? 0);
   const [events, setEvents] = useState<ProjectEvent[]>([]);
   const [failed, fail] = useState(false);
   const [attempt, retry] = useState(0);
@@ -48,11 +50,12 @@ export function useTimeline({ project, ready, fixture }: WorkProps) {
     const visible = () => {
       if (document.visibilityState === "hidden") return;
       setCursor(cursorFor(key));
+      setThrough(ready ? (version ?? 0) : null);
       if (loaded) seen.current = latest;
     };
     document.addEventListener("visibilitychange", visible);
     return () => document.removeEventListener("visibilitychange", visible);
-  }, [loaded, latest, key]);
+  }, [loaded, latest, key, ready, version]);
   useEffect(() => {
     const leave = () => {
       const id = seen.current;
@@ -77,6 +80,7 @@ export function useTimeline({ project, ready, fixture }: WorkProps) {
   return {
     events,
     cursor,
+    through: through ?? 0,
     loaded,
     failed,
     reload: () => {
