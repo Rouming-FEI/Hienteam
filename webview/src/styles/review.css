@@ -99,8 +99,9 @@
   line-height: 1.7;
   color: var(--text-primary);
 }
-.rv-auto pre {
+.task-review-panel .rv-auto pre {
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   overflow: auto;
   max-height: 170px;
   color: var(--text-secondary);
