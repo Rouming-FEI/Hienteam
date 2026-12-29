@@ -136,8 +136,11 @@ Acceptance criteria
   and reconnects for double counting before adding budgets or model routing.
 - **Scheduling and Git.** Plans can opt into dependency-based dispatch with a project-wide
   concurrency limit, existing start spacing and manual acceptance. Team templates configure the
-  Worker profiles for new plans. New Workers share the project directory. Account for overlapping
-  edits when reviewing the whole checkout.
+  Worker profiles for new plans. Shared checkouts record the starting commit at dispatch.
+  For independent plans, run two code tasks in separate worktrees and accept both. Verify that
+  merging one leaves the dependent blocked, merging both releases it with both commits, and a
+  direct report needs no merge. Restart with a pending merge, return a changed revision for
+  review, and verify that reclaiming an idle checkout preserves its branch and accepted patch.
 - **Automatic review.** A project can run configured tests and independent AI review on submission.
   The original Worker can receive up to three automatic returns. Developers can take over a review
   and retain the final decision. Recheck the checkout before acting on review feedback.

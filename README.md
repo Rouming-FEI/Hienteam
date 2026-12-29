@@ -18,8 +18,8 @@ them.
 - **Projects and leads** — a project is a repository with a lead session. You
   talk the work over with the lead; it starts worker sessions with a
   complete, self-contained task through the panel's own MCP tools, in the
-  repository or one of a few worktrees it reuses rather than making one per
-  session. It never starts work you did not ask for.
+  repository or a registered worktree. Execution plans can create a separate
+  branch and worktree for each code task.
 - **Autonomous workers** — a worker decides what it can itself and asks you,
   in its own session, what is yours to decide. When the task is done it
   reports to the lead with `finish_task`. Workers use `report_progress` only
@@ -354,8 +354,34 @@ without confirming leaves it open.
 An active objective completes when at least one task is done, every other
 task is done or dropped, and all decisions have outcomes. A completed
 objective stays on the board under **已完成** and releases its dependents.
-Adding work or a new question reopens it. Unblocking a dependent does not
-start an agent automatically.
+Adding work or a new question reopens it. Only plans with automatic
+dispatch enabled start eligible dependents automatically.
+
+### Task branches and delivery
+
+New plans use the shared project directory by default. Enable **独立工作树**
+in **执行计划** for one plan or **默认使用独立工作树** in **团队配置** for
+future plans. Existing plans keep their settings. Mark a step **直接交付**
+for an answer or design discussion that requires no repository edits.
+
+1. Start on the intended local Git branch. Each code task starts at the
+   current commit on the plan's target branch in a sibling directory under
+   `.hienteam-worktrees/`, on its own `hienteam/*` branch. Local edits,
+   ignored files and installed dependencies are not copied. In manual
+   mode use **启动独立工作树** for subsequent code tasks.
+2. The Worker is instructed to commit its changes before submitting. Check
+   the task diff and test results. Return incomplete work with **退回修改**.
+   An independent code task requires a clean branch and a new commit even
+   for manual acceptance. **验收通过** records the revision as **待合并**.
+3. Use **预览合并** and **确认合并到本地** on the task or in **Git 协作**.
+   A conflict or changed source needs attention before delivery. Return to
+   the Worker for corrections and review any new revision. Only a successful
+   local merge completes the code task. Once all prerequisites are complete,
+   automatic dispatch starts eligible steps within the concurrency limit.
+4. After merging, open **项目协作 → Git 协作** and choose **回收工作树**.
+   This archives idle attached Workers and removes the worktree, keeping
+   the branch and saved review. Local files, including ignored files, block
+   removal. Review them first.
 
 ### Project collaboration
 
@@ -460,9 +486,11 @@ Give presets only to trusted projects, keep service configuration outside
 worker-writable directories, and avoid putting secrets in command arguments
 or output. Output is capped and common credential patterns are masked.
 
-For a linked worktree, the comparison starts at the merge base with the
-main checkout's HEAD. On the main checkout it starts at HEAD. The panel
-shows the whole worktree, including uncommitted changes by other authors.
+Independent tasks compare against the commit used to create the worktree.
+New assignments in the main checkout record HEAD at dispatch, so the diff
+includes commits made during the task. Shared directories can include other
+authors' edits and commits. Older assignments without a baseline use HEAD.
+Other linked worktrees compare against the merge base with the project HEAD.
 The fingerprint covers the checkout, revision, branch, staged changes,
 unstaged content and non-ignored untracked files. Generated files ignored
 by Git are outside this check. Large or unsupported trees require manual
