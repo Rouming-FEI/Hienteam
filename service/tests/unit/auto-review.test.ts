@@ -97,6 +97,173 @@ function scenario(maxReworks = 1, fail = false, reviewer = "代码审查员") {
   };
 }
 
+function configure(
+  h: ReturnType<typeof scenario>,
+  mode: string,
+  critical: string[] = [],
+  checks: object[] = [],
+) {
+  return h.send({
+    action: "configureQuality",
+    version: 0,
+    mode,
+    critical,
+    checks,
+    review: h.config.review,
+  });
+}
+const delivery = {
+  url: "http://localhost:8080/login",
+  criteria: [{ text: "可以登录", passed: true }],
+  issues: [],
+};
+async function submit(h: ReturnType<typeof scenario>, body: object = delivery) {
+  await h.call(h.worker, "finish_task", { summary: "实现了登录", delivery: body });
+  h.endTurn(h.worker);
+}
+it("discovers scripts, trials and persists project checks, runs automatic ones and archives preview evidence", async () => {
+  const h = scenario(0, false, "");
+  fs.writeFileSync(
+    path.join(h.root, "package.json"),
+    JSON.stringify({ scripts: { verify: 'node -p "42"', optional: 'node -e "process.exit(2)"' } }),
+  );
+  const catalog = h.send({ action: "qualityCatalog" });
+  expect(catalog).toMatchObject({
+    sources: expect.arrayContaining([expect.objectContaining({ id: "script:verify" })]),
+  });
+  const checks = [
+    { source: "script:verify", name: "登录测试", automatic: true, timeout: 15 },
+    { source: "script:optional", name: "浏览器回归", automatic: false, timeout: 10 },
+  ];
+  configure(h, "supervised", [], checks);
+  expect(() => configure(h, "manual")).toThrow(/变化/);
+  expect(() => h.send({ action: "tryCheck", source: "script:missing", version: 1 })).toThrow();
+  h.send({ action: "tryCheck", source: "script:verify", version: 1 });
+  await vi.waitFor(
+    () =>
+      expect(h.send({ action: "qualityCatalog" })).toMatchObject({
+        trial: { state: "passed", output: expect.stringContaining("42") },
+      }),
+    { timeout: 8500 },
+  );
+  await submit(h);
+  await vi.waitFor(() => expect(h.current().status).toBe("done"), { timeout: 10000 });
+  const receipt = h.send({ action: "deliveryPreview", objectiveId: h.current().id, taskId: "t1" });
+  expect(receipt).toMatchObject({ preview: { delivery, automatic: true, report: "实现了登录" } });
+  const data = receipt as unknown as { preview: { results: { name: string }[] } };
+  expect(data.preview.results.map((r) => r.name)).toEqual(["Git 空白检查", "回归测试", "登录测试"]);
+  expect(h.manager.list()[0].team?.quality?.checks).toEqual(checks);
+}, 30000);
+it("requires human sign-off on legacy reports while skipping optional checks", async () => {
+  const h = scenario(0, false, "");
+  configure(
+    h,
+    "supervised",
+    [],
+    [{ source: "node:test", name: "可选检查", timeout: 10, automatic: false }],
+  );
+  await h.finish();
+  await h.wait("ready");
+  const evidence = await h.inspect();
+  expect(evidence.gate?.reason).toMatch(/清单/);
+  expect(evidence.allPassed).toBe(true);
+}, 20000);
+it("keeps explicitly marked critical tasks in human review", async () => {
+  const h = scenario(0, false, "");
+  configure(h, "supervised", [h.current().id + "/t1"]);
+  await submit(h);
+  await h.wait("ready");
+  expect((await h.inspect()).gate?.reason).toContain("关键");
+  expect((await h.inspect()).delivery).toEqual(delivery);
+}, 20000);
+it("shows unmet criteria and screenshot evidence and does not auto-accept it", async () => {
+  const h = scenario(0, false, "");
+  configure(h, "supervised");
+  const file = path.join(h.root, "before.png");
+  const png =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  fs.writeFileSync(file, Buffer.from(png, "base64"));
+  await submit(h, {
+    ...delivery,
+    before: "before.png",
+    after: "https://example.org/after.png",
+    issues: ["待补充"],
+    criteria: [{ text: "短信重试", passed: false }],
+  });
+  await h.wait("ready");
+  const result = await h.inspect();
+  expect(result.delivery).toMatchObject({
+    before: "data:image/png;base64," + png,
+    after: "https://example.org/after.png",
+    issues: ["待补充"],
+  });
+  expect(result.gate?.reason).toMatch(/未完成|问题/);
+  expect(h.current().status).toBe("active");
+}, 20000);
+it("keeps autonomous plan sign-off for the last task with a summary of earlier deliveries", async () => {
+  const h = scenario(0, false, "");
+  configure(h, "autonomous");
+  const first = h.current();
+  h.send({
+    action: "create",
+    objectiveId: first.id,
+    updatedAt: first.updatedAt,
+    asStep: true,
+    text: "登录联调",
+  });
+  await submit(h);
+  await vi.waitFor(
+    () => expect(h.objectives().find((o) => o.id === first.id)?.status).toBe("done"),
+    { timeout: 10000 },
+  );
+  const second = h.objectives().find((o) => o.id !== first.id)!;
+  h.send({
+    action: "assign",
+    objectiveId: second.id,
+    updatedAt: second.updatedAt,
+    taskId: "t1",
+    sessionId: h.worker.id,
+  });
+  await submit(h);
+  const key = second.id + "/t1";
+  await vi.waitFor(() => expect(h.manager.list()[0].team?.reviews?.[key]?.phase).toBe("ready"), {
+    timeout: 10000,
+  });
+  const location = {
+    projectId: h.locate().projectId,
+    objectiveId: second.id,
+    taskId: "t1",
+    updatedAt: h.objectives().find((o) => o.id === second.id)!.updatedAt,
+  };
+  const data = await h.manager.reviews.handle({ ...location, action: "inspect" });
+  expect(data.gate?.final).toMatchObject({
+    title: "账户功能",
+    requirement: "登录与退出",
+    steps: expect.arrayContaining([
+      expect.objectContaining({ text: "登录", report: "实现了登录" }),
+    ]),
+  });
+  await h.manager.reviews.handle({ ...location, action: "accept", version: data.version! });
+  expect(h.objectives().every((o) => o.status === "done")).toBe(true);
+}, 35000);
+it("keeps previous automation settings manual if the project policy changes during AI review", async () => {
+  const h = scenario();
+  configure(h, "supervised");
+  await submit(h);
+  await h.wait("reviewing");
+  h.send({
+    action: "configureQuality",
+    version: 1,
+    mode: "manual",
+    critical: [],
+    checks: [],
+    review: h.config.review,
+  });
+  h.reply(JSON.stringify({ verdict: "pass", summary: "通过", issues: [] }));
+  await h.wait("manual");
+  expect(h.current().tasks[0].state).toBe("review");
+}, 20000);
+
 it("runs every preset before a separate reviewer and still waits for human acceptance", async () => {
   const h = scenario();
   await h.finish();

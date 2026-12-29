@@ -35,6 +35,7 @@ export interface TaskTree {
   head?: string;
 }
 export interface ProjectTeam {
+  quality?: import("./review").QualitySettings;
   trees?: Record<string, TaskTree>;
   reviews?: Record<string, import("./review").ReviewProgress>;
   config: TeamConfig;

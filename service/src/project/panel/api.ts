@@ -58,6 +58,7 @@ export interface ItemPatch {
 }
 
 export interface FinishPatch {
+  delivery?: import("../../../../shared/review").DeliveryInfo;
   context?: string;
   objectiveId?: string;
   taskId?: string;

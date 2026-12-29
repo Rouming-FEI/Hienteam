@@ -2,6 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { z } from "zod";
+import { captureDelivery, type ProjectQuality } from "./quality";
+import type { DeliveryInfo, DeliveryPreview } from "../../../shared/review";
 import { LIMITS, type Objective, type Task } from "./objectives";
 import type { ReviewCheck } from "../config/config";
 import {
@@ -57,6 +59,7 @@ type Request = z.infer<typeof requestSchema>;
 type Decision = Extract<Request, { action: "accept" | "return" }>;
 type RecordData = {
   report?: string;
+  delivery?: DeliveryInfo;
   check?: Run;
   results?: Run[];
   decision?: { action: string; at: number; feedback?: string; manual?: boolean };
@@ -82,9 +85,11 @@ export class ReviewService {
       target: ReviewTarget,
       request: Decision,
       tree: Awaited<ReturnType<typeof snapshot>> | null,
+      preview?: DeliveryPreview,
     ) => void,
     private readonly settle?: (request: SettleDecision) => { notified: number; missed: number },
     private readonly onCheck?: (target: ReviewTarget, run: Run) => void,
+    private quality?: ProjectQuality,
   ) {
     this.dir = path.join(base, ".agent-team", "reviews");
   }
@@ -173,15 +178,35 @@ export class ReviewService {
     fs.writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 });
     fs.renameSync(tmp, file);
   }
-  report(target: ReviewTarget, text: string) {
-    this.store(target, { report: clean(text).slice(0, 6000) });
+  report(target: ReviewTarget, text: string, delivery?: DeliveryInfo) {
+    this.store(target, {
+      report: clean(text).slice(0, 6000),
+      delivery: captureDelivery(target.cwd, delivery),
+    });
   }
-  private available(target: ReviewTarget, base: string) {
+  busy(cwd: string) {
+    return !!this.quality?.busy(cwd) || [...this.jobs.values()].some((j) => j.cwd === cwd);
+  }
+  private available(
+    target: ReviewTarget,
+    base: string,
+  ): {
+    id: string;
+    name: string;
+    command: string[];
+    timeout_seconds: number;
+    automatic?: boolean;
+    missing?: boolean;
+  }[] {
     return [
       { id: "git", name: "Git 空白检查", command: whitespaceCheck(base), timeout_seconds: 30 },
       ...this.checks
         .filter((c) => path.relative(c.root, target.root) === "")
         .map((c) => ({ ...c, id: hash(c) })),
+      ...(this.quality?.checks(target.projectId, target.cwd ?? target.root) ?? []).map((c) => ({
+        ...c,
+        id: hash(c),
+      })),
     ];
   }
   private startChecks(
@@ -193,6 +218,7 @@ export class ReviewService {
   ): Promise<void> {
     const key = this.key(target);
     const choice = queue.shift()!;
+    if (choice.missing) throw Error("工作树中缺少脚本，请检查测试配置。");
     const run: Run = {
       id: randomUUID(),
       checkId: choice.id,
@@ -255,12 +281,12 @@ export class ReviewService {
     if (expected !== undefined && expected !== tree.fingerprint)
       throw Error("排队期间工作树已变化，请人工核对或重新验收。");
     this.verify(target, true);
-    if (signal.aborted || [...this.jobs.values()].some((j) => j.cwd === tree.cwd))
-      throw Error("该工作树已有检查正在运行。");
+    if (signal.aborted || this.busy(tree.cwd)) throw Error("该工作树已有检查正在运行。");
     const key = this.key(target);
     const record = this.read(key);
     if (record.decision) throw conflict();
-    const choices = this.available(target, tree.base);
+    const choices = this.available(target, tree.base).filter((c) => c.automatic !== false);
+    if (choices.some((c) => c.missing)) throw Error("工作树中缺少脚本，请检查测试配置。");
     const cancel = () => this.jobs.get(key)?.cancel();
     signal.addEventListener("abort", cancel, { once: true });
     try {
@@ -279,7 +305,7 @@ export class ReviewService {
         )
       )
         throw conflict();
-      return { tree, results, report: record.report };
+      return { tree, results, report: record.report, delivery: record.delivery };
     } finally {
       signal.removeEventListener("abort", cancel);
     }
@@ -289,6 +315,41 @@ export class ReviewService {
     const tree = target.cwd && (await snapshot(target.root, target.cwd, target.base));
     if (signal.aborted || !tree || tree.fingerprint !== fingerprint) throw conflict();
     this.verify(target, true);
+  }
+  private allPassed(
+    target: ReviewTarget,
+    tree: Awaited<ReturnType<typeof snapshot>>,
+    info: RecordData,
+  ) {
+    return this.available(target, tree.base).every((c) => {
+      const result = info.results?.find((r) => r.checkId === c.id);
+      return result
+        ? !result.stale && result.state === "passed" && result.fingerprint === tree.fingerprint
+        : c.automatic === false;
+    });
+  }
+  autoAccept(t: ReviewTarget, tree: Awaited<ReturnType<typeof snapshot>>) {
+    this.verify(t, true);
+    const key = this.key(t);
+    const info = this.read(key);
+    const gate = this.quality?.gate(t, info.delivery);
+    if (!gate || gate.reason) return gate?.reason ?? "等待人工验收。";
+    if (info.decision || this.jobs.has(key) || !this.allPassed(t, tree, info)) throw conflict();
+    this.applyDecision(
+      t,
+      info,
+      {
+        projectId: t.projectId,
+        objectiveId: t.objectiveId,
+        taskId: t.taskId,
+        updatedAt: t.updatedAt,
+        version: key,
+        action: "accept",
+      },
+      tree,
+      true,
+    );
+    return undefined;
   }
   returnForFix(target: ReviewTarget, feedback: string) {
     this.verify(target, true);
@@ -347,11 +408,8 @@ export class ReviewService {
     if (changed && tree) this.store(target, info);
     const check = results.at(-1);
     const stale = !!check?.stale;
-    const allPassed =
-      choices.length > 0 &&
-      choices.every((c) =>
-        results.some((r) => r.checkId === c.id && !r.stale && r.state === "passed"),
-      );
+    const allPassed = !!tree && this.allPassed(target, tree, info);
+    const gate = this.quality?.gate(target, info.delivery);
     const progress = this.automation?.progress(target);
     const automation =
       progress?.fingerprint &&
@@ -364,6 +422,7 @@ export class ReviewService {
           }
         : progress;
     const version = hash([
+      gate,
       automation,
       key,
       tree?.fingerprint,
@@ -374,6 +433,8 @@ export class ReviewService {
     if (request.action === "inspect") {
       return {
         version,
+        gate,
+        delivery: info.delivery,
         automation,
         managed: target.managed,
         pendingMerge: target.pendingMerge,
@@ -389,6 +450,7 @@ export class ReviewService {
           id: c.id,
           name: c.name,
           command: clean(c.command.join(" ")),
+          automatic: c.automatic,
         })),
       } satisfies ReviewEvidence;
     }
@@ -411,9 +473,9 @@ export class ReviewService {
     }
     if (request.action === "run") {
       const queue = choices.filter((c) => request.checkId === "all" || c.id === request.checkId);
-      if (!tree || !queue.length) throw new Error("检查不可用，确认工作树和服务端配置后重试。");
-      if ([...this.jobs.values()].some((j) => j.cwd === tree.cwd))
-        throw new Error("该工作树已有检查正在运行。");
+      if (!tree || !queue.length || queue.some((c) => c.missing))
+        throw new Error("检查不可用，确认工作树和服务端配置后重试。");
+      if (this.busy(tree.cwd)) throw new Error("该工作树已有检查正在运行。");
       void this.startChecks(target, tree, info, queue).catch(() =>
         console.error("[review] Could not save check result"),
       );
@@ -435,6 +497,7 @@ export class ReviewService {
     info: RecordData,
     request: Decision,
     tree: Awaited<ReturnType<typeof snapshot>> | null = null,
+    automatic = false,
   ) {
     const previous = info.decision;
     info.decision = {
@@ -446,7 +509,21 @@ export class ReviewService {
     };
     this.store(target, info);
     try {
-      this.decide(target, request, tree);
+      this.decide(
+        target,
+        request,
+        tree,
+        request.action === "accept"
+          ? {
+              at: info.decision.at,
+              delivery: info.delivery,
+              report: info.report,
+              automatic,
+              results: info.results ?? [],
+              ai: this.automation?.progress(target)?.ai,
+            }
+          : undefined,
+      );
     } catch (e) {
       info.decision = previous;
       this.store(target, info);

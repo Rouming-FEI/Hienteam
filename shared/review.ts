@@ -14,6 +14,57 @@ export interface CheckResult {
   durationMs: number;
   stale: boolean;
 }
+export type AcceptanceMode = "manual" | "supervised" | "autonomous";
+export interface ProjectCheck {
+  source: string;
+  name: string;
+  timeout: number;
+  automatic: boolean;
+}
+export interface QualitySettings {
+  version: number;
+  mode: AcceptanceMode;
+  checks: ProjectCheck[];
+  critical: string[];
+}
+export interface CheckTrial {
+  id: string;
+  source: string;
+  state: ReviewCheckState;
+  output: string;
+  durationMs: number;
+  exitCode: number | null;
+}
+export interface CheckCatalog {
+  sources: { id: string; command: string; description: string }[];
+  fixed: string[];
+  trial?: CheckTrial;
+  warning?: string;
+}
+export interface DeliveryInfo {
+  url?: string;
+  before?: string;
+  after?: string;
+  criteria: { text: string; passed: boolean }[];
+  issues: string[];
+}
+export interface DeliveryPreview {
+  delivery?: DeliveryInfo;
+  report?: string;
+  automatic: boolean;
+  at: number;
+  results: CheckResult[];
+  ai?: ReviewProgress["ai"];
+}
+export interface ReviewGate {
+  mode: AcceptanceMode;
+  reason?: string;
+  final?: {
+    title: string;
+    requirement: string;
+    steps: { text: string; state: string; report?: string; objectiveId: string; taskId: string }[];
+  };
+}
 export interface ReviewPolicy {
   enabled: boolean;
   reviewer: string;
@@ -38,6 +89,8 @@ export function isReviewRunning(progress?: ReviewProgress) {
 }
 
 export interface ReviewEvidence {
+  delivery?: DeliveryInfo;
+  gate?: ReviewGate;
   pendingMerge?: boolean;
   managed?: boolean;
   automation?: ReviewProgress;
@@ -55,7 +108,7 @@ export interface ReviewEvidence {
     diff: string;
     truncated: boolean;
   } | null;
-  checks: { id: string; name: string; command: string }[];
+  checks: { id: string; name: string; command: string; automatic?: boolean }[];
   check?: CheckResult;
   results?: CheckResult[];
   allPassed?: boolean;

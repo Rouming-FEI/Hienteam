@@ -98,6 +98,36 @@ function scenario() {
     accept,
   };
 }
+it("holds a supervised worktree for merge before releasing its dependents", async () => {
+  const h = scenario();
+  h.send({
+    action: "configureQuality",
+    version: 0,
+    mode: "supervised",
+    review: { enabled: true, reviewer: "", maxReworks: 0 },
+    checks: [],
+    critical: [],
+  });
+  h.start(true);
+  const w = await h.worker(1);
+  h.commit(w.cwd, "foo.ts", "ready");
+  await h.call(w, "finish_task", {
+    summary: "done",
+    delivery: { criteria: [{ text: "checked", passed: true }], issues: [] },
+  });
+  h.endTurn(w);
+  const key = h.locate(1).objectiveId + "/t1";
+  await vi.waitFor(
+    () => expect(new TeamStore(h.base).get(h.projectId)?.trees?.[key]?.phase).toBe("pending"),
+    { timeout: 12000 },
+  );
+  expect(h.workers()).toHaveLength(1);
+  expect(h.git(h.root, "rev-parse", "HEAD")).toBe(h.initial);
+  expect((await h.inspect(1)).pendingMerge).toBe(true);
+  const preview = (await h.op({ op: "preview", key })).preview!;
+  await h.op({ op: "merge", key, version: preview.version });
+  expect(h.git((await h.worker(2)).cwd, "show", "HEAD:foo.ts")).toBe("ready");
+}, 35000);
 it("requires a suspended checkout to pick up the new review commit before resume", async () => {
   const h = scenario();
   h.start(true);

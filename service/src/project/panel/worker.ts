@@ -6,6 +6,23 @@ import { boardTools } from "./objectives";
 import { issueTools } from "./issues";
 import { historyTools } from "./history";
 import { LIMITS } from "../objectives";
+const deliverySchema = z.object({
+  url: z.string().max(2000).optional().describe("HTTP(S) link to the working feature"),
+  before: z
+    .string()
+    .max(2000)
+    .optional()
+    .describe("Before screenshot, relative PNG/JPEG/WebP path or HTTP(S) URL"),
+  after: z
+    .string()
+    .max(2000)
+    .optional()
+    .describe("After screenshot, relative PNG/JPEG/WebP path or HTTP(S) URL"),
+  criteria: z
+    .array(z.object({ text: z.string().trim().min(1).max(300), passed: z.boolean() }))
+    .max(24),
+  issues: z.array(z.string().trim().min(1).max(500)).max(20),
+});
 const REPORT_REFUSAL =
   "Only the session's own agent reports to the project's lead. Put this in your final reply instead: it goes to the agent that started you.";
 
@@ -115,6 +132,11 @@ function reportTools(api: PanelApi, workspaceId: string, isolated: boolean): Pan
         "Report the task done, or called off, to the lead, once per task. Only the selected task goes to review. Use current_task for IDs.",
       shape: {
         summary: z.string(),
+        delivery: deliverySchema
+          .optional()
+          .describe(
+            "Include for completed work. List each acceptance criterion with real verification status and any known issues or unfinished work. Do not mark called-off work complete.",
+          ),
         ...(!isolated && {
           context: z
             .string()
@@ -135,6 +157,7 @@ function reportTools(api: PanelApi, workspaceId: string, isolated: boolean): Pan
       handler: (a) =>
         run(() =>
           api.workerReport(workspaceId, String(a.summary), true, {
+            ...(a.delivery !== undefined && { delivery: deliverySchema.parse(a.delivery) }),
             ...(typeof a.context === "string" && { context: a.context }),
             ...(typeof a.objective_id === "string" && { objectiveId: a.objective_id }),
             ...(typeof a.task_id === "string" && { taskId: a.task_id }),

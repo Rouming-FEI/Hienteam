@@ -13,7 +13,11 @@ export class WorkerReports {
     private sessions: Pick<ProjectSessions, "leadOf" | "deliver" | "checkReporting">,
     private registry: Pick<BoardRegistry, "objective" | "objectivesOf">,
     private objectives: Pick<ObjectiveService, "writeObjective" | "saveObjective">,
-    private onReview?: (location: Locator, text: string) => void,
+    private onReview?: (
+      location: Locator,
+      text: string,
+      delivery?: FinishPatch["delivery"],
+    ) => void,
     private onReport?: (pid: string, w: Workspace, text: string) => void,
   ) {}
 
@@ -183,7 +187,7 @@ export class WorkerReports {
       const { updatedAt } = this.registry.objective(projectId, objectiveId);
       for (const taskId of ids) {
         try {
-          this.onReview?.({ projectId, objectiveId, taskId, updatedAt }, text);
+          this.onReview?.({ projectId, objectiveId, taskId, updatedAt }, text, finish.delivery);
         } catch {
           console.error("[review] Could not save report for", objectiveId, taskId);
         }

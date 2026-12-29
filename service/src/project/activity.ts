@@ -1,4 +1,5 @@
 import type { Timeline } from "./timeline";
+import type { DeliveryPreview } from "../../../shared/review";
 import { currentRevision } from "../repo/task-trees";
 import type { ProjectStore } from "./store";
 import { randomUUID } from "node:crypto";
@@ -16,6 +17,8 @@ type Entry = TaskMetric & {
   runningSince?: number;
   at?: number;
   revision?: string;
+  preview?: string;
+  summary?: string;
   change?: Pick<AcceptedChange, "head" | "branch" | "dirty">;
 };
 export type Receipt = AcceptedChange & { tree: Tree; target?: string };
@@ -140,6 +143,8 @@ export class Activity {
       ) {
         entry.accepted = false;
         delete entry.revision;
+        delete entry.preview;
+        delete entry.summary;
         delete entry.change;
         delete entry.at;
       }
@@ -154,13 +159,19 @@ export class Activity {
       }
     if (records) save(this.file(pid, "activity"), records);
   }
-  accept(pid: string, key: string, tree: Tree | null, pending = false) {
+  accept(pid: string, key: string, tree: Tree | null, pending = false, preview?: DeliveryPreview) {
     const records = this.ledger(pid);
     const entry = records[key];
     if (!entry || entry.state !== (pending ? "review" : "done"))
       throw Error("任务执行记录缺失，无法保存验收版本。");
     entry.accepted = true;
     entry.at = Date.now();
+    if (preview) {
+      const file = "delivery-" + randomUUID();
+      save(this.file(pid, file), preview);
+      entry.preview = file;
+      entry.summary = preview.report;
+    }
     if (tree) {
       const revision = "accepted-" + randomUUID();
       save(this.file(pid, revision), tree);
@@ -182,6 +193,18 @@ export class Activity {
           : [];
       }),
     );
+  }
+  summaries(pid: string, objectives: Objective[]) {
+    return new Map(
+      this.current(pid, objectives)
+        .filter((e) => e.accepted)
+        .map((e) => [e.key, e.summary]),
+    );
+  }
+  preview(pid: string, objectives: Objective[], key: string): DeliveryPreview {
+    const entry = this.current(pid, objectives).find((e) => e.accepted && e.key === key);
+    if (!entry?.preview) throw Error("此任务没有保存的交付预览。");
+    return JSON.parse(fs.readFileSync(this.file(pid, entry.preview), "utf8")) as DeliveryPreview;
   }
   accepted(pid: string, objectives: Objective[]): AcceptedChange[] {
     return this.current(pid, objectives)

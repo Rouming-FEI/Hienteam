@@ -23,17 +23,33 @@ const profile = z.object({
   prompt: z.string().trim().max(1000),
   tools: z.enum(["standard", "read", "isolated"]),
 });
+const policy = z.object({
+  enabled: z.boolean(),
+  reviewer: z.string().trim().max(40),
+  maxReworks: z.number().int().min(0).max(3),
+});
+const quality = z.object({
+  version: z.number().int().nonnegative(),
+  mode: z.enum(["manual", "supervised", "autonomous"]),
+  checks: z
+    .array(
+      z
+        .object({
+          name: z.string().trim().min(1).max(80),
+          source: z.string().min(1).max(180),
+          automatic: z.boolean(),
+          timeout: z.number().int().min(1).max(1800),
+        })
+        .strict(),
+    )
+    .max(32),
+  critical: z.array(z.string().min(1).max(300)).max(150),
+});
 const config = z
   .object({
     name,
     worktrees: z.boolean().optional(),
-    review: z
-      .object({
-        enabled: z.boolean(),
-        reviewer: z.string().trim().max(40),
-        maxReworks: z.number().int().min(0).max(3),
-      })
-      .optional(),
+    review: policy.optional(),
     concurrency: z.number().int().min(1).max(4),
     roles: z.array(profile).min(1).max(12),
   })
@@ -66,6 +82,7 @@ const progress = z.object({
   fingerprint: z.string().optional(),
 });
 const teamSchema = z.object({
+  quality: quality.optional(),
   trees: z
     .record(
       z.string(),
@@ -87,6 +104,25 @@ const teamSchema = z.object({
 });
 const project = z.object({ projectId: z.string().min(1) });
 export const teamActions = [
+  project.extend({ action: z.literal("qualityCatalog") }).strict(),
+  project
+    .extend({ action: z.literal("configureQuality"), ...quality.shape, review: policy })
+    .strict(),
+  project
+    .extend({
+      action: z.literal("tryCheck"),
+      source: z.string().min(1).max(180),
+      version: z.number().int(),
+    })
+    .strict(),
+  project.extend({ action: z.literal("stopTrial"), id: z.string().min(1) }).strict(),
+  project
+    .extend({
+      action: z.literal("deliveryPreview"),
+      objectiveId: z.string().min(1),
+      taskId: z.string().min(1),
+    })
+    .strict(),
   project.extend({ action: z.literal("teamCatalog") }).strict(),
   project.extend({ action: z.literal("configureTeam"), config }).strict(),
   project

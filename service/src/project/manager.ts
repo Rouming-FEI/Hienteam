@@ -1,3 +1,4 @@
+import { ProjectQuality } from "./quality";
 import { PlanManagement } from "./plan-management";
 import { Timeline } from "./timeline";
 import { checkPrerequisites, planTarget } from "../repo/task-trees";
@@ -88,6 +89,7 @@ export class ProjectManager {
   private format: ObjectiveFormat;
   private objectives: ObjectiveService;
   private plans: PlanManagement;
+  private quality: ProjectQuality;
   readonly reviews: ReviewService;
   private automation: ReviewAutomation;
 
@@ -148,11 +150,12 @@ export class ProjectManager {
         activity.track(pid, before, next, report);
       },
     );
+    this.quality = new ProjectQuality(this.teams, this.registry, activity);
     this.reviews = new ReviewService(
       baseDir,
       checks,
       (r, continuing) => this.reviewTarget(r, false, continuing),
-      (target, request, tree) => {
+      (target, request, tree, preview) => {
         const { projectId, objectiveId, taskId, session } = target;
         const objective = this.registry.objective(projectId, objectiveId);
         const worker =
@@ -178,10 +181,10 @@ export class ProjectManager {
           });
         delivery.ensureIdle(target);
         if (request.action === "accept") {
-          if (target.managed) return delivery.stage(target, tree);
+          if (target.managed) return delivery.stage(target, tree, preview);
           saveDecision();
           try {
-            activity.accept(projectId, objectiveId + "/" + taskId, tree);
+            activity.accept(projectId, objectiveId + "/" + taskId, tree, false, preview);
           } catch {
             console.error("[activity] Could not save accepted revision", objectiveId, taskId);
           }
@@ -208,6 +211,7 @@ export class ProjectManager {
       },
       (request) => this.settleDecision(request),
       (t, run) => timeline.check(t, run),
+      this.quality,
     );
     this.automation = new ReviewAutomation(
       this.teams,
@@ -222,9 +226,9 @@ export class ProjectManager {
       this.sessions,
       this.registry,
       this.objectives,
-      (location, text) => {
+      (location, text, details) => {
         const target = this.reviewTarget(location, true);
-        this.reviews.report(target, text);
+        this.reviews.report(target, text, details);
         if (this.registry.objective(location.projectId, location.objectiveId).status === "active")
           this.automation.begin(target);
       },
@@ -245,6 +249,32 @@ export class ProjectManager {
       case "revisePlan":
         this.plans.change(project.root, request);
         return { action: request.action };
+      case "qualityCatalog":
+        return {
+          action: request.action,
+          ...this.quality.catalog(projectId, project.root, this.reviews.presets(project.root)),
+        };
+      case "configureQuality":
+        this.quality.configure(request, project.root, this.reviews.presets(project.root));
+        return { action: request.action };
+      case "tryCheck":
+        if (this.reviews.busy(project.root)) throw Error("当前目录正在执行验收检查。");
+        return {
+          action: request.action,
+          trial: this.quality.trial(projectId, project.root, request.source, request.version),
+        };
+      case "stopTrial":
+        this.quality.stop(projectId, request.id);
+        return { action: request.action };
+      case "deliveryPreview":
+        return {
+          action: request.action,
+          preview: this.activity.preview(
+            projectId,
+            this.registry.objectives(projectId),
+            request.objectiveId + "/" + request.taskId,
+          ),
+        };
       case "teamCatalog":
         return {
           action: request.action,
@@ -264,6 +294,10 @@ export class ProjectManager {
         validateRoles(request.config, this.workerModels());
         this.teams.update(projectId, (s) => {
           s.config = request.config;
+          if (s.quality) {
+            s.quality.version++;
+            if (!request.config.review?.enabled) s.quality.mode = "manual";
+          }
         });
         this.registry.changed(projectId);
         return { action: request.action };
@@ -420,7 +454,7 @@ export class ProjectManager {
     if (w.projectLink?.isolated && hasAssignment(this.registry.objectives(projectId), w.id))
       throw new Error("隔离 Worker 已有执行中的任务，请先完成或暂停它。");
     const verb = task.session === w.id ? "继续任务" : "分配任务";
-    const message = `${verb} · ${o.id} / ${task.id}\n${o.title} · ${o.goal}\n\n${task.text}\n\n完成后请调用 finish_task 提交审查。`;
+    const message = `${verb} · ${o.id} / ${task.id}\n${o.title} · ${o.goal}\n\n${task.text}\n\n完成后请调用 finish_task 提交审查。用 delivery 逐项填报验收标准与已知问题，界面变更请附截图和可用预览地址。`;
     const run = team?.runs[o.area];
     const roleName = task.id === "t1" && run?.roles[o.id];
     const profile = roleName && run ? resolveRole({ roles: run.profiles }, roleName) : undefined;
@@ -560,6 +594,7 @@ export class ProjectManager {
   close(): void {
     this.dispatch.close();
     this.automation.close();
+    this.quality.close();
     this.reviews.close();
     this.scheduler.close();
     this.registry.close();
@@ -1107,7 +1142,7 @@ export class ProjectManager {
       r.prompt,
       "仅执行当前任务：" + task.text,
       this.deliveryInstructions(pid, o, task.id),
-      "完成后调用 finish_task 提交审查。" +
+      "完成后调用 finish_task 提交审查。用 delivery 逐项填报验收标准与已知问题，界面变更请附截图和可用预览地址。" +
         (r.tools === "isolated" ? "" : `objective_id=${o.id}，task_id=${task.id}。`),
     ]
       .filter(Boolean)

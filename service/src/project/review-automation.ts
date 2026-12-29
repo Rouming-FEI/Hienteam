@@ -19,7 +19,7 @@ const attempt = (t: ReviewTarget) => t.attempt ?? String(t.updatedAt);
 function prompt(
   target: ReviewTarget,
   role: WorkerRole,
-  { tree, results, report }: Evidence,
+  { tree, results, report, delivery }: Evidence,
   goal: string,
   history: ReviewProgress["history"],
 ) {
@@ -33,6 +33,8 @@ function prompt(
       task: target.text,
       previousFeedback: history.map((h) => h.feedback),
       report,
+      criteria: delivery?.criteria,
+      issues: delivery?.issues,
       checks: results.map((r) => ({ name: r.name, state: r.state, output: r.output.slice(-800) })),
       base: tree.base,
       head: tree.head,
@@ -144,6 +146,19 @@ export class ReviewAutomation {
     this.jobs.get(id)?.abort();
     const control = new AbortController();
     const { signal } = control;
+    const signature = () => {
+      const team = this.teams.get(t.projectId);
+      return JSON.stringify([
+        team?.config.review,
+        team?.quality?.version,
+        team?.config.roles.find((r) => r.name === policy.reviewer),
+      ]);
+    };
+    const original = signature();
+    const confirmPolicy = () => {
+      if (this.closed || signal.aborted || original !== signature())
+        throw Error("验收配置已更新，请重新运行自动验收。");
+    };
     const role = config?.roles.find((r) => r.name === policy.reviewer);
     let state: ReviewProgress = {
       attempt: attempt(t),
@@ -171,6 +186,7 @@ export class ReviewAutomation {
           )
         : undefined;
     const batch = Promise.resolve(before).then(async () => {
+      confirmPolicy();
       change({ phase: "testing", message: "正在运行项目检查" });
       return this.reviews.batch(t, signal, await initial);
     });
@@ -185,6 +201,7 @@ export class ReviewAutomation {
     this.queues.set(worktree, done);
     const run = async () => {
       const evidence = await batch;
+      confirmPolicy();
       const { results, tree } = evidence;
       change({ fingerprint: tree.fingerprint });
       const failures = results.filter((r) => r.state !== "passed");
@@ -229,11 +246,24 @@ export class ReviewAutomation {
             this.host.archiveWorkspace(reviewer);
         }
       }
+      confirmPolicy();
       if (!feedback) {
-        change({
-          phase: "ready",
-          message: (role ? "检查与 AI 审查通过" : "检查通过") + "，等待人工验收。",
-        });
+        if (
+          this.teams.get(t.projectId)?.quality?.mode &&
+          this.teams.get(t.projectId)?.quality?.mode !== "manual"
+        ) {
+          await this.reviews.confirmTree(t, tree.fingerprint, signal);
+          confirmPolicy();
+          const reason = this.reviews.autoAccept(t, tree);
+          change({
+            phase: "ready",
+            message: reason ?? (t.managed ? "已自动验收，等待合并。" : "已自动验收。"),
+          });
+        } else
+          change({
+            phase: "ready",
+            message: (role ? "检查与 AI 审查通过" : "检查通过") + "，等待人工验收。",
+          });
         return;
       }
       if (state.history.length >= policy.maxReworks) {
@@ -278,6 +308,7 @@ export class ReviewAutomation {
         "\n" +
         feedback
       ).slice(0, 2000);
+      confirmPolicy();
       this.reviews.returnForFix(t, note);
       change({
         phase: "returned",

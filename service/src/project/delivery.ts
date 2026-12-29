@@ -28,7 +28,11 @@ export class Delivery {
     this.registry.changed(pid);
   }
 
-  stage(t: ReviewTarget, tree: Receipt["tree"] | null) {
+  stage(
+    t: ReviewTarget,
+    tree: Receipt["tree"] | null,
+    preview?: import("../../../shared/review").DeliveryPreview,
+  ) {
     const key = t.objectiveId + "/" + t.taskId;
     const managed = this.teams.get(t.projectId)?.trees?.[key];
     if (
@@ -42,7 +46,7 @@ export class Delivery {
     if (tree.dirty || tree.head === tree.base)
       throw Error("代码任务需要在独立分支提交全部改动，请退回 Worker 提交后再验收。");
     // Keep the board task in review until Git has integrated this exact commit.
-    this.activity.accept(t.projectId, key, tree, true);
+    this.activity.accept(t.projectId, key, tree, true, preview);
     this.update(t.projectId, key, "pending", tree.head);
   }
 
