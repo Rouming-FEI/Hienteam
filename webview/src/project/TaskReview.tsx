@@ -191,7 +191,10 @@ function ReviewActions({
         );
         if (disposed || id !== latest.current) return;
         if (!value.version) throw new Error("无法读取本次任务的验收状态。");
-        if (viewed.current !== value.version) setDecision(null);
+        if (viewed.current !== value.version) {
+          setDecision(null);
+          showPreview(undefined);
+        }
         viewed.current = value.version;
         setData(value);
         setError("");
@@ -271,6 +274,7 @@ function ReviewActions({
 
   async function integrate(op: "preview" | "merge") {
     if (lock.current || !data?.pendingMerge) return;
+    ++latest.current;
     lock.current = true;
     setPending(true);
     setError("");
@@ -283,7 +287,10 @@ function ReviewActions({
         onSubmit(taskId);
         setData(undefined);
         setError(result.message ?? "正在同步交付状态。");
-      } else showPreview(result.preview);
+      } else {
+        showPreview(result.preview);
+        reload((n) => n + 1);
+      }
     } catch (e) {
       showPreview(undefined);
       setError(errorMessage(e));

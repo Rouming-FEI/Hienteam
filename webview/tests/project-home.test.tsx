@@ -514,6 +514,60 @@ it("opts into automatic dispatch and pauses only the selected project from the b
   );
 });
 
+it("starts direct steps manually and shows missing prerequisites before dispatch", async () => {
+  const requests = planApi();
+  const socket = boot();
+  const source = project.objectives.find((o) => o.id === "cli/edits")!;
+  if (!("tasks" in source)) throw Error();
+  const task = {
+    ...source.tasks[0],
+    id: "t1",
+    text: "撰写说明",
+    session: undefined,
+    state: "todo",
+  };
+  const id = "plan-abcdefgh/t1",
+    area = "plan-abcdefgh";
+  const update = (blocked: boolean) =>
+    socket.receive({
+      type: "project_updated",
+      project: {
+        ...project,
+        objectives: [
+          {
+            ...source,
+            id,
+            area,
+            status: "active",
+            dependsOn: blocked ? ["absent/t2"] : [],
+            tasks: [task],
+          },
+        ],
+        team: {
+          config: builtInTeams[0],
+          workers: {},
+          paused: false,
+          runs: {
+            [area]: {
+              roles: { [id]: "开发" },
+              profiles: [],
+              held: {},
+              automatic: false,
+              code: blocked ? [id] : [],
+            },
+          },
+        },
+      },
+    });
+  update(true);
+  click("任务看板");
+  expect(screen.queryByRole("button", { name: "启动独立工作树" })).toBeNull();
+  expect(screen.getByText(/absent\/t2（不可用）/)).toBeTruthy();
+  update(false);
+  click("启动直接交付");
+  await waitFor(() => expect(requests[0]).toMatchObject({ action: "launchStep", objectiveId: id }));
+});
+
 it("keeps pending generation and launch independent from the currently visible workbench tab", async () => {
   let resolve!: (value: Response) => void;
   const request = vi.fn(
@@ -828,6 +882,33 @@ it("shows merge actions instead of accepting a reviewed code task twice", async 
   expect(screen.queryByRole("button", { name: "验收通过" })).toBeNull();
   expect(button("退回修改")).toBeTruthy();
 });
+it("invalidates the local merge preview when the reviewed revision changes", async () => {
+  collaborationApi();
+  const tasks = globalThis.fetch;
+  let version = "v1";
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string, opts: RequestInit) =>
+      url === "./api/review"
+        ? Promise.resolve(
+            new Response(
+              JSON.stringify({ ...evidence, managed: true, pendingMerge: true, version }),
+            ),
+          )
+        : tasks(url, opts),
+    ),
+  );
+  boot();
+  click(/原子落盘.*全项目改写/);
+  await act(() => vi.dynamicImportSettled());
+  fireEvent.click(await screen.findByRole("button", { name: "预览合并" }));
+  await screen.findByRole("button", { name: "确认合并到本地" });
+  version = "v2";
+  fireEvent(document, new Event("visibilitychange"));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "确认合并到本地" })).toBeNull());
+  expect(button("预览合并")).toBeTruthy();
+});
+
 it("opens the exact inbox question before task review and submits a decision without chat", async () => {
   const requests = fakeReview((body) =>
     body.action === "decide" ? { action: "decide", notified: 1, missed: 0 } : evidence,

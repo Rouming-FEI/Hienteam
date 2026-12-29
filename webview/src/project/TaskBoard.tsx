@@ -261,12 +261,14 @@ export function TaskBoard({
                   const scheduled = !!run?.automatic && !!run.roles[o.id];
                   const held = run?.held[o.id];
                   const tree = settings?.trees?.[o.id + "/" + t.id];
+                  const planned = !!run?.code && !!run.roles[o.id];
                   const code = run?.code?.includes(o.id);
                   const merging = tree?.phase === "pending";
                   const progress = settings?.reviews?.[o.id + "/" + t.id];
-                  const blockedIds = scheduled
-                    ? o.dependsOn.filter((dep) => parents.get(dep)?.status !== "done")
-                    : blockedBy;
+                  const blockedIds =
+                    scheduled || planned
+                      ? o.dependsOn.filter((dep) => parents.get(dep)?.status !== "done")
+                      : blockedBy;
                   const blocked = dispatch && blockedIds.length > 0;
                   const open = () => onBoard(project.id, o.id, t.id);
                   return (
@@ -288,16 +290,19 @@ export function TaskBoard({
                               const parent = parents.get(id);
                               if (!parent) return id + "（不可用）";
                               const step = parent.tasks.find((t) => t.id === "t1");
-                              if (!scheduled || !step) return parent.title;
-                              const reason = settings?.runs[parent.area]?.held[id]
-                                ? "异常"
-                                : step.state === "review"
-                                  ? settings?.trees?.[id + "/t1"]?.phase === "pending"
-                                    ? "待合并"
-                                    : "待验收"
-                                  : step.state === "todo" && step.session
-                                    ? "已暂停"
-                                    : "未完成";
+                              if ((!scheduled && !planned) || !step) return parent.title;
+                              const reason =
+                                parent.status === "dropped"
+                                  ? "已放弃"
+                                  : settings?.runs[parent.area]?.held[id]
+                                    ? "异常"
+                                    : step.state === "review"
+                                      ? settings?.trees?.[id + "/t1"]?.phase === "pending"
+                                        ? "待合并"
+                                        : "待验收"
+                                      : step.state === "todo" && step.session
+                                        ? "已暂停"
+                                        : "未完成";
                               return step.text + "（" + reason + "）";
                             })
                             .join("、")}
@@ -384,7 +389,7 @@ export function TaskBoard({
                         <span title={new Date(o.updatedAt).toLocaleString()}>
                           目标更新 {formatRelative(o.updatedAt, now)}
                         </span>
-                        {dispatch && !blocked && code && !paused ? (
+                        {dispatch && !blocked && (code || (planned && !scheduled)) && !paused ? (
                           scheduled ? (
                             <span className="task-delivery">{held ? "等待重试" : "自动派发"}</span>
                           ) : (
@@ -392,9 +397,9 @@ export function TaskBoard({
                               type="button"
                               className="work-link"
                               disabled={disabled || pending}
-                              onClick={() => void control("launchCode", { objectiveId: o.id })}
+                              onClick={() => void control("launchStep", { objectiveId: o.id })}
                             >
-                              {held ? "重试启动" : "启动独立工作树"}
+                              {held ? "重试启动" : code ? "启动独立工作树" : "启动直接交付"}
                             </button>
                           )
                         ) : dispatch && !blocked ? (

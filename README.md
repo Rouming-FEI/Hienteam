@@ -368,7 +368,8 @@ for an answer or design discussion that requires no repository edits.
    current commit on the plan's target branch in a sibling directory under
    `.hienteam-worktrees/`, on its own `hienteam/*` branch. Local edits,
    ignored files and installed dependencies are not copied. In manual
-   mode use **启动独立工作树** for subsequent code tasks.
+   mode use **启动独立工作树** for subsequent code tasks or **启动直接交付**
+   to assign a report in the project directory.
 2. The Worker is instructed to commit its changes before submitting. Check
    the task diff and test results. Return incomplete work with **退回修改**.
    An independent code task requires a clean branch and a new commit even
