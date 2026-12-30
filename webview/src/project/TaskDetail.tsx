@@ -127,6 +127,17 @@ export function TaskDetail(props: WorkProps & { item: WorkItem; close: () => voi
                 <p>暂无差异记录</p>
               )}
             </article>
+            {data?.threads?.map((t) => (
+              <article key={t.id}>
+                <h3>团队讨论 · {t.topic}</h3>
+                {t.posts.map((p) => (
+                  <p key={p.id}>
+                    {p.author} · {p.body}
+                  </p>
+                ))}
+                {t.conclusion && <strong>结论 · {t.conclusion}</strong>}
+              </article>
+            ))}
             <article>
               <h3>测试、审查与交付</h3>
               {!d.rounds.length && <p>暂无验收记录</p>}

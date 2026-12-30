@@ -2427,3 +2427,37 @@ it("changes Lead inspection policy and approves a proposed adjustment", async ()
     expect(calls).toContainEqual({ op: "resolveProposal", id: "fix1", apply: true }),
   );
 });
+
+it("team discussion publishes a task question and pins a conclusion after reading replies", async () => {
+  const thread = {
+    id: "disc1",
+    title: "登录",
+    objectiveId: "a/t1",
+    taskId: "t1",
+    topic: "接口约定",
+    posts: [{ id: "msg1", at: 1, author: "后端", body: "字段选用 user_id" }],
+  };
+  const calls = operationsApi(() => ({ threads: [thread] }));
+  boot();
+  click("Agent 团队");
+  click("团队讨论");
+  await screen.findByText("字段选用 user_id");
+  fireEvent.change(screen.getByLabelText("发起话题"), { target: { value: "提供登录示例" } });
+  click("发起讨论");
+  await waitFor(() =>
+    expect(calls).toContainEqual({
+      op: "discussions",
+      command: expect.objectContaining({ action: "open", topic: "任务讨论", body: "提供登录示例" }),
+    }),
+  );
+  const value = await screen.findByLabelText("回复或结论");
+  await waitFor(() => expect(value.hasAttribute("disabled")).toBe(false));
+  fireEvent.change(value, { target: { value: "使用 user_id" } });
+  click("确认结论并置顶");
+  await waitFor(() =>
+    expect(calls).toContainEqual({
+      op: "discussions",
+      command: { action: "conclude", id: "disc1", last: "msg1", body: "使用 user_id" },
+    }),
+  );
+});

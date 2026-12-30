@@ -15,6 +15,7 @@ import { AgentStatus } from "./AgentStatus";
 import type { WorkProps } from "./work";
 
 import { useProjectValue, ViewPosition } from "./ViewPosition";
+import { Discussions } from "./Discussions";
 import { Leadership } from "./Leadership";
 import { DeliveryCenter } from "./DeliveryCenter";
 import "./operations.css";
@@ -42,6 +43,7 @@ const groups = [
     icon: "team",
     tabs: [
       ["agents", "Agent 状态"],
+      ["discussions", "团队讨论"],
       ["team", "团队配置"],
     ],
   },
@@ -143,6 +145,8 @@ export function ProjectWork({
           </ProjectOverview>
         ) : view === "incidents" ? (
           <IncidentCenter {...props} items={items} />
+        ) : view === "discussions" ? (
+          <Discussions {...props} items={items} />
         ) : view === "policy" ? (
           <Leadership {...props} />
         ) : view === "delivery" ? (

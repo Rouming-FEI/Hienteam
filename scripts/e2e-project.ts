@@ -79,5 +79,42 @@ export async function projectJourney(page: Page, url: string) {
   await page.reload();
   await button("任务看板").click();
   await card("已完成").getByRole("button", { name: title, exact: true }).waitFor();
-  console.log("PASS project: decision, creation, dispatch, rework, acceptance and reload");
+  await card("已完成").getByRole("button", { name: title, exact: true }).click();
+  const detail = page.getByRole("dialog", { name: "任务详情" });
+  await detail.getByText(feedback, { exact: false }).first().waitFor();
+  await button("关闭详情").click();
+  await button("交付中心").click();
+  await page
+    .getByRole("region", { name: "交付列表" })
+    .getByText(title, { exact: true })
+    .first()
+    .waitFor();
+  await button("项目设置").click();
+  await button("Lead 巡检").click();
+  await button("立即巡检").click();
+  await page
+    .getByText(/手动巡检/)
+    .first()
+    .waitFor();
+  await button("Agent 团队").click();
+  await button("团队讨论").click();
+  await page.getByLabel("讨论类型").selectOption("接口约定");
+  await page.getByLabel("发起话题").fill("登录字段统一用什么名称？");
+  await button("发起讨论").click();
+  await page.getByText("登录字段统一用什么名称？").waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByLabel("回复或结论").fill("登录字段统一使用 user_id");
+  await button("确认结论并置顶").click();
+  await page.getByText("已置顶的结论").waitFor();
+  await page.reload();
+  await page.getByText("已置顶的结论").waitFor();
+  await button("项目设置").click();
+  await page.getByText("登录字段统一使用 user_id", { exact: true }).waitFor();
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    true,
+  );
+  console.log(
+    "PASS project: dispatch, rework, task history, delivery, Lead inspection and mobile discussion",
+  );
 }
