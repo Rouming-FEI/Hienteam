@@ -140,7 +140,19 @@ export interface ProjectEvent {
   sessionId?: string;
   agent?: string;
 }
+export interface Incident {
+  kind: "派发受阻" | "进度停滞" | "额度不足" | "验收异常" | "合并冲突" | "决策通知" | "协助中断";
+  objectiveId: string;
+  taskId?: string;
+  decisionId?: string;
+  title: string;
+  detail: string;
+  session?: string;
+  canReplace?: boolean;
+}
 export interface CollaborationResult {
+  incidents?: Incident[];
+  models?: { id: string; label: string }[];
   timeline?: ProjectEvent[];
   items?: MemoryItem[];
   metrics?: ProjectMetrics;

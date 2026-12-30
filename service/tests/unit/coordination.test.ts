@@ -471,3 +471,24 @@ it("replacement should receive the rework note", async () => {
   expect(next).toBeDefined();
   expect(h.session(next).sent[0]).toContain(feedback);
 });
+
+it("surfaces a held step and lets a developer choose a fresh worker exactly once", async () => {
+  const h = await scenario({ retries: 0, reassign: false });
+  await h.fail();
+  const report = await h.manager.collaborate(h.project.id, { op: "incidents" });
+  expect(report.incidents?.[0]).toMatchObject({
+    kind: "派发受阻",
+    objectiveId: h.oid,
+    taskId: "t1",
+  });
+  const action = {
+    op: "takeover" as const,
+    objectiveId: h.oid,
+    updatedAt: h.objective().updatedAt,
+    model: h.worker.resolveAgent()!.info.model,
+  };
+  await h.manager.collaborate(h.project.id, action);
+  expect(h.objective().tasks[0]).toMatchObject({ state: "doing", session: h.workers()[1].id });
+  await expect(h.manager.collaborate(h.project.id, action)).rejects.toThrow();
+  expect((await h.manager.collaborate(h.project.id, { op: "incidents" })).incidents).toEqual([]);
+});

@@ -2275,3 +2275,31 @@ it("team draft after opening a second tab", async () => {
   });
   expect(select().value).toBe(to);
 });
+
+it("groups incidents and routes failed decisions back to their receipt", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            action: "collaboration",
+            incidents: [
+              {
+                kind: "决策通知",
+                title: "投递异常样本",
+                detail: "一个会话未送达",
+                objectiveId: "cli/edits",
+                decisionId: "d1",
+              },
+            ],
+          }),
+        ),
+      ),
+    ),
+  );
+  boot();
+  click("异常中心");
+  await screen.findByText("投递异常样本");
+  expect(button("核对通知")).toBeTruthy();
+});

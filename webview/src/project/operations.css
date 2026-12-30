@@ -1,0 +1,83 @@
+.ops {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--section) var(--inset) 48px;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-text);
+}
+.ops header,
+.ops-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.ops header {
+  justify-content: space-between;
+  margin-bottom: 18px;
+}
+.ops h2,
+.ops h3,
+.ops p {
+  margin: 0;
+}
+.ops p {
+  white-space: pre-wrap;
+  margin-block: 8px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+.ops article,
+.ops-block {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  margin-top: 14px;
+  min-width: 0;
+}
+.ops .ops-actions + .ops-actions {
+  margin-top: 12px;
+}
+.ops strong,
+.ops button[aria-pressed="true"] {
+  color: var(--accent);
+}
+.ops [role="alert"],
+.ops article > .ops-actions:first-child > strong {
+  color: #da953a;
+}
+.ops select,
+.ops textarea,
+.ops input:not([type="checkbox"]) {
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-secondary);
+  color: inherit;
+  font: inherit;
+  padding: 8px;
+}
+.ops textarea {
+  width: 100%;
+  min-height: 74px;
+  resize: vertical;
+  display: block;
+  margin-block: 10px;
+}
+.ops details {
+  margin-block: 12px;
+}
+.ops summary {
+  cursor: pointer;
+  line-height: 1.8;
+}
+.ops pre {
+  max-height: 340px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.ops .home-button:disabled {
+  opacity: 0.55;
+}

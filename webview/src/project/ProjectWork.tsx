@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
 import type { Period } from "./digest";
+import { IncidentCenter } from "./IncidentCenter";
 import { ProjectOverview } from "./ProjectOverview";
 import { Collaboration } from "./Collaboration";
 import { Icon } from "../panels/Icon";
@@ -15,6 +16,7 @@ import type { WorkProps } from "./work";
 
 const views = [
   { key: "overview", label: "项目概览", icon: "layers" },
+  { key: "incidents", label: "异常中心", icon: "inbox" },
   { key: "history", label: "项目动态", icon: "inbox" },
   { key: "tasks", label: "任务看板", icon: "board" },
   { key: "plan", label: "执行计划", icon: "network" },
@@ -83,6 +85,8 @@ export function ProjectWork({
         >
           {children}
         </ProjectOverview>
+      ) : view === "incidents" ? (
+        <IncidentCenter {...props} items={items} />
       ) : view === "collab" ? (
         <Collaboration key={props.project.id} {...props} />
       ) : view === "quality" ? (

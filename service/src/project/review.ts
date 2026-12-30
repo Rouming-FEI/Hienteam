@@ -177,6 +177,11 @@ export class ReviewService {
       delivery: captureDelivery(target.cwd, delivery),
     });
   }
+  failedChecks(target: ReviewTarget) {
+    return (this.read(this.key(target)).results ?? [])
+      .filter((c) => c.state !== "passed" && c.state !== "running")
+      .map((c) => c.name);
+  }
   busy(cwd: string) {
     return !!this.quality?.busy(cwd) || [...this.jobs.values()].some((j) => j.cwd === cwd);
   }

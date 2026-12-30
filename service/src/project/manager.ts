@@ -1,3 +1,5 @@
+import type { CollaborationResult } from "../../../shared/collaboration";
+import { incidents } from "./incidents";
 import { Coordination } from "./coordination";
 import { ProjectQuality } from "./quality";
 import { PlanManagement } from "./plan-management";
@@ -286,7 +288,91 @@ export class ProjectManager {
     );
   }
 
-  collaborate(pid: string, request: CollaborationOp) {
+  async collaborate(pid: string, request: CollaborationOp): Promise<CollaborationResult> {
+    const p = this.require(pid);
+    if (p.archivedAt != null) throw Error("项目已归档。");
+    if (request.op === "incidents")
+      return {
+        models: teamModels(this.workerModels()),
+        incidents: await incidents(
+          pid,
+          this.registry.objectives(pid),
+          this.teams.get(pid),
+          this.host,
+          this.reviews,
+          (loc) => this.reviews.failedChecks(this.reviewTarget(loc)),
+          this.activity.timeline.read(pid),
+          (key) => this.collaboration.handle(pid, { op: "preview", key }),
+        ),
+      };
+    if (request.op === "takeover") {
+      const o = this.registry.objective(pid, request.objectiveId);
+      const t = o.tasks.find((t) => t.id === "t1"),
+        team = this.teams.get(pid),
+        run = team?.runs[o.area];
+      const old = t?.session ? this.host.workspace(t.session) : undefined;
+      const quota = t?.state === "doing" && old?.resolveAgent()?.retryPending;
+      if (
+        !team ||
+        team.paused ||
+        !run?.automatic ||
+        run.state ||
+        !run.roles[o.id] ||
+        o.updatedAt !== request.updatedAt ||
+        o.archived ||
+        o.status !== "active" ||
+        !t ||
+        (!quota && !(t.state === "todo" && run.held[o.id] && t.session)) ||
+        !this.workerModels().includes(request.model)
+      )
+        throw Error("任务或模型已变化，请刷新后再试。");
+      if (
+        old &&
+        (!old.isIdle ||
+          old.projectLink?.projectId !== pid ||
+          old.agents.size !== 1 ||
+          this.registry.board(pid).assignment(old.id) === "shared")
+      )
+        throw Error("请核对原会话的执行状态。");
+      const profile = resolveRole({ roles: run.profiles }, run.roles[o.id]);
+      const feedback = this.activity.lastFeedback(pid, o.id + "/t1");
+      const handoff = [
+        "人工改派",
+        run.held[o.id] || "原模型额度不足",
+        team.recovery?.[o.id]?.handoff,
+        feedback && "退回意见：" + feedback,
+        "请核对现有改动后继续。",
+      ]
+        .filter(Boolean)
+        .join("\n");
+      this.launchStep(
+        pid,
+        o,
+        { ...profile, model: request.model, effort: "" },
+        false,
+        handoff,
+        old?.cwd,
+      );
+      if (old && quota) {
+        old.dropLeadRetries();
+        this.reports.markAnswered(old);
+        this.host.persistWorkspace(old);
+      }
+      const session = this.registry.objective(pid, o.id).tasks.find((t) => t.id === "t1")!.session!;
+      this.teams.update(pid, (s) => {
+        delete s.runs[o.area].held[o.id];
+        (s.recovery ??= {})[o.id] = {
+          session,
+          previous: t.session,
+          retries: 0,
+          at: Date.now(),
+          message: "人工改派 · " + request.model,
+          handoff,
+        };
+      });
+      this.registry.changed(pid);
+      return { message: "已交给新的 " + profile.name };
+    }
     return this.collaboration.handle(pid, request);
   }
 

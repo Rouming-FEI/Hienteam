@@ -6,7 +6,7 @@ export interface WorkProps {
   ready: boolean;
   fixture: boolean;
   onSession: (id: string) => void;
-  onBoard: (projectId: string, objectiveId?: string, taskId?: string) => void;
+  onBoard: (projectId: string, objectiveId?: string, taskId?: string, decisionId?: string) => void;
 }
 
 export interface WorkItem {

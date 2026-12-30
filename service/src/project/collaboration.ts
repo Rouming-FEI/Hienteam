@@ -20,7 +20,7 @@ import { overview, livePatch, previewMerge } from "../repo/collaboration";
 
 const key = z.string().min(1);
 const text = z.string().trim().min(1).max(1500);
-export const collaborationOp = z.discriminatedUnion("op", [
+const standardOp = z.discriminatedUnion("op", [
   z.object({ op: z.literal("memory") }),
   z.object({
     op: z.literal("saveMemory"),
@@ -40,6 +40,11 @@ export const collaborationOp = z.discriminatedUnion("op", [
   z.object({ op: z.literal("recycle"), key }),
   z.object({ op: z.literal("merge"), key, version: key }),
   z.object({ op: z.literal("notify"), sessionId: key, text }),
+]);
+export const collaborationOp = z.union([
+  standardOp,
+  z.object({ op: z.literal("incidents") }),
+  z.object({ op: z.literal("takeover"), objectiveId: key, updatedAt: z.number(), model: key }),
 ]);
 export type CollaborationOp = z.infer<typeof collaborationOp>;
 export const collaborationRequest = z
@@ -199,7 +204,7 @@ export class Collaboration {
       ],
     };
   }
-  async handle(pid: string, op: CollaborationOp): Promise<CollaborationResult> {
+  async handle(pid: string, op: z.infer<typeof standardOp>): Promise<CollaborationResult> {
     const project = requireProject(this.store, pid);
     if (project.archivedAt != null) throw Error("项目已归档。");
     const root = project.root;

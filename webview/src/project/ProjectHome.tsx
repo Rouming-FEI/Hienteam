@@ -22,7 +22,7 @@ interface Props {
   snapshot: Server["snapshot"];
   fixture: boolean;
   onProject: (id: string) => void;
-  onBoard: (projectId: string, objectiveId?: string, taskId?: string) => void;
+  onBoard: (projectId: string, objectiveId?: string, taskId?: string, decisionId?: string) => void;
   onSession: (id: string) => void;
   onItem: (item: InboxItem) => void;
   onCreate: () => void;
