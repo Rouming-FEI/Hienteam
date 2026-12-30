@@ -12,6 +12,7 @@ import type { Objective } from "../state/useServer";
 import { priorityLabel } from "./boardShared";
 import { lanes, useWorkTime, type WorkItem, type WorkProps } from "./work";
 import { request, type StartedPlan } from "./usePlanDraft";
+import { TaskDetail } from "./TaskDetail";
 import { TaskEditor, type EditTask } from "./TaskEditor";
 
 export function TaskBoard({
@@ -35,6 +36,8 @@ export function TaskBoard({
 }) {
   const now = useWorkTime();
   const objectives = filter ? allObjectives.filter((o) => o.area === filter.area) : allObjectives;
+  const [detail, showDetail] = useState("");
+  const selectedItem = items.find((e) => e.objective.id + "/" + e.task.id === detail);
   const [managing, manage] = useState(false);
   const [query, setQuery] = useState("");
   const [mobileLane, setMobileLane] = useState("");
@@ -110,6 +113,13 @@ export function TaskBoard({
     );
   return (
     <section className="task-board" aria-label="项目任务">
+      {selectedItem && (
+        <TaskDetail
+          {...{ project, team, onBoard, onSession, ready, fixture }}
+          item={selectedItem}
+          close={() => showDetail("")}
+        />
+      )}
       {error && (
         <span className="dispatch-error" role="alert">
           {error}
@@ -359,7 +369,12 @@ export function TaskBoard({
                           {priorityLabel[o.priority]}
                         </span>
                       </div>
-                      <button type="button" className="task-title" disabled={!ready} onClick={open}>
+                      <button
+                        type="button"
+                        className="task-title"
+                        disabled={!ready}
+                        onClick={() => showDetail(o.id + "/" + t.id)}
+                      >
                         {t.text}
                       </button>
                       {blocked && (

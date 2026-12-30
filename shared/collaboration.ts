@@ -150,7 +150,20 @@ export interface Incident {
   session?: string;
   canReplace?: boolean;
 }
+export type TaskRound = import("./review").DeliveryPreview & {
+  feedback?: string;
+  pending?: boolean;
+};
+export interface TaskHistory {
+  events: ProjectEvent[];
+  metrics?: TaskMetric;
+  usage: ResourceUsage[];
+  rounds: TaskRound[];
+  patch?: Patch;
+  warning?: string;
+}
 export interface CollaborationResult {
+  task?: TaskHistory;
   incidents?: Incident[];
   models?: { id: string; label: string }[];
   timeline?: ProjectEvent[];

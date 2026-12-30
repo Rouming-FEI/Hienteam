@@ -177,6 +177,29 @@ export class ReviewService {
       delivery: captureDelivery(target.cwd, delivery),
     });
   }
+  private roundsFile(pid: string, oid: string, tid: string) {
+    return path.join(this.dir, "rounds-" + hash([pid, oid, tid]) + ".json");
+  }
+  rounds(pid: string, oid: string, tid: string, current?: ReviewTarget) {
+    const file = this.roundsFile(pid, oid, tid);
+    const rows: import("../../../shared/collaboration").TaskRound[] = fs.existsSync(file)
+      ? JSON.parse(fs.readFileSync(file, "utf8"))
+      : [];
+    if (current) {
+      const info = this.read(this.key(current));
+      if (!info.decision)
+        rows.unshift({
+          pending: true,
+          at: current.updatedAt,
+          report: info.report,
+          delivery: info.delivery,
+          results: info.results ?? [],
+          automatic: false,
+          ai: this.automation?.progress(current)?.ai,
+        });
+    }
+    return rows;
+  }
   failedChecks(target: ReviewTarget) {
     return (this.read(this.key(target)).results ?? [])
       .filter((c) => c.state !== "passed" && c.state !== "running")
@@ -532,6 +555,24 @@ export class ReviewService {
       info.decision = previous;
       this.store(target, info);
       throw e;
+    }
+    // Never roll back a delivered decision if its secondary audit copy failed.
+    try {
+      const { projectId: pid, objectiveId: oid, taskId: tid } = target;
+      this.write(this.roundsFile(pid, oid, tid), [
+        {
+          at: info.decision.at,
+          automatic,
+          feedback: info.decision.feedback,
+          delivery: info.delivery,
+          report: info.report,
+          results: info.results ?? [],
+          ai: progress?.ai,
+        },
+        ...this.rounds(pid, oid, tid),
+      ]);
+    } catch {
+      console.error("[review] Could not archive review round", target.taskId);
     }
   }
 }

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import type { ProjectEvent } from "../../../shared/collaboration";
 import type { ProjectTeam } from "../../../shared/teams";
@@ -25,6 +26,31 @@ export class Timeline {
     const entries = JSON.parse(fs.readFileSync(file, "utf8")) as ProjectEvent[];
     if (!Array.isArray(entries)) throw Error("项目动态读取失败。");
     return entries;
+  }
+  private taskFile(pid: string, id: string, tid: string) {
+    return (
+      this.file(pid) +
+      "." +
+      createHash("sha256")
+        .update(id + "/" + tid)
+        .digest("hex") +
+      ".jsonl"
+    );
+  }
+  history(pid: string, id: string, tid: string) {
+    const file = this.taskFile(pid, id, tid);
+    const older: ProjectEvent[] = fs.existsSync(file)
+      ? fs
+          .readFileSync(file, "utf8")
+          .trim()
+          .split("\n")
+          .filter(Boolean)
+          .map((line) => JSON.parse(line) as ProjectEvent)
+      : [];
+    const events = this.read(pid).filter((e) => e.objectiveId === id && e.taskId === tid);
+    return Array.from(new Map([...events, ...older].map((e) => [e.id, e])).values()).sort(
+      (a, b) => b.id - a.id,
+    );
   }
   version(pid: string) {
     if (!this.versions.has(pid)) {
@@ -55,6 +81,10 @@ export class Timeline {
       save(this.file(pid), entries.slice(0, 1200));
       this.versions.set(pid, id);
       if (publish) this.registry.publish(pid);
+      for (const e of entries.slice(0, events.length).reverse()) {
+        if (e.objectiveId && e.taskId)
+          fs.appendFileSync(this.taskFile(pid, e.objectiveId, e.taskId), JSON.stringify(e) + "\n");
+      }
     } catch {
       console.error("[timeline] Could not record project activity", pid);
     }
@@ -159,7 +189,11 @@ export class Timeline {
             : r.warnedAt && r.warnedAt !== old?.warnedAt
               ? "stalled"
               : "retry";
-        changes.push({ ...this.locate(pid, id + "/t1"), kind, detail: r.message });
+        changes.push({
+          ...this.locate(pid, id + "/t1"),
+          kind,
+          detail: kind === "reassigned" && r.handoff ? r.message + " · " + r.handoff : r.message,
+        });
       }
       for (const [id, a] of Object.entries(next.assistance ?? {})) {
         const old = prev?.assistance?.[id];

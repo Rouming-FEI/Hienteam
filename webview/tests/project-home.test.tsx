@@ -2303,3 +2303,41 @@ it("groups incidents and routes failed decisions back to their receipt", async (
   await screen.findByText("投递异常样本");
   expect(button("核对通知")).toBeTruthy();
 });
+
+it("opens a task history with review feedback and measured usage", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            action: "collaboration",
+            task: {
+              events: [],
+              rounds: [{ at: 123, feedback: "补测过期验证码", results: [] }],
+              usage: [
+                {
+                  input: 20,
+                  output: 18,
+                  durationMs: 500,
+                  tools: 1,
+                  retries: 0,
+                  role: "QA",
+                  model: "Test",
+                },
+              ],
+            },
+          }),
+        ),
+      ),
+    ),
+  );
+  boot();
+  click("任务看板");
+  fireEvent.click(document.querySelector(".task-title")!);
+  const page = await screen.findByRole("dialog", { name: "任务详情" });
+  expect(await within(page).findByText(/补测过期验证码/)).toBeTruthy();
+  expect(page.textContent).toContain("38 Token");
+  fireEvent.click(within(page).getByRole("button", { name: "关闭详情" }));
+  expect(screen.queryByRole("dialog", { name: "任务详情" })).toBeNull();
+});

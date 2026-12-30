@@ -470,6 +470,12 @@ it("replacement should receive the rework note", async () => {
   const next = h.workers()[1];
   expect(next).toBeDefined();
   expect(h.session(next).sent[0]).toContain(feedback);
+  const dossier = (
+    await h.manager.collaborate(h.project.id, { op: "task", objectiveId: h.oid, taskId: "t1" })
+  ).task!;
+  expect(dossier.rounds[0]).toMatchObject({ feedback, report: "ok" });
+  expect(dossier.events.some((e) => e.kind === "rework" && e.detail === feedback)).toBe(true);
+  expect(dossier.metrics?.reworks).toBe(1);
 });
 
 it("surfaces a held step and lets a developer choose a fresh worker exactly once", async () => {

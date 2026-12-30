@@ -1,4 +1,5 @@
 import type { CollaborationResult } from "../../../shared/collaboration";
+import { snapshot } from "../repo/review";
 import { incidents } from "./incidents";
 import { Coordination } from "./coordination";
 import { ProjectQuality } from "./quality";
@@ -291,6 +292,58 @@ export class ProjectManager {
   async collaborate(pid: string, request: CollaborationOp): Promise<CollaborationResult> {
     const p = this.require(pid);
     if (p.archivedAt != null) throw Error("项目已归档。");
+    if (request.op === "task") {
+      const { objectiveId, taskId } = request;
+      const o = this.registry.objective(pid, objectiveId);
+      const t = o.tasks.find((x) => x.id === taskId);
+      if (!t || o.archived) throw Error("任务已移除。");
+      const key = objectiveId + "/" + taskId;
+      const metrics = this.activity.metrics(pid, [o]);
+      const current =
+        t.state === "review"
+          ? this.reviewTarget({ projectId: pid, objectiveId, taskId, updatedAt: o.updatedAt })
+          : undefined;
+      const rounds = this.reviews.rounds(pid, objectiveId, taskId, current);
+      const task: import("../../../shared/collaboration").TaskHistory = {
+        metrics: metrics.tasks.find((row) => row.key === key),
+        usage: metrics.resources?.filter((row) => row.key === key) ?? [],
+        events: this.activity.timeline.history(pid, objectiveId, taskId),
+        rounds,
+      };
+      const tree = this.teams.get(pid)?.trees?.[key];
+      if (t.state === "done" || tree?.phase === "pending") {
+        if (!rounds.length && this.activity.summaries(pid, [o]).get(key)?.receipt) {
+          try {
+            rounds.push(this.activity.preview(pid, [o], key));
+          } catch {
+            task.warning = "旧任务没有完整验收记录。";
+          }
+        }
+        if (this.activity.accepted(pid, [o]).some((e) => e.key === key))
+          task.patch = (await this.collaboration.handle(pid, { op: "diff", key })).patch;
+      } else if (t.session) {
+        const cwd = tree?.cwd ?? this.host.workspace(t.session)?.cwd;
+        if (cwd)
+          try {
+            const s = await snapshot(
+              p.root,
+              cwd,
+              tree?.base ?? this.activity.baseline(pid, key, cwd),
+            );
+            task.patch = {
+              title: t.text,
+              head: s.head,
+              branch: s.branch,
+              diff: s.diff,
+              truncated: s.truncated,
+            };
+            if (!tree) task.warning = "共享目录的实时差异可能包含其他任务的修改。";
+          } catch {
+            task.warning = "当前目录无法读取 Git 差异。";
+          }
+      }
+      return { task };
+    }
     if (request.op === "incidents")
       return {
         models: teamModels(this.workerModels()),
