@@ -24,6 +24,7 @@ type Entry = TaskMetric & {
   revision?: string;
   preview?: string;
   summary?: string;
+  returns?: { at: number; feedback: string }[];
   change?: Pick<AcceptedChange, "head" | "branch" | "dirty">;
 };
 export type Receipt = AcceptedChange & { tree: Tree; target?: string };
@@ -101,12 +102,15 @@ export class Activity {
   track(pid: string, before: Objective | undefined, next: Objective, report?: string) {
     this.timeline.objective(pid, before, next, this.teams.get(pid), report);
     try {
-      this.record(pid, before, next);
+      this.record(pid, before, next, report);
     } catch {
       console.error("[activity] Could not record task transition", next.id);
     }
   }
-  private record(pid: string, before: Objective | undefined, next: Objective) {
+  lastFeedback(pid: string, key: string) {
+    return this.ledger(pid)[key]?.returns?.at(-1)?.feedback;
+  }
+  private record(pid: string, before: Objective | undefined, next: Objective, report?: string) {
     const now = Date.now();
     let records: Ledger | undefined;
     for (const t of next.tasks) {
@@ -136,7 +140,10 @@ export class Activity {
       closeInterval(entry, now);
       if (t.state === "doing") {
         entry.runningSince = now;
-        if (prev?.state === "review") entry.reworks++;
+        if (prev?.state === "review") {
+          entry.reworks++;
+          if (report) (entry.returns ??= []).push({ at: now, feedback: report });
+        }
         Object.assign(entry, this.owner(pid, t.session, next, t.id));
         this.pin(pid, entry);
       }

@@ -106,7 +106,7 @@ export class Timeline {
           changes.push({
             ...this.task(next, t.id),
             kind,
-            detail: kind === "submitted" ? report : undefined,
+            detail: kind === "submitted" || kind === "rework" ? report : undefined,
           });
       }
       for (const d of next.decisions) {

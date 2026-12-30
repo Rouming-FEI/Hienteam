@@ -19,6 +19,7 @@ import type { Timeline } from "./timeline";
 import type { WorkerScheduler } from "./worker-scheduler";
 
 type Hooks = {
+  feedback: (pid: string, o: Objective) => string | undefined;
   replace: (pid: string, o: Objective, profile: WorkerRole, handoff: string, cwd?: string) => void;
   hold: (pid: string, o: Objective, reason: string) => void;
   stopConsultant: (w: Workspace) => void;
@@ -74,13 +75,10 @@ export class Coordination {
     const policy = team?.config.coordination;
     const project = this.store.get(pid);
     if (!project || project.archivedAt != null || !team || !policy?.enabled) return;
-    let o: Objective | undefined;
-    for (const candidate of this.registry.objectives(pid)) {
-      if (owner(candidate) !== w.id) continue;
-      if (o) return;
-      o = candidate;
-    }
-    if (!o || !automaticStep(team, o)) return;
+    const assignment = this.registry.board(pid).assignment(w.id);
+    if (!assignment || assignment === "shared" || assignment.task.id !== "t1") return;
+    const o = assignment.objective;
+    if (!automaticStep(team, o)) return;
     const paused = team.paused || !!team.runs[o.area].state;
     return { pid, link, team, policy, o, paused };
   }
@@ -346,9 +344,11 @@ export class Coordination {
           .read(pid)
           .find((e) => e.kind === "report" && e.objectiveId === o.id && e.sessionId === w.id);
         const help = team.assistance?.[o.id];
+        const feedback = this.hooks.feedback(pid, o);
         const handoff = [
           "交接摘要 · " + w.name,
           "交接原因：" + problem,
+          feedback && "最近一次退回意见：" + feedback,
           progress?.detail && "最近进展：" + progress.detail,
           help?.session === w.id && help.state === "answered" && help.role + "建议：" + help.answer,
           !explicit && reply?.content && "上次回复：" + brief(reply.content),
@@ -402,8 +402,10 @@ export class Coordination {
       const recent = this.timeline
         .read(pid)
         .find((e) => e.kind === "report" && e.objectiveId === o.id && e.sessionId === id);
+      const feedback = this.hooks.feedback(pid, o);
       const handoff = [
         "交接摘要 · 服务重启后原会话缺失。",
+        feedback && "最近一次退回意见：" + feedback,
         recent?.detail,
         "先核对已有改动，继续剩余任务。",
       ]

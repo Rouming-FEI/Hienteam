@@ -432,3 +432,42 @@ it("preserves a user question and never retries a failed user follow-up", async 
   expect(h.session(h.worker).sent).toHaveLength(2);
   expect(h.workers()).toHaveLength(1);
 });
+
+it("ordinary t2 failure must not hand off the unrelated automatic step", async () => {
+  const h = await scenario({ retries: 0 });
+  h.session(h.worker).emit("event", { kind: "text_delta", content: "Which login method?" });
+  h.endTurn(h.worker);
+  await tick();
+  await withTask(h.call, h.lead);
+  await h.call(h.lead, "add_items", { objective_id: "core/modules", tasks: ["ordinary step two"] });
+  const ordinary = () => h.objectives().find((o) => o.id === "core/modules")!;
+  h.send({
+    action: "assign",
+    objectiveId: ordinary().id,
+    taskId: "t2",
+    sessionId: h.worker.id,
+    updatedAt: ordinary().updatedAt,
+  });
+  expect(h.session(h.worker).sent.at(-1)).toContain("ordinary step two");
+  await h.fail(h.worker, "ordinary failure");
+  expect(h.objective().tasks[0]).toMatchObject({ session: h.worker.id, state: "doing" });
+});
+it("replacement should receive the rework note", async () => {
+  const h = await scenario({ retries: 0 });
+  await h.call(h.worker, "finish_task", { summary: "ok", objective_id: h.oid, task_id: "t1" });
+  h.endTurn(h.worker);
+  const loc = {
+    projectId: h.project.id,
+    objectiveId: h.oid,
+    taskId: "t1",
+    updatedAt: h.objective().updatedAt,
+  };
+  const { version } = await h.manager.reviews.handle({ ...loc, action: "inspect" });
+  const feedback = "Verify expired code R204";
+  await h.manager.reviews.handle({ ...loc, action: "return", version: version!, feedback });
+  expect(h.session(h.worker).sent.at(-1)).toContain(feedback);
+  await h.fail();
+  const next = h.workers()[1];
+  expect(next).toBeDefined();
+  expect(h.session(next).sent[0]).toContain(feedback);
+});

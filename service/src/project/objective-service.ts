@@ -56,7 +56,7 @@ export class ObjectiveService {
 
   // The board must be assigned before delivery. Publish only the final state,
   // so a rollback keeps the original review attempt and contributes no work.
-  private pending?: { pid: string; initial: Objective; last?: Objective };
+  private pending?: { pid: string; initial: Objective; last?: Objective; report?: string };
   onDelivery(pid: string, initial: Objective, deliver: () => void) {
     const parent = this.pending;
     const transaction: NonNullable<typeof this.pending> = { pid, initial };
@@ -66,7 +66,7 @@ export class ObjectiveService {
     } finally {
       this.pending = parent;
       if (transaction.last) {
-        this.record(pid, initial, transaction.last);
+        this.record(pid, initial, transaction.last, transaction.report);
         this.registry.changed(pid);
       }
     }
@@ -85,6 +85,7 @@ export class ObjectiveService {
     this.registry.board(pid).write(next);
     if (this.pending?.pid === pid && this.pending.initial.id === next.id) {
       this.pending.last = next;
+      this.pending.report = report;
       return false;
     }
     this.record(pid, before, next, report);

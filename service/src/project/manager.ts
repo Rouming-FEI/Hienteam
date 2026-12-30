@@ -167,6 +167,7 @@ export class ProjectManager {
       this.scheduler,
       timeline,
       {
+        feedback: (pid, o) => activity.lastFeedback(pid, o.id + "/t1"),
         checkTree: (pid, o, w) => this.checkTree(pid, o, "t1", w.cwd),
         replace: (pid, o, r, handoff, cwd) => this.launchStep(pid, o, r, false, handoff, cwd),
         hold: (pid, o, reason) => {
@@ -212,10 +213,14 @@ export class ProjectManager {
         if (worker) this.dispatch.checkAssignment(projectId, objective, taskId, true);
         const state = request.action === "accept" ? ("done" as const) : ("doing" as const);
         const saveDecision = () =>
-          this.objectives.saveObjective(projectId, {
-            ...objective,
-            tasks: objective.tasks.map((t) => (t.id === taskId ? { ...t, state } : t)),
-          });
+          this.objectives.saveObjective(
+            projectId,
+            {
+              ...objective,
+              tasks: objective.tasks.map((t) => (t.id === taskId ? { ...t, state } : t)),
+            },
+            request.action === "return" ? request.feedback : undefined,
+          );
         delivery.ensureIdle(target);
         if (request.action === "accept") {
           if (target.managed) return delivery.stage(target, tree, preview);
@@ -621,7 +626,13 @@ export class ProjectManager {
     const pid = w.projectLink.projectId;
     const team = this.teams.get(pid);
     if (!team) return;
-    if (w.isQuiet && w.lastTurns().some((t) => t.replies.at(-1)?.status === "error")) {
+    // A shared session's failed turn cannot be attributed to an automatic step.
+    if (
+      !w.projectLink.unreported &&
+      w.isQuiet &&
+      w.lastTurns().some((t) => t.replies.at(-1)?.status === "error") &&
+      this.registry.board(pid).assignment(w.id) !== "shared"
+    ) {
       this.objectives.rewrite(
         pid,
         (o) =>
