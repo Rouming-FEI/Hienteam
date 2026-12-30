@@ -183,7 +183,9 @@ export class ReviewService {
   rounds(pid: string, oid: string, tid: string, current?: ReviewTarget) {
     const file = this.roundsFile(pid, oid, tid);
     const rows: import("../../../shared/collaboration").TaskRound[] = fs.existsSync(file)
-      ? JSON.parse(fs.readFileSync(file, "utf8"))
+      ? (JSON.parse(
+          fs.readFileSync(file, "utf8"),
+        ) as import("../../../shared/collaboration").TaskRound[])
       : [];
     if (current) {
       const info = this.read(this.key(current));

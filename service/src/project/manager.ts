@@ -1,6 +1,6 @@
 import type { CollaborationResult } from "../../../shared/collaboration";
 import { snapshot } from "../repo/review";
-import { incidents } from "./incidents";
+import { incidents, transferableRetry } from "./incidents";
 import { Discussions } from "./discussions";
 import { Leadership } from "./leadership";
 import { Coordination } from "./coordination";
@@ -418,6 +418,8 @@ export class ProjectManager {
       if (
         old &&
         (!old.isIdle ||
+          (quota ? !transferableRetry(old) : !old.isQuiet) ||
+          old.projectLink?.unreported ||
           old.projectLink?.projectId !== pid ||
           old.agents.size !== 1 ||
           this.registry.board(pid).assignment(old.id) === "shared")

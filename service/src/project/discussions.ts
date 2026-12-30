@@ -216,7 +216,7 @@ export class Discussions {
     }
     return t;
   }
-  async handle(pid: string, op: z.infer<typeof discussionOp>): Promise<CollaborationResult> {
+  handle(pid: string, op: z.infer<typeof discussionOp>): CollaborationResult {
     if (op.command) this.run(pid, op.command);
     return {
       threads: this.list(pid),
@@ -232,7 +232,8 @@ export class Discussions {
     const link = w.projectLink!;
     if (link.isolated || link.unreported) return base;
     const pid = link.projectId;
-    const execute = async (c: z.infer<typeof command>) => JSON.stringify(this.run(pid, c, w));
+    const execute = (c: z.infer<typeof command>) =>
+      Promise.resolve().then(() => JSON.stringify(this.run(pid, c, w)));
     const invite = z.object({ id: key, sessionId: key });
     return {
       ...base,
@@ -246,15 +247,16 @@ export class Discussions {
           description:
             "Read discussion threads and task IDs for this project, optionally by discussion id.",
           shape: { id: key.optional() },
-          handler: async (a) => {
-            this.author(pid, w);
-            const list = this.list(pid);
-            return JSON.stringify(
-              a.id
-                ? (list.find((t) => t.id === a.id) ?? null)
-                : list.slice(0, 20).map((t) => ({ ...t, posts: t.posts.slice(-3) })),
-            );
-          },
+          handler: (a) =>
+            Promise.resolve().then(() => {
+              this.author(pid, w);
+              const list = this.list(pid);
+              return JSON.stringify(
+                a.id
+                  ? (list.find((t) => t.id === a.id) ?? null)
+                  : list.slice(0, 20).map((t) => ({ ...t, posts: t.posts.slice(-3) })),
+              );
+            }),
         },
         {
           name: "open_task_discussion",

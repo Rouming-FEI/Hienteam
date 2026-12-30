@@ -1,8 +1,23 @@
 import type { CollaborationResult, Incident, ProjectEvent } from "../../../shared/collaboration";
 import type { ProjectTeam } from "../../../shared/teams";
+import type { Workspace } from "../workspace/workspace";
 import type { ProjectHost } from "./project-host";
 import type { ReviewService } from "./review";
 import type { Objective } from "./objectives";
+
+export function transferableRetry(w: Workspace) {
+  const agent = w.resolveAgent();
+  if (
+    !agent?.retryPending ||
+    agent.retryTaskIds ||
+    !w.isIdle ||
+    w.agents.size !== 1 ||
+    w.agentInfo(agent).state !== "idle"
+  )
+    return false;
+  const from = w.messages.find((m) => m.id === agent.input?.id)?.from?.role;
+  return from === "lead" || from === "panel";
+}
 
 // Only inspect pending merges on explicit visits. A failed preview must not hide other incidents.
 export async function incidents(
@@ -56,8 +71,9 @@ export async function incidents(
           rows.push({
             ...item,
             kind: "额度不足",
-            detail: w.name + " · 等待原模型恢复",
-            canReplace,
+            detail:
+              w.name + (transferableRetry(w) ? " · 等待原模型恢复" : " · 请在原会话处理自动重试"),
+            canReplace: canReplace && transferableRetry(w),
           });
         if (
           run &&

@@ -1,3 +1,4 @@
+import type { Discussion } from "../../../shared/discussions";
 import { afterEach, expect, it, vi } from "vitest";
 import { setupProjects, tick, withTask } from "./projectHarness";
 import { taskRequest } from "../../src/project/task-board";
@@ -576,7 +577,7 @@ it("lead inspection applies an approved Lead role adjustment only to unstarted s
     text: "联调",
     reason: "需要同时验证两个端",
   };
-  const suggestion = JSON.parse(await h.call(h.lead, "propose_plan_change", a));
+  const suggestion = JSON.parse(await h.call(h.lead, "propose_plan_change", a)) as { id: string };
   expect(h.team().runs["plan-abcdefgh"].roles[a.objective_id]).toBe("后端开发");
   await h.manager.collaborate(h.project.id, {
     op: "resolveProposal",
@@ -611,10 +612,11 @@ it("lead inspection timer only runs after opt-in and respects the inspection cad
   }
 });
 
+const parseDiscussion = (value: string) => JSON.parse(value) as Discussion;
 it("team discussions consult two roles sequentially and keep the replies on the task", async () => {
   const h = await scenario();
   const pid = h.project.id;
-  const thread = JSON.parse(
+  const thread = parseDiscussion(
     await h.call(h.worker, "open_task_discussion", {
       objectiveId: h.oid,
       taskId: "t1",
@@ -654,7 +656,7 @@ it("team discussions record peer replies, save a pinned API contract and propose
   const h = await scenario({}, true);
   const pid = h.project.id;
   const peer = h.workers()[1];
-  const thread = JSON.parse(
+  const thread = parseDiscussion(
     await h.call(h.worker, "open_task_discussion", {
       objectiveId: h.oid,
       taskId: "t1",
@@ -662,12 +664,12 @@ it("team discussions record peer replies, save a pinned API contract and propose
       body: "请求字段应如何命名？",
     }),
   );
-  const reply = JSON.parse(
+  const reply = parseDiscussion(
     await h.call(peer, "reply_task_discussion", { id: thread.id, body: "统一为 user_id" }),
   );
-  expect(reply.posts.at(-1).author).toContain("后端开发");
+  expect(reply.posts.at(-1)!.author).toContain("后端开发");
   expect(await h.call(h.lead, "read_team_discussions", {})).toContain("统一为 user_id");
-  const delegated = JSON.parse(
+  const delegated = parseDiscussion(
     await h.call(peer, "propose_subtask", {
       id: thread.id,
       role: "测试工程师",
@@ -684,12 +686,12 @@ it("team discussions record peer replies, save a pinned API contract and propose
     action: "conclude" as const,
     id: thread.id,
     body: "登录参数使用 user_id",
-    last: delegated.posts.at(-1).id,
+    last: delegated.posts.at(-1)!.id,
   };
   await expect(
     h.manager.collaborate(pid, {
       op: "discussions",
-      command: { ...pin, last: reply.posts.at(-1).id },
+      command: { ...pin, last: reply.posts.at(-1)!.id },
     }),
   ).rejects.toThrow(/变化/);
   await h.manager.collaborate(pid, { op: "discussions", command: pin });
@@ -701,4 +703,58 @@ it("team discussions record peer replies, save a pinned API contract and propose
   await expect(
     h.call(h.worker, "reply_task_discussion", { id: thread.id, body: "还没完" }),
   ).rejects.toThrow(/结论/);
+});
+
+it("keeps user-requested quota retries out of automatic model takeover", async () => {
+  const h = await scenario();
+  h.endTurn(h.worker);
+  await h.worker.sendMessage("继续修改注册逻辑");
+  const agent = h.worker.resolveAgent()!;
+  h.worker.pauseAgent(agent.info.id, Date.now() + 600000, true);
+  await h.fail(h.worker, "usage limit");
+  expect(agent.retryPending).toBe(true);
+  await expect(
+    h.manager.collaborate(h.project.id, {
+      op: "takeover",
+      objectiveId: h.oid,
+      updatedAt: h.objective().updatedAt,
+      model: agent.info.model,
+    }),
+  ).rejects.toThrow(/会话/);
+  expect(h.workers()).toHaveLength(1);
+  expect(
+    (await h.manager.collaborate(h.project.id, { op: "incidents" })).incidents![0].canReplace,
+  ).toBe(false);
+});
+it("lead inspection reports a new dispatch block even without an objective write", async () => {
+  const h = await scenario();
+  const pid = h.project.id;
+  await h.manager.collaborate(pid, { op: "managePolicy", mode: "assisted", minutes: 5 });
+  await h.manager.collaborate(pid, { op: "inspectProject" });
+  h.endTurn(h.lead);
+  h.team().runs["plan-abcdefgh"].held["plan-abcdefgh/t2"] = "模型暂不可用";
+  await h.manager.collaborate(pid, { op: "inspectProject" });
+  expect(h.session(h.lead).sent.at(-1)).toContain("模型暂不可用");
+});
+it("resubmits a previously dismissed explicit subtask proposal", async () => {
+  const h = await scenario();
+  const pid = h.project.id;
+  const command = {
+    action: "open" as const,
+    topic: "测试补充" as const,
+    objectiveId: h.oid,
+    taskId: "t1",
+    body: "补测验证码",
+  };
+  const t = (await h.manager.collaborate(pid, { op: "discussions", command })).threads![0];
+  const add = () =>
+    h.manager.collaborate(pid, {
+      op: "discussions",
+      command: { action: "delegate", id: t.id, role: "测试工程师", text: "测试验证码" },
+    });
+  const first = (await add()).threads![0].proposals![0];
+  await h.manager.collaborate(pid, { op: "resolveProposal", id: first, apply: false });
+  await add();
+  const data = (await h.manager.collaborate(pid, { op: "management" })).management!;
+  expect(data.proposals.filter((p) => p.state === "pending")).toHaveLength(1);
 });

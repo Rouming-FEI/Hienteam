@@ -125,6 +125,7 @@ export class Leadership {
   ) {
     const duplicate = data.proposals.find(
       (p) =>
+        (p.state === "pending" || input.kind === "verify") &&
         p.area === live.area &&
         p.basis === live.basis &&
         p.kind === input.kind &&
@@ -297,7 +298,7 @@ export class Leadership {
       const report: Inspection = { at: Date.now(), summary, findings, lead: "手动巡检" };
       if (data.mode !== "manual" && !team?.paused && active.length) {
         const signature = JSON.stringify([
-          active.map((o) => [o.id, o.updatedAt]),
+          active.map((o) => [o.id, o.updatedAt, team?.runs[o.area]?.held[o.id]]),
           overlaps,
           decisions,
         ]);
@@ -347,40 +348,42 @@ export class Leadership {
           description:
             "Read project inspections, unresolved decisions, active plans and role names.",
           shape: {},
-          handler: async () => {
-            check();
-            const team = this.teams.get(pid);
-            const all = this.registry.objectives(pid);
-            const data = this.current(pid);
-            return JSON.stringify({
-              ...data,
-              reports: data.reports.slice(0, 2),
-              proposals: data.proposals.filter((p) => p.state === "pending"),
-              plans:
-                team &&
-                Object.entries(team.runs)
-                  .filter(([, run]) => !run.state)
-                  .map(([area, run]) => ({
-                    area,
-                    roles: run.profiles.map((r) => r.name),
-                    requirement: run.requirement,
-                    steps: livePlan(area, team, all).plan.steps.map((s) => ({
-                      ...s,
-                      objective_id: area + "/" + s.id,
+          handler: () =>
+            Promise.resolve().then(() => {
+              check();
+              const team = this.teams.get(pid);
+              const all = this.registry.objectives(pid);
+              const data = this.current(pid);
+              return JSON.stringify({
+                ...data,
+                reports: data.reports.slice(0, 2),
+                proposals: data.proposals.filter((p) => p.state === "pending"),
+                plans:
+                  team &&
+                  Object.entries(team.runs)
+                    .filter(([, run]) => !run.state)
+                    .map(([area, run]) => ({
+                      area,
+                      roles: run.profiles.map((r) => r.name),
+                      requirement: run.requirement,
+                      steps: livePlan(area, team, all).plan.steps.map((s) => ({
+                        ...s,
+                        objective_id: area + "/" + s.id,
+                      })),
                     })),
-                  })),
-            });
-          },
+              });
+            }),
         },
         {
           name: "propose_plan_change",
           description:
             "Propose a dependent subtask (append), or changeRole on an unstarted step. Requires user approval.",
           shape: suggestion.shape,
-          handler: async (args) => {
-            check();
-            return JSON.stringify(this.propose(pid, "Lead", suggestion.parse(args)));
-          },
+          handler: (args) =>
+            Promise.resolve().then(() => {
+              check();
+              return JSON.stringify(this.propose(pid, "Lead", suggestion.parse(args)));
+            }),
         },
       ],
     };
