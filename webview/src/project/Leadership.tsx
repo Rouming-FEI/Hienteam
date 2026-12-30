@@ -89,8 +89,11 @@ export function Leadership(props: WorkProps) {
             <button
               className="home-button"
               disabled={disabled || !draft}
-              onClick={async () => {
-                if (draft && (await run("managePolicy", draft))) edit(undefined);
+              onClick={() => {
+                if (draft)
+                  void run("managePolicy", draft).then((ok) => {
+                    if (ok) edit(undefined);
+                  });
               }}
             >
               保存策略

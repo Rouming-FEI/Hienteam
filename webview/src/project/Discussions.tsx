@@ -82,18 +82,17 @@ export function Discussions(props: Props) {
           <button
             className="home-button"
             disabled={!item || disabled || !input.body.trim()}
-            onClick={async () => {
-              if (
-                item &&
-                (await run({
+            onClick={() => {
+              if (item)
+                void run({
                   action: "open",
                   objectiveId: item.objective.id,
                   taskId: item.task.id,
                   topic: input.topic,
                   body: input.body,
-                }))
-              )
-                edit(undefined);
+                }).then((ok) => {
+                  if (ok) edit(undefined);
+                });
             }}
           >
             发起讨论

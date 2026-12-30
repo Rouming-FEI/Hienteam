@@ -2281,7 +2281,7 @@ it("team draft after opening a second tab", async () => {
     click("团队配置");
     await Promise.resolve();
   });
-  const select = () => screen.getByLabelText("项目并发上限") as HTMLSelectElement;
+  const select = () => screen.getByLabelText<HTMLSelectElement>("项目并发上限");
   const to = select().value === "3" ? "4" : "3";
   fireEvent.change(select(), { target: { value: to } });
   expect(select().value).toBe(to);
@@ -2360,7 +2360,7 @@ it("opens a task history with review feedback and measured usage", async () => {
   expect(screen.queryByRole("dialog", { name: "任务详情" })).toBeNull();
 });
 
-it("restores the selected task filter after visiting the team and groups deliveries", async () => {
+it("restores the selected task filter after visiting the team and groups deliveries", () => {
   boot();
   expect(
     within(screen.getByRole("navigation", { name: "项目视图" })).getAllByRole("button"),
@@ -2372,7 +2372,7 @@ it("restores the selected task filter after visiting the team and groups deliver
   click("Agent 团队");
   click("任务管理");
   expect(document.querySelector(".task-stack")!.scrollTop).toBe(92);
-  expect((screen.getByLabelText("搜索任务") as HTMLInputElement).value).toBe("原子落盘");
+  expect(screen.getByLabelText<HTMLInputElement>("搜索任务").value).toBe("原子落盘");
   click("交付中心");
   expect(screen.getByRole("region", { name: "交付列表" }).textContent).toContain("原子落盘");
 });
@@ -2445,9 +2445,9 @@ it("team discussion publishes a task question and pins a conclusion after readin
   fireEvent.change(screen.getByLabelText("发起话题"), { target: { value: "提供登录示例" } });
   click("发起讨论");
   await waitFor(() =>
-    expect(calls).toContainEqual({
+    expect(calls.find((c) => c.command)).toMatchObject({
       op: "discussions",
-      command: expect.objectContaining({ action: "open", topic: "任务讨论", body: "提供登录示例" }),
+      command: { action: "open", topic: "任务讨论", body: "提供登录示例" },
     }),
   );
   const value = await screen.findByLabelText("回复或结论");
@@ -2460,4 +2460,54 @@ it("team discussion publishes a task question and pins a conclusion after readin
       command: { action: "conclude", id: "disc1", last: "msg1", body: "使用 user_id" },
     }),
   );
+});
+
+it("counts accepted code waiting for a merge separately from reviews", () => {
+  const socket = boot();
+  socket.receive({ type: "project_updated", project: overviewData() });
+  click("交付中心");
+  click("待合并 · 1");
+  expect(screen.getByRole("region", { name: "交付列表" }).textContent).toContain("登录接口");
+  expect(button("检查合并")).toBeTruthy();
+  expect(button("待验收 · 0")).toBeTruthy();
+});
+
+it("does not delete a newer discussion draft when a previous publish finishes", async () => {
+  let deliver!: (response: Response) => void;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string, opts: RequestInit) => {
+      if (url === "./api/tasks" && String(opts.body).includes('"command"'))
+        return new Promise<Response>((done) => {
+          deliver = done;
+        });
+      return Promise.resolve(
+        new Response(JSON.stringify({ action: "collaboration", threads: [] })),
+      );
+    }),
+  );
+  boot();
+  click("Agent 团队");
+  click("团队讨论");
+  const field = () => screen.getByLabelText<HTMLTextAreaElement>("发起话题");
+  fireEvent.change(field(), { target: { value: "第一条" } });
+  click("发起讨论");
+  click("Agent 状态");
+  click("团队讨论");
+  fireEvent.change(field(), { target: { value: "第二条" } });
+  await act(async () => {
+    deliver(new Response(JSON.stringify({ action: "collaboration", threads: [] })));
+    await Promise.resolve();
+  });
+  click("Agent 状态");
+  click("团队讨论");
+  expect(field().value).toBe("第二条");
+});
+it("prefers today when reopening a dated report from the overview", () => {
+  boot();
+  click(/今日交付/);
+  click("本周");
+  click("项目概览");
+  click(/今日交付/);
+  expect(button("今天").getAttribute("aria-pressed")).toBe("true");
 });

@@ -119,13 +119,15 @@ export function ProjectHistory({
 }: Links & { history: HistoryData; now: number; data: Overview; initial?: Period }) {
   const [chosen, choose] = useProjectValue<Period | undefined>(
     props.project.id,
-    "period-" + initial,
+    "period",
     initial,
+    initial === undefined,
   );
   const [filter, select] = useProjectValue<keyof typeof filters>(
     props.project.id,
-    "events-" + initial,
+    "events",
     "all",
+    initial === undefined,
   );
   const [limit, show] = useState(30);
   const [copy, setCopy] = useState("");

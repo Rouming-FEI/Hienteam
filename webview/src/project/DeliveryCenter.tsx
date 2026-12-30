@@ -13,7 +13,7 @@ export function DeliveryCenter({ items, ...props }: WorkProps & { items: WorkIte
       const id = objective.id + "/" + task.id;
       const tree = project.team?.trees?.[id];
       const status =
-        task.state === "review" ? "待验收" : tree?.phase === "pending" ? "待合并" : "已交付";
+        tree?.phase === "pending" ? "待合并" : task.state === "review" ? "待验收" : "已交付";
       return { id, item, tree, status };
     })
     .sort((a, b) => Number(a.status === "已交付") - Number(b.status === "已交付"));

@@ -18,9 +18,9 @@ function save(key: string, value: unknown) {
 }
 
 // ProjectWork is keyed by project, and filtered boards by execution area.
-export function useProjectValue<T>(pid: string, section: string, initial: T) {
+export function useProjectValue<T>(pid: string, section: string, initial: T, restore = true) {
   const key = "work-ui:1:" + JSON.stringify([pid, section]);
-  const [value, set] = useState<T>(() => read(key, initial));
+  const [value, set] = useState<T>(() => (restore ? read(key, initial) : initial));
   useEffect(() => save(key, value), [key, value]);
   return [value, set] as const;
 }

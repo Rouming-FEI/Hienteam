@@ -32,7 +32,7 @@ export function useOperations(
   useEffect(() => {
     if (!enabled) return;
     const c = new AbortController();
-    operation(id, op, JSON.parse(payload), c.signal)
+    operation(id, op, JSON.parse(payload) as object, c.signal)
       .then((v) => {
         if (!c.signal.aborted) {
           set(v);
