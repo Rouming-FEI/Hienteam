@@ -1,3 +1,4 @@
+import { useProjectValue } from "./ViewPosition";
 import { useState } from "react";
 import { livePlan } from "../../../shared/live-plan";
 import { TaskCoordination } from "./Coordination";
@@ -39,10 +40,26 @@ export function TaskBoard({
   const [detail, showDetail] = useState("");
   const selectedItem = items.find((e) => e.objective.id + "/" + e.task.id === detail);
   const [managing, manage] = useState(false);
-  const [query, setQuery] = useState("");
-  const [mobileLane, setMobileLane] = useState("");
-  const [goal, setGoal] = useState("");
-  const [owner, setOwner] = useState("");
+  const [query, setQuery] = useProjectValue(
+    project.id,
+    JSON.stringify(["tasks", filter?.area, "query"]),
+    "",
+  );
+  const [mobileLane, setMobileLane] = useProjectValue(
+    project.id,
+    JSON.stringify(["tasks", filter?.area, "mobileLane"]),
+    "",
+  );
+  const [goal, setGoal] = useProjectValue(
+    project.id,
+    JSON.stringify(["tasks", filter?.area, "goal"]),
+    "",
+  );
+  const [owner, setOwner] = useProjectValue(
+    project.id,
+    JSON.stringify(["tasks", filter?.area, "owner"]),
+    "",
+  );
   const [edit, setEdit] = useState<EditTask | null>(null);
   const sessions = new Map(team.map((w) => [w.id, w]));
   const workers = team.filter(

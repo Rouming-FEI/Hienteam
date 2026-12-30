@@ -47,7 +47,23 @@ function boot(url = "/") {
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const home = () => screen.getByRole("main", { name: "项目工作台" });
-const click = (name: string | RegExp) => fireEvent.click(button(name));
+const sections: Record<string, string> = {
+  任务看板: "任务管理",
+  执行计划: "任务管理",
+  团队配置: "Agent 团队",
+  "Agent 状态": "Agent 团队",
+  测试验收: "交付中心",
+  "Git 协作": "交付中心",
+  共享记忆: "项目设置",
+  项目动态: "项目概览",
+  异常中心: "项目概览",
+  效率统计: "项目概览",
+};
+const click = (name: string | RegExp) => {
+  if (typeof name === "string" && sections[name] && !screen.queryByRole("button", { name }))
+    fireEvent.click(button(sections[name]));
+  return fireEvent.click(button(name));
+};
 
 function collaborationApi() {
   const calls: Record<string, unknown>[] = [];
@@ -165,7 +181,7 @@ function collaborationApi() {
 it("saves, finds and explicitly removes a pinned memory in the selected project", async () => {
   const calls = collaborationApi();
   boot();
-  click("项目协作");
+  click("共享记忆");
   await screen.findByText("暂无共享记忆");
   click("新增记忆");
   fireEvent.change(screen.getByLabelText("记忆标题"), { target: { value: "接口版本" } });
@@ -223,7 +239,7 @@ it("keeps an unsaved edit on refresh after another client updates the memory", a
     }),
   );
   boot();
-  click("项目协作");
+  click("共享记忆");
   await screen.findByText("v1");
   click("编辑记忆");
   fireEvent.change(screen.getByLabelText("记忆内容"), { target: { value: "本地草稿" } });
@@ -242,7 +258,7 @@ it("keeps an unsaved edit on refresh after another client updates the memory", a
 it("shows shared paths and requires a preview and confirmation before a local merge", async () => {
   const calls = collaborationApi();
   boot();
-  click("项目协作");
+  click("共享记忆");
   click("Git 协作");
   await screen.findByText(/重叠文件/);
   click("对比差异");
@@ -260,7 +276,7 @@ it("shows shared paths and requires a preview and confirmation before a local me
 it("filters model and agent metrics by role and excludes cache reads from input totals", async () => {
   collaborationApi();
   boot();
-  click("项目协作");
+  click("共享记忆");
   click("效率统计");
   await screen.findAllByText("50%");
   expect(screen.getByText("150")).toBeTruthy();
@@ -2260,6 +2276,7 @@ it("lost reply on decision retry then reconnect", async () => {
 it("team draft after opening a second tab", async () => {
   fakeReview(() => ({}));
   boot();
+  click("Agent 团队");
   await act(async () => {
     click("团队配置");
     await Promise.resolve();
@@ -2269,6 +2286,7 @@ it("team draft after opening a second tab", async () => {
   fireEvent.change(select(), { target: { value: to } });
   expect(select().value).toBe(to);
   click("项目概览");
+  click("Agent 团队");
   await act(async () => {
     click("团队配置");
     await Promise.resolve();
@@ -2340,4 +2358,21 @@ it("opens a task history with review feedback and measured usage", async () => {
   expect(page.textContent).toContain("38 Token");
   fireEvent.click(within(page).getByRole("button", { name: "关闭详情" }));
   expect(screen.queryByRole("dialog", { name: "任务详情" })).toBeNull();
+});
+
+it("restores the selected task filter after visiting the team and groups deliveries", async () => {
+  boot();
+  expect(
+    within(screen.getByRole("navigation", { name: "项目视图" })).getAllByRole("button"),
+  ).toHaveLength(5);
+  click("任务管理");
+  fireEvent.change(screen.getByLabelText("搜索任务"), { target: { value: "原子落盘" } });
+  const list = document.querySelector(".task-stack")!;
+  fireEvent.scroll(list, { target: { scrollTop: 92 } });
+  click("Agent 团队");
+  click("任务管理");
+  expect(document.querySelector(".task-stack")!.scrollTop).toBe(92);
+  expect((screen.getByLabelText("搜索任务") as HTMLInputElement).value).toBe("原子落盘");
+  click("交付中心");
+  expect(screen.getByRole("region", { name: "交付列表" }).textContent).toContain("原子落盘");
 });

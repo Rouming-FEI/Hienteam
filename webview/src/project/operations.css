@@ -103,3 +103,55 @@
 .ops-event:last-child {
   border: none;
 }
+
+.primary-views,
+.section-views {
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 2vw, 32px);
+  flex: none;
+  padding-inline: var(--inset);
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+  scrollbar-width: thin;
+  color: var(--text-secondary);
+  font-size: var(--fs-text);
+}
+.primary-views button,
+.section-views button {
+  white-space: nowrap;
+  min-height: 46px;
+  flex: none;
+  font-weight: 600;
+  border-block: 2px solid transparent;
+}
+.primary-views button[aria-pressed="true"] {
+  color: var(--accent);
+  border-bottom-color: currentColor;
+}
+.section-views button {
+  min-height: 36px;
+  font-size: 0.93em;
+  font-weight: 500;
+}
+.section-views button[aria-pressed="true"],
+.primary-views button:hover,
+.section-views button:hover {
+  color: var(--accent);
+}
+@media (max-width: 1000px) {
+  .primary-views .icon {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  .primary-views,
+  .section-views {
+    gap: 14px;
+    font-size: 13px;
+    padding-inline: 12px;
+  }
+  .primary-views button {
+    min-height: 40px;
+  }
+}

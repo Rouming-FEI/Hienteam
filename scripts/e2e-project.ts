@@ -24,6 +24,7 @@ export async function projectJourney(page: Page, url: string) {
   await page.getByRole("dialog").getByText(outcome).first().waitFor();
   await closeBoard();
 
+  await button("任务管理").click();
   await button("任务看板").click();
   await button("新建任务").click();
   await page.getByLabel("所属目标", { exact: true }).selectOption({ label: "大屏面板布局" });

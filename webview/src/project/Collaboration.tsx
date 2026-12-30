@@ -1,3 +1,5 @@
+import { useProjectDraft } from "./useProjectDraft";
+import { useProjectValue } from "./ViewPosition";
 import { useEffect, useState } from "react";
 import {
   memoryCategories,
@@ -12,13 +14,13 @@ import { Efficiency } from "./Efficiency";
 
 const tabs = { memory: "共享记忆", git: "Git 协作", metrics: "效率统计" };
 export type Execute = (input: Record<string, unknown>) => Promise<CollaborationResult | undefined>;
-export function Collaboration(props: WorkProps) {
-  const [tab, select] = useState<keyof typeof tabs>("memory");
+export function Collaboration(props: WorkProps & { tab: keyof typeof tabs }) {
+  const { tab } = props;
   const [refresh, update] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [data, setData] = useState<CollaborationResult>();
-  const [draft, edit] = useState<Draft>();
+  const [draft, edit] = useProjectDraft<Draft>(props.project.id, "memory");
   const projectId = props.project.id;
   const enabled = props.ready && !props.fixture;
 
@@ -56,28 +58,10 @@ export function Collaboration(props: WorkProps) {
       setBusy(false);
     }
   };
-  function open(key: keyof typeof tabs) {
-    if (key === tab && data) return;
-    setData(undefined);
-    setError("");
-    select(key);
-  }
   return (
     <section className="collab" aria-label="项目协作区">
       <header className="co-head">
-        <nav aria-label="协作视图">
-          {(Object.keys(tabs) as Array<keyof typeof tabs>).map((key) => (
-            <button
-              type="button"
-              key={key}
-              disabled={busy}
-              aria-pressed={tab === key}
-              onClick={() => open(key)}
-            >
-              {tabs[key]}
-            </button>
-          ))}
-        </nav>
+        <strong>{tabs[tab]}</strong>
         <button
           type="button"
           className="home-button"
@@ -104,6 +88,7 @@ export function Collaboration(props: WorkProps) {
           !error && <p role="status">正在读取{tabs[tab]}…</p>
         ) : tab === "memory" ? (
           <Memory
+            pid={projectId}
             items={data.items ?? []}
             execute={execute}
             busy={busy}
@@ -125,20 +110,22 @@ type Draft = Pick<MemoryItem, "category" | "title" | "body" | "pinned"> & {
   version?: string;
 };
 function Memory({
+  pid,
   draft,
   edit,
   items,
   execute,
   busy,
 }: {
+  pid: string;
   draft: Draft | undefined;
   edit: (draft: Draft | undefined) => void;
   items: MemoryItem[];
   execute: Execute;
   busy: boolean;
 }) {
-  const [query, search] = useState("");
-  const [filter, choose] = useState("");
+  const [query, search] = useProjectValue(pid, "memory-search", "");
+  const [filter, choose] = useProjectValue(pid, "memory-category", "");
   const [remove, ask] = useState("");
   const latest = items.find((i) => i.id === draft?.id);
   const conflict = !!draft?.id && draft.version !== latest?.version;

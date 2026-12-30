@@ -1,3 +1,4 @@
+import { useProjectValue } from "./ViewPosition";
 import { useState, Fragment } from "react";
 import type { ProjectEvent } from "../../../shared/collaboration";
 import { copyText } from "../chat/clipboard";
@@ -116,8 +117,16 @@ export function ProjectHistory({
   data,
   ...props
 }: Links & { history: HistoryData; now: number; data: Overview; initial?: Period }) {
-  const [chosen, choose] = useState<Period | undefined>(initial);
-  const [filter, select] = useState<keyof typeof filters>("all");
+  const [chosen, choose] = useProjectValue<Period | undefined>(
+    props.project.id,
+    "period-" + initial,
+    initial,
+  );
+  const [filter, select] = useProjectValue<keyof typeof filters>(
+    props.project.id,
+    "events-" + initial,
+    "all",
+  );
   const [limit, show] = useState(30);
   const [copy, setCopy] = useState("");
   const { events, cursor } = history;

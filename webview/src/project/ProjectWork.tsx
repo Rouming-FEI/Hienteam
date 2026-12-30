@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import type { Period } from "./digest";
 import { IncidentCenter } from "./IncidentCenter";
 import { ProjectOverview } from "./ProjectOverview";
@@ -14,17 +14,48 @@ import { TeamSettings } from "./TeamSettings";
 import { AgentStatus } from "./AgentStatus";
 import type { WorkProps } from "./work";
 
-const views = [
-  { key: "overview", label: "项目概览", icon: "layers" },
-  { key: "incidents", label: "异常中心", icon: "inbox" },
-  { key: "history", label: "项目动态", icon: "inbox" },
-  { key: "tasks", label: "任务看板", icon: "board" },
-  { key: "plan", label: "执行计划", icon: "network" },
-  { key: "agents", label: "Agent 状态", icon: "activity" },
-  { key: "collab", label: "项目协作", icon: "branch" },
-  { key: "quality", label: "测试验收", icon: "checklist" },
-  { key: "team", label: "团队配置", icon: "team" },
+import { useProjectValue, ViewPosition } from "./ViewPosition";
+import { DeliveryCenter } from "./DeliveryCenter";
+import "./operations.css";
+const groups = [
+  {
+    label: "项目概览",
+    icon: "layers",
+    tabs: [
+      ["overview", "进度总览"],
+      ["history", "项目动态"],
+      ["incidents", "异常中心"],
+      ["metrics", "效率统计"],
+    ],
+  },
+  {
+    label: "任务管理",
+    icon: "board",
+    tabs: [
+      ["tasks", "任务看板"],
+      ["plan", "执行计划"],
+    ],
+  },
+  {
+    label: "Agent 团队",
+    icon: "team",
+    tabs: [
+      ["agents", "Agent 状态"],
+      ["team", "团队配置"],
+    ],
+  },
+  {
+    label: "交付中心",
+    icon: "checklist",
+    tabs: [
+      ["delivery", "交付列表"],
+      ["quality", "测试验收"],
+      ["git", "Git 协作"],
+    ],
+  },
+  { label: "项目设置", icon: "network", tabs: [["memory", "共享记忆"]] },
 ] as const;
+type View = (typeof groups)[number]["tabs"][number][0];
 
 export function ProjectWork({
   children,
@@ -32,11 +63,12 @@ export function ProjectWork({
   archived,
   ...props
 }: WorkProps & { archived: Workspace[]; children: ReactNode; pending: ReactNode }) {
-  const [{ view, filter, period }, setTab] = useState<{
-    view: (typeof views)[number]["key"];
+  const [{ view, filter, period }, setTab] = useProjectValue<{
+    view: View;
     filter?: StartedPlan;
     period?: Period;
-  }>({ view: "overview" });
+  }>(props.project.id, "tab", { view: "overview" });
+  const current = groups.find((group) => group.tabs.some(([key]) => key === view)) ?? groups[0];
   const openPlan = (plan: StartedPlan) =>
     setTab((current) => (current.view === "plan" ? { view: "tasks", filter: plan } : current));
   const draft = usePlanDraft(props.project.id, props.ready && !props.fixture, openPlan);
@@ -59,55 +91,75 @@ export function ProjectWork({
   }, [props.project.objectives]);
   return (
     <>
-      <nav className="work-views" aria-label="项目视图">
-        {views.map(({ key, icon, label }) => (
+      <nav className="primary-views" aria-label="项目视图">
+        {groups.map((group) => (
           <button
-            key={key}
             type="button"
-            aria-pressed={view === key}
+            key={group.label}
+            aria-pressed={group === current}
+            onClick={() => setTab({ view: group.tabs[0][0] })}
+          >
+            <Icon name={group.icon} />
+            {group.label}
+          </button>
+        ))}
+      </nav>
+      <nav className="section-views" aria-label={current.label + "视图"}>
+        {current.tabs.map(([key, label]) => (
+          <button
+            type="button"
+            key={key}
+            aria-pressed={key === view}
             onClick={() => setTab({ view: key })}
           >
-            <Icon name={icon} />
             {label}
           </button>
         ))}
       </nav>
-      {view === "overview" || view === "history" ? (
-        <ProjectOverview
-          {...props}
-          all={all}
-          items={items}
-          pending={pending}
-          detailed={view === "history"}
-          initial={period}
-          navigate={(view, period) => setTab({ view, period })}
-          onPlan={(filter) => setTab({ view: "tasks", filter })}
-        >
-          {children}
-        </ProjectOverview>
-      ) : view === "incidents" ? (
-        <IncidentCenter {...props} items={items} />
-      ) : view === "collab" ? (
-        <Collaboration key={props.project.id} {...props} />
-      ) : view === "quality" ? (
-        <QualitySettings key={props.project.id} {...props} items={items} />
-      ) : view === "team" ? (
-        <TeamSettings {...props} />
-      ) : view === "plan" ? (
-        <ExecutionPlanner {...props} objectives={objectives} draft={draft} onStarted={openPlan} />
-      ) : view === "tasks" ? (
-        <TaskBoard
-          {...props}
-          filter={filter}
-          dependencies={all}
-          clearFilter={() => setTab({ view: "tasks" })}
-          team={[...props.team, ...archived]}
-          objectives={objectives}
-          items={items}
-        />
-      ) : (
-        <AgentStatus {...props} items={items} />
-      )}
+      <ViewPosition
+        key={view === "history" ? "overview" : view}
+        scope={JSON.stringify([props.project.id, view, filter?.area])}
+      >
+        {view === "overview" || view === "history" ? (
+          <ProjectOverview
+            {...props}
+            all={all}
+            items={items}
+            pending={pending}
+            detailed={view === "history"}
+            initial={period}
+            navigate={(view, period) => setTab({ view, period })}
+            onPlan={(filter) => setTab({ view: "tasks", filter })}
+          >
+            {children}
+          </ProjectOverview>
+        ) : view === "incidents" ? (
+          <IncidentCenter {...props} items={items} />
+        ) : view === "delivery" ? (
+          <DeliveryCenter {...props} items={items} />
+        ) : view === "memory" || view === "metrics" || view === "git" ? (
+          <Collaboration tab={view} {...props} />
+        ) : view === "quality" ? (
+          <QualitySettings key={props.project.id} {...props} items={items} />
+        ) : view === "team" ? (
+          <TeamSettings {...props} />
+        ) : view === "plan" ? (
+          <ExecutionPlanner {...props} objectives={objectives} draft={draft} onStarted={openPlan} />
+        ) : view === "tasks" ? (
+          <TaskBoard
+            key={filter?.area ?? ""}
+            {...props}
+            filter={filter}
+            dependencies={all}
+            clearFilter={() => setTab({ view: "tasks" })}
+            team={[...props.team, ...archived]}
+            objectives={objectives}
+            items={items}
+          />
+        ) : (
+          <AgentStatus {...props} items={items} />
+        )}
+      </ViewPosition>
     </>
   );
 }
