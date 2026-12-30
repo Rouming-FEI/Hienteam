@@ -2376,3 +2376,54 @@ it("restores the selected task filter after visiting the team and groups deliver
   click("交付中心");
   expect(screen.getByRole("region", { name: "交付列表" }).textContent).toContain("原子落盘");
 });
+
+function operationsApi(reply: (r: Record<string, unknown>) => object) {
+  const calls: Record<string, unknown>[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string, opts: RequestInit) => {
+      if (url !== "./api/tasks" || typeof opts.body !== "string")
+        return Promise.resolve(new Response("{}"));
+      const req = (JSON.parse(opts.body) as { request: Record<string, unknown> }).request;
+      calls.push(req);
+      return Promise.resolve(
+        new Response(JSON.stringify({ action: "collaboration", ...reply(req) })),
+      );
+    }),
+  );
+  return calls;
+}
+it("changes Lead inspection policy and approves a proposed adjustment", async () => {
+  const calls = operationsApi(() => ({
+    management: {
+      mode: "manual",
+      minutes: 15,
+      reports: [],
+      decisions: [],
+      proposals: [
+        {
+          id: "fix1",
+          author: "Lead",
+          role: "测试工程师",
+          state: "pending",
+          text: "验证登录",
+          dependsOn: ["t1"],
+          reason: "遗漏回归",
+        },
+      ],
+    },
+  }));
+  boot();
+  click("项目设置");
+  click("Lead 巡检");
+  fireEvent.change(await screen.findByLabelText("管理模式"), { target: { value: "assisted" } });
+  click("保存策略");
+  await waitFor(() =>
+    expect(calls).toContainEqual({ op: "managePolicy", mode: "assisted", minutes: 15 }),
+  );
+  await waitFor(() => expect(button("采纳建议").hasAttribute("disabled")).toBe(false));
+  click("采纳建议");
+  await waitFor(() =>
+    expect(calls).toContainEqual({ op: "resolveProposal", id: "fix1", apply: true }),
+  );
+});

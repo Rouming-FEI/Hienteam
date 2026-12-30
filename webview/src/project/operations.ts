@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { CollaborationResult } from "../../../shared/collaboration";
 import type { WorkProps } from "./work";
 import { request } from "./usePlanDraft";
@@ -26,7 +26,7 @@ export function useOperations(
   const [error, warn] = useState("");
   const [notice, tell] = useState("");
   const enabled = ready && !fixture;
-  const refresh = () => reload((n) => n + 1);
+  const refresh = useCallback(() => reload((n) => n + 1), []);
   const payload = JSON.stringify(params);
   const id = project.id;
   useEffect(() => {

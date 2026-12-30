@@ -15,6 +15,7 @@ import { AgentStatus } from "./AgentStatus";
 import type { WorkProps } from "./work";
 
 import { useProjectValue, ViewPosition } from "./ViewPosition";
+import { Leadership } from "./Leadership";
 import { DeliveryCenter } from "./DeliveryCenter";
 import "./operations.css";
 const groups = [
@@ -53,7 +54,14 @@ const groups = [
       ["git", "Git 协作"],
     ],
   },
-  { label: "项目设置", icon: "network", tabs: [["memory", "共享记忆"]] },
+  {
+    label: "项目设置",
+    icon: "network",
+    tabs: [
+      ["memory", "共享记忆"],
+      ["policy", "Lead 巡检"],
+    ],
+  },
 ] as const;
 type View = (typeof groups)[number]["tabs"][number][0];
 
@@ -135,6 +143,8 @@ export function ProjectWork({
           </ProjectOverview>
         ) : view === "incidents" ? (
           <IncidentCenter {...props} items={items} />
+        ) : view === "policy" ? (
+          <Leadership {...props} />
         ) : view === "delivery" ? (
           <DeliveryCenter {...props} items={items} />
         ) : view === "memory" || view === "metrics" || view === "git" ? (
