@@ -1216,6 +1216,12 @@ describe("server restart with projects", () => {
         "query_history",
         "read_project_memory",
         "request_collaboration",
+        "read_team_discussions",
+        "open_task_discussion",
+        "reply_task_discussion",
+        "invite_to_discussion",
+        "request_team_review",
+        "propose_subtask",
       ]);
       await until(
         () => frames.some((f) => f.type === "new_message" && f.workspaceId === "ws-w"),
