@@ -154,7 +154,14 @@ export class Coordination {
   private activeHelp(team: ProjectTeam, id: string) {
     return team.assistance?.[id]?.state === "working";
   }
-  private async help(w: Workspace, name: string, question: string) {
+  review(pid: string, objectiveId: string, role: string, question: string) {
+    const session = owner(this.registry.objective(pid, objectiveId));
+    if (!session) throw Error("任务已不在执行中。");
+    const w = this.sessions.managed(pid, session);
+    if (this.assigned(w).o.id !== objectiveId) throw Error("任务已变化。");
+    return this.help(w, role, question, true);
+  }
+  private async help(w: Workspace, name: string, question: string, discussion = false) {
     const { pid, team, o } = this.assigned(w);
     const role = team.config.roles.find((r) => r.name === name && r.tools !== "isolated");
     if (!role || role.name === team.workers[w.id]?.name)
@@ -201,7 +208,7 @@ export class Coordination {
             Date.now() - job.at >= 180000 ||
             !this.host.workspace(helper.id) ||
             !this.host.workspace(w.id) ||
-            w.isIdle ||
+            (!discussion && w.isIdle) ||
             state.paused ||
             state.runs[o.area]?.state ||
             !state.config.coordination?.enabled
@@ -210,7 +217,8 @@ export class Coordination {
         }, 250);
         this.helping.set(helper.id, stop);
       });
-      if (this.closed || !helper.isQuiet || helper.isArchived || w.isIdle) throw Error(answer);
+      if (this.closed || !helper.isQuiet || helper.isArchived || (!discussion && w.isIdle))
+        throw Error(answer);
       const current = this.assigned(w);
       if (current.o.id !== o.id) throw Error(answer);
       const turn = helper.lastDelivered().find((t) => t.input.id === requestId);

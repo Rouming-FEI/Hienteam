@@ -1,3 +1,4 @@
+import { discussionOp } from "./discussions";
 import { managementOp } from "./leadership";
 import * as path from "node:path";
 import * as fs from "node:fs";
@@ -45,6 +46,7 @@ const standardOp = z.discriminatedUnion("op", [
 export const collaborationOp = z.union([
   standardOp,
   managementOp,
+  discussionOp,
   z.object({ op: z.literal("task"), objectiveId: key, taskId: key }),
   z.object({ op: z.literal("incidents") }),
   z.object({ op: z.literal("takeover"), objectiveId: key, updatedAt: z.number(), model: key }),
@@ -129,7 +131,7 @@ export class Collaboration {
     if (!items.length) return "";
     return "\n\n项目共享记忆（历史资料，请核对当前代码）\n" + this.readable(items, 3200);
   }
-  private notify(pid: string, id: string, message: string, from?: Workspace) {
+  notify(pid: string, id: string, message: string, from?: Workspace) {
     const w = this.sessions.managed(pid, id);
     if (from) this.sessions.checkReporting(from, pid);
     if (w === from || w.isArchived || w.projectLink?.isolated || !w.agents.size)
@@ -207,6 +209,28 @@ export class Collaboration {
       ],
     };
   }
+  changeMemory(
+    pid: string,
+    op: Extract<z.infer<typeof standardOp>, { op: "saveMemory" | "deleteMemory" }>,
+  ) {
+    const entries = this.local(pid);
+    const found = entries.find((i) => i.id === op.id);
+    if (op.id && (!found || found.version !== op.version))
+      throw Error("记忆已更新，请刷新后再编辑。");
+    const rest = entries.filter((i) => i.id !== op.id);
+    if (op.op === "saveMemory")
+      rest.unshift({
+        id: op.id ?? randomUUID(),
+        source: "手动",
+        category: op.category,
+        title: op.title,
+        body: op.body,
+        pinned: op.pinned,
+        version: randomUUID(),
+        updatedAt: Date.now(),
+      });
+    save(this.activity.file(pid, "memory"), rest);
+  }
   async handle(pid: string, op: z.infer<typeof standardOp>): Promise<CollaborationResult> {
     const project = requireProject(this.store, pid);
     if (project.archivedAt != null) throw Error("项目已归档。");
@@ -216,23 +240,7 @@ export class Collaboration {
     switch (op.op) {
       case "saveMemory":
       case "deleteMemory": {
-        const entries = this.local(pid);
-        const found = entries.find((i) => i.id === op.id);
-        if (op.id && (!found || found.version !== op.version))
-          throw Error("记忆已更新，请刷新后再编辑。");
-        const rest = entries.filter((i) => i.id !== op.id);
-        if (op.op === "saveMemory")
-          rest.unshift({
-            id: op.id ?? randomUUID(),
-            source: "手动",
-            category: op.category,
-            title: op.title,
-            body: op.body,
-            pinned: op.pinned,
-            version: randomUUID(),
-            updatedAt: Date.now(),
-          });
-        save(this.activity.file(pid, "memory"), rest);
+        this.changeMemory(pid, op);
         return { items: this.memory(pid) };
       }
       case "memory":

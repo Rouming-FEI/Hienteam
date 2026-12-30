@@ -610,3 +610,95 @@ it("lead inspection timer only runs after opt-in and respects the inspection cad
     vi.useRealTimers();
   }
 });
+
+it("team discussions consult two roles sequentially and keep the replies on the task", async () => {
+  const h = await scenario();
+  const pid = h.project.id;
+  const thread = JSON.parse(
+    await h.call(h.worker, "open_task_discussion", {
+      objectiveId: h.oid,
+      taskId: "t1",
+      topic: "方案评审",
+      body: "如何防止重复提交？",
+    }),
+  );
+  await h.manager.collaborate(pid, {
+    op: "discussions",
+    command: { action: "review", id: thread.id, roles: ["架构师", "测试工程师"] },
+  });
+  for (const [i, text] of ["使用一次性令牌", "补测连续点击两次"].entries()) {
+    await vi.waitFor(() => expect(h.workers()).toHaveLength(2 + i), { timeout: 2500 });
+    const helper = h.workers()[1 + i];
+    expect(h.session(helper).sent[0]).toContain("如何防止重复提交");
+    h.session(helper).emit("event", { kind: "text_delta", content: text });
+    h.endTurn(helper);
+  }
+  await vi.waitFor(
+    async () => {
+      const thread = (await h.manager.collaborate(pid, { op: "discussions" })).threads![0];
+      expect(thread.posts.map((p) => p.body)).toEqual([
+        "如何防止重复提交？",
+        "使用一次性令牌",
+        "补测连续点击两次",
+      ]);
+      expect(thread.reviewing).toBeFalsy();
+    },
+    { timeout: 2500 },
+  );
+  expect(h.objective().tasks[0].session).toBe(h.worker.id);
+  expect(
+    (await h.manager.collaborate(pid, { op: "task", objectiveId: h.oid, taskId: "t1" })).threads,
+  ).toHaveLength(1);
+});
+it("team discussions record peer replies, save a pinned API contract and propose a dependent test", async () => {
+  const h = await scenario({}, true);
+  const pid = h.project.id;
+  const peer = h.workers()[1];
+  const thread = JSON.parse(
+    await h.call(h.worker, "open_task_discussion", {
+      objectiveId: h.oid,
+      taskId: "t1",
+      topic: "接口约定",
+      body: "请求字段应如何命名？",
+    }),
+  );
+  const reply = JSON.parse(
+    await h.call(peer, "reply_task_discussion", { id: thread.id, body: "统一为 user_id" }),
+  );
+  expect(reply.posts.at(-1).author).toContain("后端开发");
+  expect(await h.call(h.lead, "read_team_discussions", {})).toContain("统一为 user_id");
+  const delegated = JSON.parse(
+    await h.call(peer, "propose_subtask", {
+      id: thread.id,
+      role: "测试工程师",
+      text: "补测空 user_id",
+    }),
+  );
+  expect(h.objectives()).toHaveLength(2);
+  const proposal = (await h.manager.collaborate(pid, { op: "management" })).management!
+    .proposals[0];
+  expect(proposal.dependsOn).toEqual(["t1"]);
+  await h.manager.collaborate(pid, { op: "resolveProposal", id: proposal.id, apply: true });
+  expect(h.objectives().find((o) => o.id.endsWith("t3"))?.dependsOn).toEqual([h.oid]);
+  const pin = {
+    action: "conclude" as const,
+    id: thread.id,
+    body: "登录参数使用 user_id",
+    last: delegated.posts.at(-1).id,
+  };
+  await expect(
+    h.manager.collaborate(pid, {
+      op: "discussions",
+      command: { ...pin, last: reply.posts.at(-1).id },
+    }),
+  ).rejects.toThrow(/变化/);
+  await h.manager.collaborate(pid, { op: "discussions", command: pin });
+  expect((await h.manager.collaborate(pid, { op: "memory" })).items![0]).toMatchObject({
+    pinned: true,
+    category: "接口",
+    body: pin.body,
+  });
+  await expect(
+    h.call(h.worker, "reply_task_discussion", { id: thread.id, body: "还没完" }),
+  ).rejects.toThrow(/结论/);
+});

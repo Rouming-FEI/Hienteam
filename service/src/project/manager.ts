@@ -1,6 +1,7 @@
 import type { CollaborationResult } from "../../../shared/collaboration";
 import { snapshot } from "../repo/review";
 import { incidents } from "./incidents";
+import { Discussions } from "./discussions";
 import { Leadership } from "./leadership";
 import { Coordination } from "./coordination";
 import { ProjectQuality } from "./quality";
@@ -88,6 +89,7 @@ export class ProjectManager {
   private store: ProjectStore;
   private teams: TeamStore;
   private leadership: Leadership;
+  private discussions: Discussions;
   private dispatch: PlanDispatcher;
   private peerLog = new Map<string, number[]>();
 
@@ -202,6 +204,16 @@ export class ProjectManager {
           this.startConsultant(pid, w.cwd, "角色协助", o.title, r, prompt, o.id, "t1"),
       },
     );
+    this.discussions = new Discussions(
+      this.store,
+      this.teams,
+      this.registry,
+      this.sessions,
+      activity,
+      this.leadership,
+      this.coordination,
+      this.collaboration,
+    );
     this.quality = new ProjectQuality(this.teams, this.registry, activity);
     this.reviews = new ReviewService(
       baseDir,
@@ -310,6 +322,7 @@ export class ProjectManager {
       request.op === "resolveProposal"
     )
       return this.leadership.handle(pid, request);
+    if (request.op === "discussions") return this.discussions.handle(pid, request);
     if (request.op === "task") {
       const { objectiveId, taskId } = request;
       const o = this.registry.objective(pid, objectiveId);
@@ -360,7 +373,12 @@ export class ProjectManager {
             task.warning = "当前目录无法读取 Git 差异。";
           }
       }
-      return { task };
+      return {
+        task,
+        threads: this.discussions
+          .list(pid)
+          .filter((d) => d.objectiveId === objectiveId && d.taskId === taskId),
+      };
     }
     if (request.op === "incidents")
       return {
@@ -1151,27 +1169,33 @@ export class ProjectManager {
     }
     if (!link || !project) return null;
     if (link.role === "lead")
-      return this.leadership.tools(
+      return this.discussions.tools(
+        workspace,
+        this.leadership.tools(
+          workspace,
+          this.collaboration.tools(
+            workspace,
+            leadToolset(this.api, project, this.store.notesDir(project.id), this.workerModels()),
+          ),
+        ),
+      );
+    return this.discussions.tools(
+      workspace,
+      this.coordination.tools(
         workspace,
         this.collaboration.tools(
           workspace,
-          leadToolset(this.api, project, this.store.notesDir(project.id), this.workerModels()),
-        ),
-      );
-    return this.coordination.tools(
-      workspace,
-      this.collaboration.tools(
-        workspace,
-        applyRole(
-          workerToolset(
-            this.api,
-            workspace.id,
-            project,
-            this.store.notesDir(project.id),
-            link.isolated === true,
-            link.unreported === true,
+          applyRole(
+            workerToolset(
+              this.api,
+              workspace.id,
+              project,
+              this.store.notesDir(project.id),
+              link.isolated === true,
+              link.unreported === true,
+            ),
+            link.unreported ? undefined : this.teams.get(project.id)?.workers[workspace.id],
           ),
-          link.unreported ? undefined : this.teams.get(project.id)?.workers[workspace.id],
         ),
       ),
     );
@@ -1374,6 +1398,7 @@ export class ProjectManager {
       r.prompt,
       "仅执行当前任务：" + task.text,
       handoff,
+      r.tools !== "isolated" && this.collaboration.context(pid),
       this.deliveryInstructions(pid, o, task.id),
       "完成后调用 finish_task 提交审查。用 delivery 逐项填报验收标准与已知问题，界面变更请附截图和可用预览地址。" +
         (r.tools === "isolated" ? "" : `objective_id=${o.id}，task_id=${task.id}。`),
