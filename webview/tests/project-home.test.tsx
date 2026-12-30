@@ -2477,7 +2477,7 @@ it("does not delete a newer discussion draft when a previous publish finishes", 
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string, opts: RequestInit) => {
-      if (url === "./api/tasks" && String(opts.body).includes('"command"'))
+      if (url === "./api/tasks" && typeof opts.body === "string" && opts.body.includes('"command"'))
         return new Promise<Response>((done) => {
           deliver = done;
         });
