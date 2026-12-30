@@ -1,3 +1,4 @@
+import { useProjectDraft } from "./useProjectDraft";
 import { useEffect, useState } from "react";
 import {
   builtInTeams,
@@ -28,7 +29,10 @@ const help = {
 export function TeamSettings({ project, fixture, ready }: WorkProps) {
   const active = project.team?.config ?? builtInTeams[0];
   const version = project.team?.quality?.version ?? 0;
-  const [draft, setConfig] = useState<{ config: TeamConfig; version: number }>();
+  const [draft, setConfig] = useProjectDraft<{ config: TeamConfig; version: number }>(
+    project.id,
+    "team",
+  );
   const config = draft?.config ?? active;
   const stale = draft !== undefined && draft.version !== version;
   const [catalog, setCatalog] = useState<Catalog>({ templates: [], models: [] });
@@ -217,6 +221,14 @@ export function TeamSettings({ project, fixture, ready }: WorkProps) {
             确认{confirm === "deleteTemplate" ? "删除" : "覆盖"}
           </button>
         </div>
+      )}
+      {draft && !stale && (
+        <p>
+          团队配置尚未应用 ·{" "}
+          <button disabled={busy} className="work-link" onClick={() => loadTemplate("")}>
+            放弃草稿
+          </button>
+        </p>
       )}
       {stale && (
         <p role="alert">

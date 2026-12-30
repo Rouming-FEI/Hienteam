@@ -52,7 +52,10 @@ export function DecisionPanel({
     )
       .then((result) => {
         if (result.action !== "decisionReceipt") throw Error("未收到通知回执。");
-        if (!controller.signal.aborted) setConfirmation({ answer, updatedAt, receipt: result });
+        if (!controller.signal.aborted) {
+          setConfirmation({ answer, updatedAt, receipt: result });
+          setError("");
+        }
       })
       .catch((e: unknown) => {
         if (!controller.signal.aborted) setError(errorMessage(e));
@@ -74,6 +77,8 @@ export function DecisionPanel({
       if (result.action !== request.action) throw new Error("未收到确认，请核对看板。");
       setConfirmation({ answer: answer ?? draft.trim(), updatedAt, receipt: result });
     } catch (e) {
+      // A consumed retry token must be reconciled, never sent again on reconnect.
+      if (retryToken) setConfirmation(undefined);
       setError(errorMessage(e));
     } finally {
       lock.current = false;

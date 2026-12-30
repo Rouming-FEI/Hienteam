@@ -1,3 +1,4 @@
+import { useProjectDraft } from "./useProjectDraft";
 import { useEffect, useState } from "react";
 import {
   defaultReview,
@@ -28,7 +29,7 @@ export function QualitySettings({
   const projectId = project.id;
   const active = project.team?.quality ?? { version: 0, mode: "manual", checks: [], critical: [] };
   const { roles, review } = project.team?.config ?? builtInTeams[0];
-  const [draft, setDraft] = useState<Draft>();
+  const [draft, setDraft] = useProjectDraft<Draft>(project.id, "quality");
   const [catalog, setCatalog] = useState<CheckCatalog>();
   const [choice, choose] = useState("");
   const [revision, refresh] = useState(0);

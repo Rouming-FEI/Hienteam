@@ -271,6 +271,33 @@ describe("keyboard-less mobile voice input", () => {
     expect(document.activeElement).not.toBe(textarea);
   });
 
+  it("prevents voice double sends while waiting for the text receipt", async () => {
+    render(<App />);
+    const sock = openWorkspaces({ messageReceipts: true });
+    sock.receive({ type: "config_update", accounts: [], defaultAccount: null, voiceEnabled: true });
+    const box = () => document.querySelector("textarea")!;
+    fireEvent.change(box(), { target: { value: "First" } });
+    await act(async () => {
+      fireEvent.click(document.querySelector('[aria-label="Send"]')!);
+      await Promise.resolve();
+    });
+    const sent = sock.frames().find((f) => f.type === "send_message")!;
+    expect(sent.content).toBe("First");
+    const mic = document.querySelector<HTMLButtonElement>(".btn-voice")!;
+    expect(mic.disabled).toBe(true);
+    await act(async () => {
+      sock.receive({
+        type: "message_receipt",
+        workspaceId: "alpha",
+        clientMessageId: sent.clientMessageId,
+        status: "accepted",
+        messageId: "ok",
+      });
+      await Promise.resolve();
+    });
+    expect(mic.disabled).toBe(false);
+    expect(box().value).not.toContain("First");
+  });
   it("supports quick Send directly from the recording bar", async () => {
     fetchMock.mockResolvedValue({
       ok: true,

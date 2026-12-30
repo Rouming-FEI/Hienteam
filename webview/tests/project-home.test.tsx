@@ -2204,3 +2204,74 @@ it("keeps long project lists compact and offers an explicit way to visit archive
   click(/Earlier work/);
   expect(location.search).toContain("ws=past");
 });
+
+it("lost reply on decision retry then reconnect", async () => {
+  const { DecisionPanel } = await import("../src/project/DecisionPanel");
+  let success = false;
+  const requests = fakeReview(({ action }) => {
+    if (action === "retryDecision") {
+      success = true;
+      throw Error("lost response");
+    }
+    return {
+      action,
+      notified: success ? 1 : 0,
+      missed: success ? 0 : 1,
+      recipients: [
+        {
+          role: "worker",
+          name: "Tester",
+          sessionId: "ws1",
+          state: success ? "sent" : "failed",
+          retryToken: success ? undefined : "first",
+        },
+      ],
+    };
+  });
+  const draw = (mode: "live" | "offline") => (
+    <DecisionPanel
+      context={{ projectId: "project", mode }}
+      objective={{
+        ...(project.objectives.find(
+          (o) => o.id === "cli/edits",
+        )! as import("../src/state/types").Objective),
+        tasks: [],
+      }}
+      decision={{ id: "d1", question: "q", outcome: "done" }}
+      sessions={new Map([["ws1", { state: "idle", name: "Tester" }]])}
+      onOpenSession={() => {}}
+      close={() => {}}
+    />
+  );
+  const ui = render(draw("live"));
+  const retry = await screen.findByRole("button", { name: /重试通知/ });
+  await act(async () => {
+    fireEvent.click(retry);
+    await Promise.resolve();
+  });
+  expect(success).toBe(true);
+  ui.rerender(draw("offline"));
+  await act(async () => {
+    ui.rerender(draw("live"));
+    await Promise.resolve();
+  });
+  expect(requests.filter((r) => r.action === "decisionReceipt")).toHaveLength(2);
+});
+it("team draft after opening a second tab", async () => {
+  fakeReview(() => ({}));
+  boot();
+  await act(async () => {
+    click("团队配置");
+    await Promise.resolve();
+  });
+  const select = () => screen.getByLabelText("项目并发上限") as HTMLSelectElement;
+  const to = select().value === "3" ? "4" : "3";
+  fireEvent.change(select(), { target: { value: to } });
+  expect(select().value).toBe(to);
+  click("项目概览");
+  await act(async () => {
+    click("团队配置");
+    await Promise.resolve();
+  });
+  expect(select().value).toBe(to);
+});

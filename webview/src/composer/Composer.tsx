@@ -68,7 +68,7 @@ export function Composer(props: ComposerProps) {
   const voice = useVoiceRecorder({
     workspaces: props.server.workspaces,
     workspaceId: activeWs?.id ?? null,
-    disabled: !activeWs?.agents.length || draft.uploading,
+    disabled: !activeWs?.agents.length || draft.uploading || (draft.sending && !picks.pickMode),
     onBeforeStart: dismissKeyboard,
     onTranscript: handleVoiceTranscript,
     onNotice: setNotice,
@@ -386,7 +386,7 @@ function ComposerInput({
             type="button"
             className="composer-icon-btn btn-voice"
             onClick={voice.start}
-            disabled={!hasAgents || uploading}
+            disabled={!hasAgents || uploading || (sending && !pickMode)}
             title="Voice input (scroll chat freely while speaking)"
             aria-label="Voice input"
           >
