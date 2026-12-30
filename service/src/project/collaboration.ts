@@ -1,3 +1,4 @@
+import { managementOp } from "./leadership";
 import * as path from "node:path";
 import * as fs from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -43,6 +44,7 @@ const standardOp = z.discriminatedUnion("op", [
 ]);
 export const collaborationOp = z.union([
   standardOp,
+  managementOp,
   z.object({ op: z.literal("task"), objectiveId: key, taskId: key }),
   z.object({ op: z.literal("incidents") }),
   z.object({ op: z.literal("takeover"), objectiveId: key, updatedAt: z.number(), model: key }),

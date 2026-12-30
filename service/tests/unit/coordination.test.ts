@@ -498,3 +498,115 @@ it("surfaces a held step and lets a developer choose a fresh worker exactly once
   await expect(h.manager.collaborate(h.project.id, action)).rejects.toThrow();
   expect((await h.manager.collaborate(h.project.id, { op: "incidents" })).incidents).toEqual([]);
 });
+
+it("lead inspection keeps approvals versioned, adds verification after the whole plan and survives restart", async () => {
+  const h = await scenario();
+  const pid = h.project.id;
+  const inspect = async () =>
+    (await h.manager.collaborate(pid, { op: "inspectProject" })).management!;
+  const report = await inspect();
+  expect(report.mode).toBe("manual");
+  expect(report.proposals[0]).toMatchObject({ state: "pending", role: "测试工程师" });
+  expect((await inspect()).proposals).toHaveLength(1);
+  expect(h.objectives()).toHaveLength(2);
+  const id = report.proposals[0].id;
+  await h.manager.collaborate(pid, { op: "resolveProposal", id, apply: true });
+  expect(h.objectives().find((o) => o.id.endsWith("/t3"))?.dependsOn).toEqual([
+    h.oid,
+    "plan-abcdefgh/t2",
+  ]);
+  await expect(
+    h.manager.collaborate(pid, { op: "resolveProposal", id, apply: true }),
+  ).rejects.toThrow();
+  const next = new ProjectManager(h.base, h.host);
+  try {
+    expect((await next.collaborate(pid, { op: "management" })).management!.proposals[0].state).toBe(
+      "applied",
+    );
+  } finally {
+    next.close();
+  }
+});
+it("lead inspection separates assisted from autonomous mode, respects pauses and avoids repeat nudges", async () => {
+  const h = await scenario();
+  const pid = h.project.id;
+  await h.manager.collaborate(pid, { op: "managePolicy", mode: "assisted", minutes: 5 });
+  await h.manager.collaborate(pid, { op: "inspectProject" });
+  expect(h.objectives()).toHaveLength(2);
+  expect(h.session(h.lead).sent.at(-1)).toContain("巡检");
+  const sent = h.session(h.lead).sent.length;
+  h.endTurn(h.lead);
+  await h.manager.collaborate(pid, { op: "inspectProject" });
+  expect(h.session(h.lead).sent).toHaveLength(sent);
+  await h.manager.collaborate(pid, { op: "managePolicy", mode: "autonomous", minutes: 5 });
+  await h.manager.collaborate(pid, { op: "inspectProject" });
+  expect(h.objectives()).toHaveLength(3);
+  await h.manager.collaborate(pid, { op: "inspectProject" });
+  expect(h.objectives()).toHaveLength(3);
+});
+it("lead inspection rejects stale adjustments after a change in plan state", async () => {
+  const h = await scenario();
+  const pid = h.project.id;
+  const { management } = await h.manager.collaborate(pid, { op: "inspectProject" });
+  const { livePlan } = await import("../../../shared/live-plan");
+  const area = "plan-abcdefgh";
+  h.send({
+    action: "controlPlan",
+    operation: "pause",
+    area,
+    basis: livePlan(area, h.team(), h.objectives()).basis,
+  });
+  await expect(
+    h.manager.collaborate(pid, {
+      op: "resolveProposal",
+      id: management!.proposals[0].id,
+      apply: true,
+    }),
+  ).rejects.toThrow(/暂停|变化/);
+  expect(h.objectives()).toHaveLength(2);
+});
+
+it("lead inspection applies an approved Lead role adjustment only to unstarted steps", async () => {
+  const h = await scenario();
+  expect(await h.call(h.lead, "read_project_management", {})).toContain("注册表单");
+  const a = {
+    objective_id: "plan-abcdefgh/t2",
+    kind: "changeRole",
+    role: "全栈开发",
+    text: "联调",
+    reason: "需要同时验证两个端",
+  };
+  const suggestion = JSON.parse(await h.call(h.lead, "propose_plan_change", a));
+  expect(h.team().runs["plan-abcdefgh"].roles[a.objective_id]).toBe("后端开发");
+  await h.manager.collaborate(h.project.id, {
+    op: "resolveProposal",
+    id: suggestion.id,
+    apply: true,
+  });
+  expect(h.team().runs["plan-abcdefgh"].roles[a.objective_id]).toBe("全栈开发");
+  await expect(
+    h.call(h.lead, "propose_plan_change", { ...a, objective_id: h.oid }),
+  ).rejects.toThrow(/未开工/);
+});
+it("lead inspection timer only runs after opt-in and respects the inspection cadence", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  try {
+    const h = await scenario();
+    const read = async () =>
+      (await h.manager.collaborate(h.project.id, { op: "management" })).management!;
+    vi.advanceTimersByTime(30000);
+    expect((await read()).reports).toHaveLength(0);
+    await h.manager.collaborate(h.project.id, {
+      op: "managePolicy",
+      mode: "assisted",
+      minutes: 15,
+    });
+    vi.advanceTimersByTime(30000);
+    await vi.waitFor(async () => expect((await read()).reports).toHaveLength(1), { timeout: 3000 });
+    vi.advanceTimersByTime(30000);
+    await tick();
+    expect((await read()).reports).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});

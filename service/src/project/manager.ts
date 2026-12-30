@@ -1,6 +1,7 @@
 import type { CollaborationResult } from "../../../shared/collaboration";
 import { snapshot } from "../repo/review";
 import { incidents } from "./incidents";
+import { Leadership } from "./leadership";
 import { Coordination } from "./coordination";
 import { ProjectQuality } from "./quality";
 import { PlanManagement } from "./plan-management";
@@ -86,6 +87,7 @@ export class ProjectManager {
   readonly resources: ResourceTracker;
   private store: ProjectStore;
   private teams: TeamStore;
+  private leadership: Leadership;
   private dispatch: PlanDispatcher;
   private peerLog = new Map<string, number[]>();
 
@@ -150,6 +152,15 @@ export class ProjectManager {
       activity,
       delivery,
       (w) => this.scheduler.spaceStart(w),
+    );
+    this.leadership = new Leadership(
+      this.store,
+      this.teams,
+      this.registry,
+      this.sessions,
+      this.activity,
+      this.plans,
+      this.collaboration,
     );
     this.format = new ObjectiveFormat(host, this.store, this.registry, this.sessions);
     this.objectives = new ObjectiveService(
@@ -292,6 +303,13 @@ export class ProjectManager {
   async collaborate(pid: string, request: CollaborationOp): Promise<CollaborationResult> {
     const p = this.require(pid);
     if (p.archivedAt != null) throw Error("项目已归档。");
+    if (
+      request.op === "management" ||
+      request.op === "managePolicy" ||
+      request.op === "inspectProject" ||
+      request.op === "resolveProposal"
+    )
+      return this.leadership.handle(pid, request);
     if (request.op === "task") {
       const { objectiveId, taskId } = request;
       const o = this.registry.objective(pid, objectiveId);
@@ -740,6 +758,7 @@ export class ProjectManager {
   }
 
   close(): void {
+    this.leadership.close();
     this.coordination.close();
     this.dispatch.close();
     this.automation.close();
@@ -1132,9 +1151,12 @@ export class ProjectManager {
     }
     if (!link || !project) return null;
     if (link.role === "lead")
-      return this.collaboration.tools(
+      return this.leadership.tools(
         workspace,
-        leadToolset(this.api, project, this.store.notesDir(project.id), this.workerModels()),
+        this.collaboration.tools(
+          workspace,
+          leadToolset(this.api, project, this.store.notesDir(project.id), this.workerModels()),
+        ),
       );
     return this.coordination.tools(
       workspace,

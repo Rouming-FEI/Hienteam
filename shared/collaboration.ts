@@ -163,6 +163,7 @@ export interface TaskHistory {
   warning?: string;
 }
 export interface CollaborationResult {
+  management?: import("./management").Management;
   task?: TaskHistory;
   incidents?: Incident[];
   models?: { id: string; label: string }[];
