@@ -12,6 +12,11 @@ import { createInboxSelector, type Inbox, type InboxItem } from "./inbox";
 import { InboxList } from "./InboxList";
 import { planArea } from "./digest";
 import { ProjectWork } from "./ProjectWork";
+import { readPosition, useScrollMemory, type Position, type ProjectPage } from "./location";
+import type { IntakeSource } from "../../../shared/intake";
+import { ReturnBrief } from "./ReturnBrief";
+import { ProjectPicker, useSessionFilters } from "./DirectoryFilters";
+import "../styles/operations.css";
 
 interface Props {
   projects: Project[];
@@ -21,7 +26,9 @@ interface Props {
   inbox: Inbox;
   snapshot: Server["snapshot"];
   fixture: boolean;
-  onProject: (id: string) => void;
+  onProject: (id: string, position?: Position, replace?: boolean) => void;
+  position: Position;
+  onSource: (source: IntakeSource) => void;
   onBoard: (projectId: string, objectiveId?: string, taskId?: string) => void;
   onSession: (id: string) => void;
   onItem: (item: InboxItem) => void;
@@ -241,17 +248,20 @@ function SessionDirectory({
   onSession,
   snapshot,
 }: Pick<Props, "projects" | "workspaces" | "onSession" | "snapshot">) {
+  const { matches, filters } = useSessionFilters();
   const byId = new Map(projects.map((p) => [p.id, p]));
   const current: Workspace[] = [];
   const past: Workspace[] = [];
   for (const w of workspaces) {
     const project = w.projectLink && byId.get(w.projectLink.projectId);
+    if (!matches(w, project)) continue;
     if (w.archivedAt != null || project?.archivedAt != null) past.push(w);
     else current.push(w);
   }
   const props = { projects: byId, onSession, disabled: snapshot !== "current" };
   return (
     <div className="home-directory">
+      {filters}
       <Sessions {...props} workspaces={current.sort(byActivity)} />
       {past.length > 0 && (
         <details>
@@ -272,13 +282,18 @@ export function ProjectHome({
   snapshot,
   fixture,
   onProject,
+  position,
+  onSource,
   onBoard,
   onSession,
   onItem,
   onCreate,
   onStatus,
 }: Props) {
-  const [page, setPage] = useState<"project" | "inbox" | "sessions">("project");
+  const page = position.page ?? "project";
+  const main = useScrollMemory(project?.id ?? "", position);
+  const navigate = (next: Position, replace = false) => onProject(project?.id ?? "", next, replace);
+  const setPage = (page: ProjectPage) => navigate({ ...position, page });
   const [menu, setMenu] = useState<HTMLButtonElement | null>(null);
   const ready = snapshot === "current";
   const overview = page === "project";
@@ -291,8 +306,7 @@ export function ProjectHome({
   const lead = team.find((w) => w.id === project?.leadWorkspaceId);
   const chooseProject = (id: string) => {
     setMenu(null);
-    setPage("project");
-    onProject(id);
+    onProject(id, { ...readPosition(id, false), page: "project" });
   };
   const count = snapshot === "loading" ? "…" : inbox.count;
   const nav = (compact: boolean) => (
@@ -338,19 +352,13 @@ export function ProjectHome({
           <Icon name="plus" />
         </button>
       </div>
-      {projects.map((p) => (
-        <button
-          key={p.id}
-          type="button"
-          role={compact ? "menuitem" : undefined}
-          aria-current={overview && project?.id === p.id ? "page" : undefined}
-          onClick={() => chooseProject(p.id)}
-        >
-          <Icon name="cube" />
-          <span className="clip">{p.name}</span>
-          {running.has(p.id) && <i className="home-dot" title="有 Agent 正在工作" />}
-        </button>
-      ))}
+      <ProjectPicker
+        projects={projects}
+        active={overview ? project?.id : undefined}
+        running={running}
+        compact={compact}
+        choose={chooseProject}
+      />
       {independent.length > 0 && <div className="home-nav-label">独立会话</div>}
       {independent.map((w) => (
         <button
@@ -382,7 +390,7 @@ export function ProjectHome({
           <Icon name="activity" />
         </button>
       </aside>
-      <main className="home-main" aria-label="项目工作台">
+      <main ref={main} className="home-main" aria-label="项目工作台">
         <header className="home-header">
           <button
             type="button"
@@ -479,6 +487,13 @@ export function ProjectHome({
           </p>
         ) : page === "inbox" ? (
           <div className="home-directory">
+            {ready && !fixture && (
+              <ReturnBrief
+                projects={projects}
+                inbox={inbox}
+                open={(id) => onProject(id, { view: "history", period: "away" })}
+              />
+            )}
             <InboxList inbox={inbox} scope="all" snapshot={snapshot} onOpen={onItem} />
           </div>
         ) : page === "sessions" ? (
@@ -491,6 +506,9 @@ export function ProjectHome({
         ) : project ? (
           <ProjectWork
             key={project.id}
+            position={position}
+            navigate={navigate}
+            onSource={onSource}
             project={project}
             team={team}
             archived={workspaces.filter(

@@ -20,8 +20,8 @@ export const eventLabels = {
   submitted: "提交验收",
   rework: "退回修改",
   pending: "验收通过，待合并",
-  merged: "合并交付",
-  done: "完成交付",
+  merged: "合入本地分支",
+  done: "任务验收完成",
   decision: "提出决策",
   resolved: "完成决策",
   report: "汇报进展",
@@ -62,7 +62,7 @@ export function periodEntries(
 }
 export function counts(events: ProjectEvent[]) {
   return {
-    已交付: events.filter((e) => e.kind === "done" || e.kind === "merged").length,
+    完成任务: events.filter((e) => e.kind === "done" || e.kind === "merged").length,
     提交验收: events.filter((e) => e.kind === "submitted").length,
     返工: events.filter((e) => e.kind === "rework").length,
     已决策: events.filter((e) => e.kind === "resolved").length,
@@ -122,7 +122,7 @@ export function overview(project: Project, items: WorkItem[], all: Objective[], 
     const waiting = role ? o.dependsOn.filter((id) => byId.get(id)?.status !== "done") : blockedBy;
     const state =
       t.state === "done"
-        ? "已交付"
+        ? "已完成"
         : t.state === "doing"
           ? "执行中"
           : t.state === "review"
@@ -198,7 +198,7 @@ export function overview(project: Project, items: WorkItem[], all: Objective[], 
     tasks.sort((a, b) => rank(a.o) - rank(b.o));
     const first = tasks[0].o;
     const title = run?.title || first.title.split(" · ").slice(0, -1).join(" · ") || first.title;
-    const done = tasks.filter((r) => r.state === "已交付").length;
+    const done = tasks.filter((r) => r.state === "已完成").length;
     const closed =
       tasks.every((r) => r.o.status === "done") ||
       (run?.state === "cancelled" && !tasks.some((r) => ["doing", "review"].includes(r.t.state)));
@@ -206,7 +206,7 @@ export function overview(project: Project, items: WorkItem[], all: Objective[], 
       run?.state === "cancelled"
         ? "已取消"
         : closed
-          ? "已交付"
+          ? "任务已完成"
           : run?.state === "paused"
             ? "已暂停"
             : run?.automatic && project.team?.paused

@@ -8,6 +8,8 @@ import { request, type StartedPlan } from "./usePlanDraft";
 import { useTimeline, type HistoryData } from "./useTimeline";
 import { useWorkTime, type WorkItem, type WorkProps } from "./work";
 import { ProjectHistory, EventList, HistoryStatus } from "./ProjectHistory";
+import { useReleases } from "./ReleasePanel";
+import { releaseLabels } from "../../../shared/release";
 
 type Props = WorkProps & {
   items: WorkItem[];
@@ -32,7 +34,7 @@ function PlanCard({
     (e) => e.area === area && e.detail && ["report", "submitted", "resolved"].includes(e.kind),
   );
   const visible = tasks
-    .filter((r) => r.state !== "已交付")
+    .filter((r) => r.state !== "已完成")
     .sort((a, b) => Number(b.t.state !== "todo") - Number(a.t.state !== "todo"));
   const totals = new Map<string, number>();
   for (const r of visible) totals.set(r.state, 1 + (totals.get(r.state) ?? 0));
@@ -70,7 +72,7 @@ function PlanCard({
           <i style={{ width: ratio + "%" }} />
         </span>
         <span>
-          已交付 {done}/{tasks.length}
+          已完成任务 {done}/{tasks.length}
         </span>
       </div>
       {visible.length >= 3 && (
@@ -168,7 +170,7 @@ export function ProjectOverview({
   pending: ReactNode;
   detailed: boolean;
   initial?: Period;
-  navigate: (view: "plan" | "agents" | "history" | "tasks", period?: Period) => void;
+  navigate: (view: "plan" | "agents" | "history" | "tasks" | "release", period?: Period) => void;
 }) {
   const history = useTimeline(props);
   const { project, team, items, all } = props;
@@ -177,12 +179,26 @@ export function ProjectOverview({
   const [expanded, setExpanded] = useState(false);
   const active = data.plans.filter((plan) => !plan.closed);
   const past = data.plans.filter((plan) => plan.closed);
+  const { releases, error } = useReleases(
+    project,
+    props.ready && !props.fixture && (detailed || past.length > 0),
+  );
   const shown = expanded ? [...active, ...past] : active.slice(0, 3);
   const agents = team.flatMap((w) => w.agents).filter((a) => agentState(a) === "working").length;
   const today = counts(periodEntries(history.events, "today", now, null));
   const away = periodEntries(history.events, "away", now, history.cursor, history.through).length;
   if (detailed)
-    return <ProjectHistory {...props} initial={initial} history={history} now={now} data={data} />;
+    return (
+      <ProjectHistory
+        {...props}
+        initial={initial}
+        history={history}
+        now={now}
+        data={data}
+        releases={releases}
+        onPeriod={(period) => navigate("history", period)}
+      />
+    );
   return (
     <>
       <div className="overview-summary" aria-label="项目概况">
@@ -193,7 +209,7 @@ export function ProjectOverview({
           <strong>{agents}</strong>活跃 Agent
         </button>
         <button type="button" onClick={() => navigate("history", "today")}>
-          <strong>{history.loaded ? today.已交付 : "—"}</strong>今日交付
+          <strong>{history.loaded ? today.完成任务 : "—"}</strong>今日完成任务
         </button>
         <button
           type="button"
@@ -222,6 +238,14 @@ export function ProjectOverview({
               <PlanCard key={plan.area} plan={plan} props={props} history={history} />
             ))}
             {!shown.length && <p className="overview-muted">暂无进行中的计划</p>}
+            {error && <p className="overview-muted">{error}</p>}
+            {releases
+              ?.filter((r) => r.state !== "working" && r.state !== "pending")
+              .map((r) => (
+                <button key={r.area} className="home-expand" onClick={() => navigate("release")}>
+                  {r.title} · {releaseLabels[r.state]} <Icon name="arrowRight" />
+                </button>
+              ))}
             {data.plans.length > Math.min(3, active.length) && (
               <button type="button" className="home-expand" onClick={() => setExpanded(!expanded)}>
                 {expanded ? "收起计划" : "全部 " + data.plans.length + " 个计划"}

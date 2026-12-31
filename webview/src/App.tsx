@@ -11,9 +11,12 @@ import { LazyView } from "./shell/LazyView";
 import { SessionLinkContext } from "./chat/messages";
 import { Sidebar } from "./sidebar/Sidebar";
 import { SidebarShell } from "./sidebar/SidebarShell";
+import { isReviewRunning } from "../../shared/review";
 import { createInboxSelector, type InboxItem } from "./project/inbox";
 import { InboxList } from "./project/InboxList";
 import { ProjectHome } from "./project/ProjectHome";
+import { ArchiveReport } from "./project/ArchiveReport";
+import { ProjectPrompts } from "./project/ProjectPrompts";
 import { useAppViewport } from "./viewport/useAppViewport";
 import { WorkspaceHeader } from "./shell/WorkspaceHeader";
 import { TitleBar } from "./shell/TitleBar";
@@ -27,13 +30,9 @@ import { useMessagePicks } from "./composer/useMessagePicks";
 import { Composer } from "./composer/Composer";
 import { FilesPane } from "./workbench/FilesPane";
 import { useWorkbench } from "./workbench/useWorkbench";
-import {
-  CHAT_MIN,
-  SIDEBAR_MIN,
-  type CodeQuote,
-  type DiffComparison,
-  type EditorTab,
-} from "./workbench/model";
+import { useCodeQuote } from "./workbench/useCodeQuote";
+import { SearchNavigation } from "./sidebar/SearchNavigation";
+import { CHAT_MIN, SIDEBAR_MIN, type DiffComparison, type EditorTab } from "./workbench/model";
 
 const EditorStage = lazy(async () => ({
   default: (await import("./workbench/EditorStage")).EditorStage,
@@ -110,6 +109,7 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
   const {
     atHome,
     homeProject,
+    homePosition,
     directory,
     goHome,
     activeWsId,
@@ -202,7 +202,10 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
       isPaintingRef,
       hasOpenOverlay,
       hasActiveSearch: Boolean(searchQuery.trim()),
-      hasActiveJump: Boolean(search.pendingJump || scroll.highlightMsgId),
+      hasActiveJump: Boolean(
+        (search.jump && !["settled", "results", "missing"].includes(search.jump.state)) ||
+        scroll.highlightMsgId,
+      ),
       messagesContainerRef,
     },
   });
@@ -251,10 +254,10 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
     const names = new Map(namesKey.split("\n").map((l) => l.split("\t") as [string, string]));
     return { nameOf: (id: string) => names.get(id) };
   }, [namesKey]);
-  const onArchiveProject = useCallback(
-    (projectId: string) => archiveProject(projectId, true),
-    [archiveProject],
-  );
+  const [archiveId, onArchiveProject] = useState<string>();
+  const archiving = archiveId
+    ? projects.find((p) => p.id === archiveId && p.archivedAt == null)
+    : undefined;
   const onRestoreProject = useCallback(
     (projectId: string) => archiveProject(projectId, false),
     [archiveProject],
@@ -280,12 +283,56 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
 
   const selectInbox = useMemo(() => createInboxSelector(projects), [projects]);
   const inbox = useMemo(() => selectInbox(workspaces), [selectInbox, workspaces]);
+  const [continuous, setContinuous] = useState(false);
+  const { boardObjectiveId, boardTaskId } = overlays;
+  const reviewing = inbox.review.some(
+    (r) =>
+      r.projectId === boardProjectId &&
+      r.objectiveId === boardObjectiveId &&
+      r.taskId === boardTaskId,
+  );
+  const checking =
+    continuous &&
+    isReviewRunning(
+      projects.find((p) => p.id === boardProjectId)?.team?.reviews?.[
+        `${boardObjectiveId}/${boardTaskId}`
+      ],
+    );
+  useEffect(() => {
+    if (!continuous) return;
+    if (!boardProjectId) {
+      setContinuous(false);
+      return;
+    }
+    if (server.snapshot !== "current" || reviewing || checking) return;
+    const next = inbox.review[0];
+    if (next) openBoard(next.projectId, next.objectiveId, next.taskId);
+    else {
+      setContinuous(false);
+      setNotice("当前没有其他待验收任务。");
+    }
+  }, [
+    continuous,
+    boardProjectId,
+    reviewing,
+    checking,
+    server.snapshot,
+    inbox.review,
+    openBoard,
+    setNotice,
+  ]);
   const openInboxItem = (row: InboxItem) => {
     if (server.snapshot !== "current") return;
     closeStatusSurface();
     setSidebarOpen(false);
     if ("workspaceId" in row) {
       enterSession(row.workspaceId);
+    } else if (row.view) {
+      goHome(row.projectId, {
+        view: row.view,
+        goal: row.objectiveId || undefined,
+        task: row.taskId,
+      });
     } else {
       openBoard(row.projectId, row.objectiveId, row.taskId, row.decisionId);
     }
@@ -307,7 +354,7 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
         ? [
             {
               id: "board",
-              label: `Objectives of ${activeProject.name}`,
+              label: `${activeProject.name} 的目标`,
               icon: "board" as const,
               page: true,
               active: boardProjectId === activeProject.id,
@@ -317,7 +364,7 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
         : []),
       {
         id: "files",
-        label: wb.diffFocusActive ? "Reset files view" : "Files",
+        label: wb.diffFocusActive ? "重置文件视图" : "文件",
         icon: "files",
         active: wb.diffFocusActive || (wb.filesExpanded && sidebarOpen),
         badge: wb.explorerWs?.git?.dirty,
@@ -343,34 +390,21 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
   const boardAction = useMemo(() => {
     if (!activeProject) return undefined;
     return {
-      label: `Objectives of ${activeProject.name}`,
+      label: `${activeProject.name} 的目标`,
       open: boardProjectId === activeProject.id,
       count: 0,
       onClick: toggleBoard,
     };
   }, [activeProject, boardProjectId, toggleBoard]);
 
-  // Lines picked in the Editor, quoted into the composer under their path
-  // (relative to the session's folder when inside it; in backticks, so an
-  // absolute one does not open the message as a slash command), ready for
-  // the question.
-  const askAbout = useCallback(
-    (q: CodeQuote) => {
-      if (!activeWsId) return;
-      const cwd = activeWs?.cwd;
-      const path = cwd && q.path.startsWith(`${cwd}/`) ? q.path.slice(cwd.length + 1) : q.path;
-      const where = `\`${path}:${q.to > q.from ? `${q.from}-${q.to}` : q.from}\``;
-      const longest = Math.max(0, ...(q.text.match(/`{3,}/g) ?? []).map((m) => m.length));
-      const fence = "`".repeat(Math.max(3, longest + 1));
-      const quote = `${where}\n${fence}${q.lang ?? ""}\n${q.text}\n${fence}\n`;
-
-      const draft = getText(activeWsId);
-      insertText(activeWsId, draft.trim() ? `${draft.trimEnd()}\n\n${quote}` : quote);
-
-      wb.revealComposer();
-    },
-    [activeWsId, activeWs?.cwd, insertText, getText, wb],
-  );
+  const { askAbout, quoteDialog } = useCodeQuote({
+    activeWs,
+    workspaces,
+    getText,
+    insertText,
+    enterSession,
+    revealComposer,
+  });
 
   const openSourceFromDiff = useCallback(
     (tab: EditorTab, line?: number) => {
@@ -616,7 +650,8 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
               onDeleteProject={askDeleteProject}
               onToggleGroup={toggleGroup}
               onSearchChange={setSearchQuery}
-              onJump={jumpToMessage}
+              onJump={search.openHit}
+              historySearch={search}
               onCreate={onCreateWorkspace}
               onCreateIn={onCreateWorkspaceIn}
               onReplayDemo={onReplayDemo}
@@ -635,7 +670,7 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
               className="resize-handle"
               role="separator"
               aria-orientation="vertical"
-              aria-label="Resize sidebar"
+              aria-label="调整侧栏宽度"
               aria-valuemin={SIDEBAR_MIN}
               aria-valuemax={wb.layout.maxSidebarWidth}
               aria-valuenow={wb.layout.sidebarWidth}
@@ -659,7 +694,7 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
 
           <div className="workbench-main">
             {wb.layout.showEditor && wb.activeTab && activeWs && (
-              <LazyView name="Editor">
+              <LazyView name="编辑器">
                 <EditorStage
                   wsId={wb.diffWsId ?? activeWs.id}
                   tabs={wb.group.tabs}
@@ -698,7 +733,7 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
                 className="resize-handle wb-split-handle"
                 role="separator"
                 aria-orientation="vertical"
-                aria-label="Resize editor and chat"
+                aria-label="调整编辑器与聊天宽度"
                 aria-valuemin={CHAT_MIN}
                 aria-valuemax={wb.layout.maxChatWidth}
                 aria-valuenow={wb.layout.chatWidth}
@@ -750,6 +785,13 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
                     previewTriggerRef={headerPreviewButtonRef}
                     onOpenPreviewSwitcher={toggleHeaderPreviews}
                   />
+                  <SearchNavigation
+                    search={search}
+                    onShowResults={() => {
+                      if (!wb.workspacesExpanded) wb.toggleWorkspacesExpanded();
+                      if (!sidebarVisible) handleToggleSidebar();
+                    }}
+                  />
                   <Transcript
                     activeWs={activeWs}
                     server={server}
@@ -770,7 +812,7 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
                     <button
                       type="button"
                       className="mobile-menu-btn"
-                      aria-label="Open menu"
+                      aria-label="打开菜单"
                       onClick={handleToggleSidebar}
                     >
                       <Icon name="menu" />
@@ -790,22 +832,39 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
                   <div className="empty-state">
                     {workspaces.length === 0 ? (
                       <div className="empty-state-card">
-                        <p className="empty-state-text">No workspaces yet.</p>
+                        <p className="empty-state-text">暂无工作区</p>
                         <button
                           type="button"
                           className="btn-primary empty-state-cta"
                           onClick={onCreateWorkspace}
                         >
                           <Icon name="plus" />
-                          <span>New workspace</span>
+                          <span>新建工作区</span>
                         </button>
                       </div>
                     ) : (
-                      "Select a workspace."
+                      "请选择工作区。"
                     )}
                   </div>
                 </>
               )}
+              {activeWs &&
+                activeProject &&
+                activeProject.archivedAt == null &&
+                !activeWs.archivedAt &&
+                !server.isFixture && (
+                  <ProjectPrompts
+                    key={activeWs.id}
+                    projectId={activeProject.id}
+                    target={activeWs.name}
+                    ready={server.snapshot === "current"}
+                    append={(value) => {
+                      const before = getText(activeWs.id);
+                      insertText(activeWs.id, before ? before + "\n\n" + value : value);
+                      revealComposer();
+                    }}
+                  />
+                )}
               <Composer
                 activeWs={activeWs}
                 server={server}
@@ -819,7 +878,7 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
         </div>
 
         {wb.quickOpenOpen && activeWs && (
-          <LazyView name="Quick Open">
+          <LazyView name="快速打开">
             <QuickOpen
               wsId={activeWs.id}
               roots={wb.roots}
@@ -876,6 +935,20 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
     <SessionLinkContext.Provider value={sessionLinks}>
       <div className="app" ref={appRef}>
         <UiBuilds builds={builds} />
+        {quoteDialog}
+        {archiving && (
+          <ArchiveReport
+            key={archiving.id}
+            project={archiving}
+            issues={server.issues[archiving.id]}
+            ready={server.snapshot === "current"}
+            close={() => onArchiveProject(undefined)}
+            confirm={() => {
+              archiveProject(archiving.id, true);
+              onArchiveProject(undefined);
+            }}
+          />
+        )}
         <Notices overlays={overlays} server={server} />
         {!!systemStatus?.health?.saves.failures.length && (
           <SaveWarning
@@ -892,6 +965,12 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
             inbox={inbox}
             snapshot={server.snapshot}
             fixture={server.isFixture}
+            position={homePosition}
+            onSource={(source) => {
+              if (source.kind === "message") jumpToMessage(source.workspaceId, source.messageId);
+              else if (homeProject)
+                openBoard(homeProject.id, undefined, undefined, undefined, source.issueId);
+            }}
             onProject={goHome}
             onBoard={openBoard}
             onSession={enterSession}
@@ -936,6 +1015,16 @@ export function App({ startPage = "session" }: { startPage?: "session" | "projec
 
         <AppOverlays
           overlays={overlays}
+          reviewQueue={
+            (reviewing || checking) && !server.isFixture
+              ? {
+                  active: continuous,
+                  toggle: setContinuous,
+                  left: inbox.review.length + Number(checking),
+                }
+              : undefined
+          }
+          askArchive={onArchiveProject}
           server={server}
           activeWs={activeWs}
           openWorkspace={atHome ? enterSession : openWorkspace}

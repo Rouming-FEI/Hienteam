@@ -316,7 +316,7 @@ export function TeamSettings({ project, fixture, ready }: WorkProps) {
                   <small>
                     {r.model
                       ? (catalog.models.find((m) => m.id === r.model)?.label ?? r.model)
-                      : "项目默认"}{" "}
+                      : `项目默认${project.launch ? ` · ${project.launch.model}` : ""}`}{" "}
                     · {roleTools[r.tools]}
                   </small>
                 </button>
@@ -369,7 +369,7 @@ export function TeamSettings({ project, fixture, ready }: WorkProps) {
                   value={member.model}
                   onChange={(e) => change({ model: e.target.value, effort: "" })}
                 >
-                  <option value="">项目默认</option>
+                  <option value="">项目默认{project.launch && ` · ${project.launch.model}`}</option>
                   {catalog.models.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.label}

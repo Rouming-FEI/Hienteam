@@ -1,27 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { ProjectEvent, CollaborationResult } from "../../../shared/collaboration";
 import { request } from "./usePlanDraft";
 import type { WorkProps } from "./work";
 
-function cursorFor(key: string) {
-  try {
-    const value = localStorage.getItem(key);
-    return value !== null && Number.isSafeInteger(+value) && +value >= 0 ? +value : null;
-  } catch {
-    return null;
-  }
-}
-
 export function useTimeline({ project, ready, fixture }: WorkProps) {
-  const { id: projectId, timelineVersion: version } = project;
-  const key = "projectTimeline:" + projectId;
-  const [cursor, setCursor] = useState(() => cursorFor(key));
-  const [through, setThrough] = useState<number | null>(ready ? (version ?? 0) : null);
-  if (through === null && ready) setThrough(version ?? 0);
+  const { id: projectId, timelineVersion: version = 0 } = project;
+  const [cursor, setCursor] = useState(0);
+  const [through, setThrough] = useState(ready ? version : 0);
   const [events, setEvents] = useState<ProjectEvent[]>([]);
   const [failed, fail] = useState(false);
   const [attempt, retry] = useState(0);
-  const seen = useRef<number | null>(null);
+  const [saving, save] = useState(false);
+  const [notice, report] = useState("");
   const enabled = ready && !fixture;
   useEffect(() => {
     if (!enabled || !version) return;
@@ -35,7 +25,10 @@ export function useTimeline({ project, ready, fixture }: WorkProps) {
       .then((result) => {
         if (signal.aborted) return;
         if (!result.timeline) throw Error("没有项目动态");
+        const confirmed = result.confirmed ?? 0;
         setEvents(result.timeline);
+        setCursor((old) => Math.max(old, confirmed));
+        setThrough((old) => old || version);
         fail(false);
       })
       .catch(() => {
@@ -44,45 +37,35 @@ export function useTimeline({ project, ready, fixture }: WorkProps) {
     return () => controller.abort();
   }, [projectId, version, enabled, attempt]);
   const latest = events[0]?.id ?? 0;
-  const loaded = enabled && !failed && latest >= (version ?? 0);
-  useEffect(() => {
-    if (loaded && document.visibilityState !== "hidden") seen.current = latest;
-    const visible = () => {
-      if (document.visibilityState === "hidden") return;
-      setCursor(cursorFor(key));
-      setThrough(ready ? (version ?? 0) : null);
-      if (loaded) seen.current = latest;
-    };
-    document.addEventListener("visibilitychange", visible);
-    return () => document.removeEventListener("visibilitychange", visible);
-  }, [loaded, latest, key, ready, version]);
-  useEffect(() => {
-    const leave = () => {
-      const id = seen.current;
-      if (id === null) return;
-      try {
-        if (id > (cursorFor(key) ?? -1)) localStorage.setItem(key, String(id));
-      } catch {
-        /* Local history is optional. */
-      }
-    };
-    const hidden = () => {
-      if (document.visibilityState === "hidden") leave();
-    };
-    window.addEventListener("pagehide", leave);
-    document.addEventListener("visibilitychange", hidden);
-    return () => {
-      leave();
-      window.removeEventListener("pagehide", leave);
-      document.removeEventListener("visibilitychange", hidden);
-    };
-  }, [key]);
+  const loaded = enabled && !failed && latest >= version;
+  const boundary = through || latest;
+  async function confirm() {
+    if (saving || !enabled || !boundary || boundary <= cursor || latest < boundary) return;
+    save(true);
+    report("");
+    try {
+      const result = await request<{ confirmed: number }>("operator", {
+        projectId,
+        request: { op: "confirm", through: boundary },
+      });
+      setCursor((old) => Math.max(old, result.confirmed));
+      setThrough(latest > boundary ? latest : 0);
+      report("已确认本次交接");
+    } catch (e) {
+      report(e instanceof Error ? e.message : "未能确认交接，请重试。");
+    } finally {
+      save(false);
+    }
+  }
   return {
     events,
     cursor,
-    through: through ?? 0,
+    through: boundary,
     loaded,
     failed,
+    saving,
+    notice,
+    confirm,
     reload: () => {
       fail(false);
       retry((n) => n + 1);

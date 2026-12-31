@@ -27,8 +27,8 @@ export function useOverlays({ projects, lastError, clearError }: Server) {
   }, [notice]);
   const takeSnapshot = useCallback(() => {
     uploadSnapshot().then(
-      (p) => setNotice(`Snapshot saved: ${p}`),
-      (e) => setNotice(`Snapshot failed: ${e instanceof Error ? e.message : e}`),
+      (p) => setNotice(`快照已保存：${p}`),
+      (e) => setNotice(`保存快照失败：${e instanceof Error ? e.message : e}`),
     );
   }, []);
 
@@ -70,11 +70,18 @@ export function useOverlays({ projects, lastError, clearError }: Server) {
     objectiveId?: string;
     taskId?: string;
     decisionId?: string;
+    issueId?: string;
   } | null>(null);
   const boardProjectId = projects.find((p) => p.id === requestedBoard?.projectId)?.id ?? null;
   const openBoard = useCallback(
-    (projectId: string, objectiveId?: string, taskId?: string, decisionId?: string) => {
-      setRequestedBoard({ projectId, objectiveId, taskId, decisionId });
+    (
+      projectId: string,
+      objectiveId?: string,
+      taskId?: string,
+      decisionId?: string,
+      issueId?: string,
+    ) => {
+      setRequestedBoard({ projectId, objectiveId, taskId, decisionId, issueId });
     },
     [],
   );
@@ -117,6 +124,7 @@ export function useOverlays({ projects, lastError, clearError }: Server) {
     boardObjectiveId: requestedBoard?.objectiveId,
     boardTaskId: requestedBoard?.taskId,
     boardDecisionId: requestedBoard?.decisionId,
+    boardIssueId: requestedBoard?.issueId,
     openBoard,
     closeBoard,
     askDeleteProject,
@@ -142,12 +150,12 @@ export function Notices({ overlays, server }: { overlays: Overlays; server: Serv
   return (
     <>
       {notice && (
-        <div className="info-toast" onClick={() => setNotice(null)} title="Dismiss">
+        <div className="info-toast" onClick={() => setNotice(null)} title="关闭提示">
           {notice}
         </div>
       )}
       {lastError && (
-        <div className="error-toast" onClick={clearError} title="Dismiss">
+        <div className="error-toast" onClick={clearError} title="关闭提示">
           ⚠ {lastError}
         </div>
       )}
@@ -161,12 +169,16 @@ export function AppOverlays({
   activeWs,
   openWorkspace,
   composer,
+  askArchive,
+  reviewQueue,
 }: {
   overlays: Overlays;
   server: Server;
   activeWs: Workspace | undefined;
   openWorkspace: (id: string) => void;
   composer: ComposerState;
+  askArchive: (id: string) => void;
+  reviewQueue?: { active: boolean; toggle: (value: boolean) => void; left: number };
 }) {
   const {
     agentPopover,
@@ -274,9 +286,11 @@ export function AppOverlays({
   );
   const onArchiveBoardProject = useCallback(
     (archived: boolean) => {
-      if (boardProjectId) archiveProject(boardProjectId, archived);
+      if (!boardProjectId) return;
+      if (archived) askArchive(boardProjectId);
+      else archiveProject(boardProjectId, false);
     },
-    [boardProjectId, archiveProject],
+    [boardProjectId, archiveProject, askArchive],
   );
 
   const { getText, insertText } = composer;
@@ -288,8 +302,8 @@ export function AppOverlays({
       if (!leadId) return;
       const draft = getText(leadId);
       const text = draft.trim()
-        ? `${draft.trimEnd()}\nAbout ${objectiveId}: `
-        : `About ${objectiveId}: `;
+        ? `${draft.trimEnd()}\n关于 ${objectiveId}：`
+        : `关于 ${objectiveId}：`;
       closeBoard();
 
       insertText(leadId, text);
@@ -321,9 +335,9 @@ export function AppOverlays({
 
       {purgeScope && (
         <ConfirmDialog
-          title="Delete archived sessions"
+          title="删除已归档会话"
           body={purgeBody(workspaces, projects, purgeScope.projectId)}
-          confirmLabel="Delete all"
+          confirmLabel="全部删除"
           danger
           onConfirm={() => purgeArchived(purgeScope.projectId)}
           onClose={closePurge}
@@ -350,12 +364,15 @@ export function AppOverlays({
             boardObjectiveId,
             overlays.boardTaskId,
             overlays.boardDecisionId,
+            overlays.boardIssueId,
           ])}
-          name="objectives"
+          name="目标看板"
           closeBoard={closeBoard}
         >
           <BoardPage
             project={boardProject}
+            reviewQueue={reviewQueue}
+            initialIssueId={overlays.boardIssueId}
             initialTaskId={overlays.boardTaskId}
             initialDecisionId={overlays.boardDecisionId}
             reviewMode={
@@ -395,13 +412,13 @@ export function AppOverlays({
             sessions === 0
               ? ""
               : sessions === 1
-                ? " The session it started stays as a plain workspace."
-                : ` The ${sessions} sessions it started stay as plain workspaces.`;
+                ? " 项目创建的会话将保留为普通会话。"
+                : ` 项目创建的 ${sessions} 个会话将保留为普通会话。`;
           return (
             <ConfirmDialog
-              title={`Delete project ${project.name}`}
-              body={`Deletes its lead session, objectives and notes.${kept}`}
-              confirmLabel="Delete project"
+              title={`删除项目「${project.name}」`}
+              body={`将删除项目的 Lead 会话、目标和笔记。${kept}`}
+              confirmLabel="删除项目"
               danger
               onConfirm={() => deleteProject(project.id)}
               onClose={closeDeleteProject}
@@ -432,6 +449,6 @@ function purgeBody(workspaces: Workspace[], projects: Project[], projectId: stri
     if (w.archivedAt == null || link?.role === "lead") return false;
     return projectId === null ? !link : link?.projectId === projectId;
   });
-  const whose = project ? ` of ${project.name}` : " that belong to no project";
-  return `Permanently delete the ${doomed.length} archived session(s)${whose}, with their message history and logs.`;
+  const whose = project ? `项目「${project.name}」的` : "不属于任何项目的";
+  return `将永久删除${whose} ${doomed.length} 个已归档会话及其消息记录和日志。`;
 }

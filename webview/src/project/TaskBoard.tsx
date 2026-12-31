@@ -1,4 +1,7 @@
 import { useState } from "react";
+import type { Position } from "./location";
+import { TaskBatch } from "./TaskBatch";
+import { IntakeTrace } from "./IntakeTrace";
 import { livePlan } from "../../../shared/live-plan";
 import { TaskCoordination } from "./Coordination";
 import { AcceptedPreview } from "./DeliveryPreview";
@@ -26,20 +29,28 @@ export function TaskBoard({
   clearFilter,
   dependencies,
   objectives: allObjectives,
+  position,
+  locate,
+  onFirst,
+  onCopy,
 }: WorkProps & {
   items: WorkItem[];
   filter?: StartedPlan;
   clearFilter: () => void;
   dependencies: Objective[];
   objectives: Objective[];
+  position: Position;
+  locate: (position: Position) => void;
+  onFirst: (single: boolean) => void;
+  onCopy: (item: WorkItem) => Promise<void>;
 }) {
   const now = useWorkTime();
   const objectives = filter ? allObjectives.filter((o) => o.area === filter.area) : allObjectives;
   const [managing, manage] = useState(false);
-  const [query, setQuery] = useState("");
-  const [mobileLane, setMobileLane] = useState("");
-  const [goal, setGoal] = useState("");
-  const [owner, setOwner] = useState("");
+  const { query = "", goal = "", owner = "", lane: mobileLane = "" } = position;
+  const apply = (next: Partial<Position>) =>
+    locate({ ...position, task: undefined, lane: "", ...next });
+  const [batch, select] = useState<Set<string> | null>(null);
   const [edit, setEdit] = useState<EditTask | null>(null);
   const sessions = new Map(team.map((w) => [w.id, w]));
   const workers = team.filter(
@@ -53,7 +64,8 @@ export function TaskBoard({
   const search = query.trim().toLowerCase();
   const visible = items.filter(({ objective: o, task: t }) => {
     if (filter && o.area !== filter.area) return false;
-    if (selected && o !== selected) return false;
+    if (goal && o !== selected) return false;
+    if (position.task && (!selected || position.task !== t.id)) return false;
     if (owner === "none" ? t.session : owner && sessions.has(owner) && t.session !== owner)
       return false;
     return (
@@ -73,6 +85,33 @@ export function TaskBoard({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const settings = project.team;
+  const lead = project.leadWorkspaceId;
+  if (!allObjectives.length && !filter && !goal && !position.task && !fixture)
+    return (
+      <section className="task-board first-task" aria-label="项目任务">
+        <h2>从第一项工作开始</h2>
+        <p>创建任务或生成计划后仍可编辑。确认前不会派发。</p>
+        <div>
+          <button
+            className="home-button home-primary"
+            disabled={!ready}
+            onClick={() => onFirst(true)}
+          >
+            创建首个任务
+          </button>
+          <button className="home-button" disabled={!ready} onClick={() => onFirst(false)}>
+            让 Lead 制定计划
+          </button>
+          <button
+            className="home-button"
+            disabled={!ready || !lead}
+            onClick={() => lead && onSession(lead)}
+          >
+            与 Lead 讨论方案
+          </button>
+        </div>
+      </section>
+    );
   const current = filter && settings?.runs[filter.area];
   const live =
     filter && current && settings ? livePlan(filter.area, settings, dependencies) : undefined;
@@ -110,6 +149,15 @@ export function TaskBoard({
     );
   return (
     <section className="task-board" aria-label="项目任务">
+      {((goal && !selected) ||
+        (position.task &&
+          !selected?.tasks.some((t) => t.id === position.task && t.state !== "dropped")) ||
+        (filter && !current && !objectives.length)) && (
+        <p role="alert">
+          链接中的目标、任务或计划已归档、已移除或不再可用。请清除筛选或查看目标看板。
+        </p>
+      )}
+      {filter && ready && !fixture && <IntakeTrace projectId={project.id} area={filter.area} />}
       {error && (
         <span className="dispatch-error" role="alert">
           {error}
@@ -202,17 +250,7 @@ export function TaskBoard({
               </>
             )}
           {filter && (
-            <button
-              type="button"
-              className="work-link"
-              onClick={() => {
-                clearFilter();
-                setGoal("");
-                setQuery("");
-                setOwner("");
-                setMobileLane("");
-              }}
-            >
+            <button type="button" className="work-link" onClick={clearFilter}>
               查看全部任务
             </button>
           )}
@@ -226,19 +264,13 @@ export function TaskBoard({
             aria-label="搜索任务"
             placeholder="搜索任务或目标"
             value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setMobileLane("");
-            }}
+            onChange={(e) => apply({ query: e.target.value })}
           />
         </label>
         <select
           aria-label="筛选所属目标"
           value={selected?.id ?? ""}
-          onChange={(e) => {
-            setGoal(e.target.value);
-            setMobileLane("");
-          }}
+          onChange={(e) => apply({ goal: e.target.value })}
         >
           <option value="">全部目标</option>
           {objectives.map((o) => (
@@ -250,10 +282,7 @@ export function TaskBoard({
         <select
           aria-label="筛选负责人"
           value={owner === "none" || sessions.has(owner) ? owner : ""}
-          onChange={(e) => {
-            setOwner(e.target.value);
-            setMobileLane("");
-          }}
+          onChange={(e) => apply({ owner: e.target.value })}
         >
           <option value="">全部负责人</option>
           <option value="none">暂无负责人</option>
@@ -265,17 +294,23 @@ export function TaskBoard({
               </option>
             ))}
         </select>
-        {(owner || goal || query) && (
+        {(owner || goal || query || position.task) && (
           <button
             type="button"
             className="work-link"
-            onClick={() => {
-              setGoal("");
-              setOwner("");
-              setQuery("");
-            }}
+            onClick={() => apply({ goal: "", owner: "", query: "" })}
           >
             清除筛选
+          </button>
+        )}
+        {!batch && (
+          <button
+            type="button"
+            className="work-link"
+            disabled={disabled || !visible.length}
+            onClick={() => select(new Set())}
+          >
+            批量操作
           </button>
         )}
         <button
@@ -292,11 +327,15 @@ export function TaskBoard({
           新建任务
         </button>
       </div>
-      {fixture ? (
-        <p className="work-note">静态预览仅供浏览。</p>
-      ) : (
-        !cancelled &&
-        !objectives.length && <p className="work-note">请先联系 Lead 创建目标，再添加任务。</p>
+      {fixture && <p className="work-note">静态预览仅供浏览。</p>}
+      {batch && (
+        <TaskBatch
+          projectId={project.id}
+          workers={workers}
+          disabled={disabled}
+          items={visible.filter(({ objective, task }) => batch.has(objective.id + "/" + task.id))}
+          close={() => select(null)}
+        />
       )}
       <nav className="task-switch" aria-label="任务状态">
         {columns.map(({ state, label, cards }) => (
@@ -305,7 +344,7 @@ export function TaskBoard({
             key={state}
             data-lane={state}
             aria-pressed={active === state}
-            onClick={() => setMobileLane(state)}
+            onClick={() => locate({ ...position, lane: state })}
           >
             {label}
             <span>{cards.length}</span>
@@ -351,13 +390,42 @@ export function TaskBoard({
                       : blockedBy;
                   const blocked = dispatch && blockedIds.length > 0;
                   const open = () => onBoard(project.id, o.id, t.id);
+                  const key = o.id + "/" + t.id;
                   return (
                     <article key={o.id + "/" + t.id} className="task-card">
                       <div className="task-meta">
+                        {batch && (t.state === "doing" || t.state === "todo") && (
+                          <input
+                            type="checkbox"
+                            aria-label={`选择任务：${t.text}`}
+                            checked={batch.has(key)}
+                            onChange={() => {
+                              const next = new Set(batch);
+                              if (batch.has(key)) next.delete(key);
+                              else next.add(key);
+                              select(next);
+                            }}
+                          />
+                        )}
                         <span title={o.id}>{o.title}</span>
                         <span data-priority={o.priority} title="继承所属目标的优先级">
                           {priorityLabel[o.priority]}
                         </span>
+                        <button
+                          className="work-link"
+                          title="复制到执行计划，保留已记录的验收要求"
+                          disabled={disabled || pending}
+                          aria-label={`复制任务：${t.text}`}
+                          onClick={() => {
+                            setPending(true);
+                            setError("");
+                            void onCopy({ objective: o, task: t, blockedBy })
+                              .catch((e: Error) => setError(e.message))
+                              .finally(() => setPending(false));
+                          }}
+                        >
+                          复制
+                        </button>
                       </div>
                       <button type="button" className="task-title" disabled={!ready} onClick={open}>
                         {t.text}
@@ -400,6 +468,7 @@ export function TaskBoard({
                           </div>
                         )}
                       <TaskCoordination
+                        projectId={ready && !fixture ? project.id : undefined}
                         settings={settings}
                         item={{ objective: o, task: t, blockedBy }}
                       />
@@ -420,6 +489,9 @@ export function TaskBoard({
                       {t.state === "todo" && held ? (
                         <div className="task-blocked">
                           {held}
+                          <button className="work-link" onClick={() => locate({ view: "team" })}>
+                            检查配置
+                          </button>
                           {scheduled && !paused && !run?.state && (
                             <button
                               type="button"
@@ -570,13 +642,11 @@ export function TaskBoard({
           ready={!disabled}
           onClose={() => setEdit(null)}
           onSaved={() => {
-            setMobileLane(edit.action === "assign" ? "doing" : "todo");
-            if (edit.action === "create") {
-              setQuery("");
-              setGoal("");
-              setOwner("");
-            }
-            if (edit.action === "assign") setOwner("");
+            apply({
+              lane: edit.action === "assign" ? "doing" : "todo",
+              ...(edit.action === "create" && { query: "", goal: "", owner: "" }),
+              ...(edit.action === "assign" && { owner: "" }),
+            });
             setEdit(null);
           }}
         />

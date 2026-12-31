@@ -11,6 +11,10 @@ import { Icon } from "../panels/Icon";
 import type { Objective } from "../state/useServer";
 import type { usePlanDraft, StartedPlan } from "./usePlanDraft";
 import type { WorkProps } from "./work";
+import { WorkflowPicker } from "./WorkflowPicker";
+import { ScopeEditor } from "./ScopeEditor";
+import { BudgetFields } from "./BudgetFields";
+import { LaunchSummary, blockedModel } from "./LaunchSummary";
 
 export function StepList({
   live,
@@ -296,10 +300,15 @@ export function ExecutionPlanner({
   draft,
   onStarted,
   onSession,
+  team,
+  single,
+  onTeam,
 }: WorkProps & {
   objectives: Objective[];
   draft: ReturnType<typeof usePlanDraft>;
   onStarted: (value: StartedPlan) => void;
+  single?: boolean;
+  onTeam: () => void;
 }) {
   const enabled = ready && !fixture;
   const config = project.team?.config ?? builtInTeams[0];
@@ -323,11 +332,34 @@ export function ExecutionPlanner({
     plan.steps.every((t) => t.text.trim() && t.role.trim())
   );
   const lead = project.leadWorkspaceId;
+  const leader = team.find((w) => w.id === lead);
+  const models = [...new Set(plan?.steps.map((t) => t.role.trim()))].map((role) => ({
+    role,
+    model: config.roles.find((r) => r.name === role)?.model || project.launch?.model,
+  }));
+  const blocked = models.some(({ model }) => blockedModel(project, model));
+  const leadError = blockedModel(
+    project,
+    (leader?.agents.find((a) => a.isDefault) ?? leader?.agents[0])?.model,
+  );
   const [confirm, setConfirm] = useState(false);
   return (
     <section className="planner" aria-label="需求与执行计划">
       <div className={"plan-wrap" + (plan ? "" : " plan-empty")}>
         <div className="plan-main">
+          <WorkflowPicker project={project} draft={draft} enabled={enabled} />
+          {draft.rework && (
+            <p className="work-note">
+              关联返工 · {project.team?.runs[draft.rework.area]?.title || draft.rework.area}
+              <button
+                className="work-link"
+                disabled={busy}
+                onClick={() => update({ rework: undefined })}
+              >
+                解除关联
+              </button>
+            </p>
+          )}
           <h2>需求描述</h2>
           <textarea
             aria-label="需求描述"
@@ -365,7 +397,7 @@ export function ExecutionPlanner({
                     disabled={busy || !requirement.trim()}
                     onClick={() => manual(defaultRole)}
                   >
-                    手动拆解
+                    {single ? "准备单项任务" : "手动拆解"}
                   </button>
                 ) : (
                   <button
@@ -381,7 +413,7 @@ export function ExecutionPlanner({
                   <button
                     type="button"
                     className="home-button home-primary"
-                    disabled={busy || !enabled || !requirement.trim() || !lead}
+                    disabled={busy || !enabled || !requirement.trim() || !lead || !!leadError}
                     onClick={() => void generate()}
                   >
                     <Icon name="network" />
@@ -410,6 +442,9 @@ export function ExecutionPlanner({
             </div>
           )}
           {error && <p role="alert">{error}</p>}
+          {!plan && leadError && (
+            <p role="alert">Lead · {leadError}，可手动拆解或进入会话更换模型。</p>
+          )}
           {!plan && (
             <div className="plan-help">
               <Icon name="pen" />
@@ -459,6 +494,24 @@ export function ExecutionPlanner({
                 plan={plan}
                 onChange={(next) => update({ plan: next })}
               />
+              <ScopeEditor draft={draft} />
+              <details className="plan-budget">
+                <summary>
+                  本次计划的资源预算 ·{" "}
+                  {draft.budget?.mode === "block"
+                    ? "限制"
+                    : draft.budget?.mode === "alert"
+                      ? "提醒"
+                      : "仅统计"}
+                </summary>
+                <BudgetFields
+                  rules={draft.budget ?? { mode: "observe" }}
+                  onChange={(budget) => update({ budget })}
+                  projectId={project.id}
+                  enabled={enabled}
+                  roles={models.map((r) => r.role)}
+                />
+              </details>
               <div className="plan-mode">
                 <label>
                   <input
@@ -474,6 +527,15 @@ export function ExecutionPlanner({
                 </span>
                 {unconfigured && <small>未匹配团队的角色使用项目默认模型和协作工具。</small>}
               </div>
+              <LaunchSummary
+                project={project}
+                models={models}
+                lead={leader}
+                worktrees={worktrees}
+                plan={plan}
+                automatic={draft.automatic}
+                onTeam={onTeam}
+              />
               <div className="plan-launch">
                 <span>
                   {worktrees
@@ -496,7 +558,7 @@ export function ExecutionPlanner({
                   type="button"
                   className="home-button home-primary"
                   onClick={() => void start()}
-                  disabled={busy || !enabled || !valid || confirm}
+                  disabled={busy || !enabled || !valid || confirm || blocked}
                 >
                   <Icon name="play" />
                   {sending ? "启动中…" : "开始执行"}

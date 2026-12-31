@@ -1,5 +1,6 @@
 import { useState, Fragment } from "react";
 import type { ProjectEvent } from "../../../shared/collaboration";
+import { releaseSummary, type ReleaseStatus } from "../../../shared/release";
 import { copyText } from "../chat/clipboard";
 import { formatRelative } from "../format";
 import { Icon } from "../panels/Icon";
@@ -114,15 +115,23 @@ export function ProjectHistory({
   now,
   initial,
   data,
+  releases,
+  onPeriod,
   ...props
-}: Links & { history: HistoryData; now: number; data: Overview; initial?: Period }) {
-  const [chosen, choose] = useState<Period | undefined>(initial);
+}: Links & {
+  history: HistoryData;
+  now: number;
+  data: Overview;
+  initial?: Period;
+  releases?: ReleaseStatus[];
+  onPeriod: (period: Period) => void;
+}) {
   const [filter, select] = useState<keyof typeof filters>("all");
   const [limit, show] = useState(30);
   const [copy, setCopy] = useState("");
   const { events, cursor } = history;
   const unseen = periodEntries(events, "away", now, cursor, history.through);
-  const period = chosen ?? (unseen.length ? "away" : "today");
+  const period = initial ?? (unseen.length ? "away" : "today");
   const range = periodEntries(events, period, now, cursor, history.through);
   const visible = range.filter((e) => filter === "all" || category(e.kind) === filter);
   const stats = counts(range);
@@ -142,18 +151,22 @@ export function ProjectHistory({
       period === "week" || period === "away" || period === "all"
         ? [day(range.at(-1)?.at ?? now), day(now)].join(" – ")
         : day(now);
-    const text = reportText(
-      props.project.name +
-        " · " +
-        (period === "away" ? "离开期间" : "") +
-        name +
-        " · " +
-        date +
-        (truncated ? "（仅含最近记录）" : ""),
-      range,
-      data.blockers.map((b) => b.targets.map((t) => t.title).join("、") + " · " + b.reason),
-      next.map((r) => [r.agent, r.t.text, r.state].join(" · ")),
-    );
+    const text =
+      reportText(
+        props.project.name +
+          " · " +
+          (period === "away" ? "离开期间" : "") +
+          name +
+          " · " +
+          date +
+          (truncated ? "（仅含最近记录）" : ""),
+        range,
+        data.blockers.map((b) => b.targets.map((t) => t.title).join("、") + " · " + b.reason),
+        next.map((r) => [r.agent, r.t.text, r.state].join(" · ")),
+      ) +
+      (releases?.length
+        ? "\n\n## 当前需求交付状态\n" + releases.map(releaseSummary).join("\n\n")
+        : "");
     setCopy((await copyText(text)) ? "已复制" : "复制失败，请重试");
   };
   return (
@@ -166,7 +179,7 @@ export function ProjectHistory({
               type="button"
               aria-pressed={period === key}
               onClick={() => {
-                choose(key);
+                onPeriod(key);
                 select("all");
                 show(30);
                 setCopy("");
@@ -180,7 +193,7 @@ export function ProjectHistory({
         <button
           type="button"
           className="home-button"
-          disabled={!history.loaded || (period === "away" && cursor === null)}
+          disabled={!history.loaded}
           onClick={() => void copyReport()}
         >
           <Icon name="files" />
@@ -198,9 +211,22 @@ export function ProjectHistory({
               </div>
             ))}
           </div>
-          {period === "away" && cursor === null && (
-            <p className="overview-muted">首次查看，离开概览或动态页后开始记录间隔。</p>
-          )}
+          {period === "away" &&
+            (unseen.length ? (
+              <div className="confirm-handoff">
+                <button
+                  className="home-button"
+                  disabled={history.saving || !props.ready || history.failed}
+                  onClick={() => void history.confirm()}
+                >
+                  确认本次交接
+                </button>
+                <small>确认截至第 {history.through} 条动态，不会关闭待办。</small>
+              </div>
+            ) : (
+              <p className="overview-muted">没有未确认的交接。</p>
+            ))}
+          {history.notice && <p role="status">{history.notice}</p>}
           {truncated && <p className="overview-muted">当前仅包含最近 {events.length} 条记录。</p>}
           <h3>
             当前阻塞 <span>{data.blockers.length}</span>

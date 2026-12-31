@@ -33,6 +33,10 @@ export function Transcript({
   const { workspaces, loadSubagentEvents, cancelSubagent, cancelQueued, loadMessageDetails } =
     server;
   const { pickMode } = picks;
+  const capture =
+    server.snapshot === "current" &&
+    !server.isFixture &&
+    server.projects.find((p) => p.id === activeWs.projectLink?.projectId && p.archivedAt == null);
   const { onMessagesScrollTrack, highlightMsgId, messagesEndRef } = scroll;
   const mediaUrlOf = useMemo(() => {
     const byWs = new Map<string, (src: string) => string | null>();
@@ -141,6 +145,8 @@ export function Transcript({
                   const item = (
                     <MessageItem
                       msg={msg}
+                      projectId={capture ? capture.id : undefined}
+                      workspaceId={activeWs.id}
                       agents={msg.status === "streaming" ? activeWs.agents : settledAgents}
                       compact={compact}
                       highlight={msg.id === highlightMsgId}
