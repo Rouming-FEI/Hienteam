@@ -2,6 +2,7 @@ import { spawn } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import { Worker } from "worker_threads";
+import type { SearchFilters } from "../../../shared/protocol/client";
 import {
   answer,
   HistoryIndex,
@@ -23,6 +24,7 @@ const TIMEOUT_MS = 20_000;
 export interface NamedSession {
   id: string;
   name: string;
+  projectId?: string;
 }
 
 // The search index, run in a worker thread (history-worker.js beside the
@@ -263,13 +265,32 @@ export async function sidebarHits(
   query: string,
   sessions: NamedSession[],
   limit: number,
+  filters?: SearchFilters,
 ): Promise<SearchHit[]> {
   const terms = query.trim().split(/\s+/).filter(Boolean);
   if (terms.length === 0) return [];
-  const names = new Map(sessions.map((s) => [s.id, s.name]));
+  const scope =
+    filters?.workspaceId || filters?.projectId
+      ? sessions.filter(
+          (s) =>
+            (!filters.workspaceId || s.id === filters.workspaceId) &&
+            (!filters.projectId || s.projectId === filters.projectId),
+        )
+      : sessions;
+  if (!scope.length) return [];
+  const names = new Map(scope.map((s) => [s.id, s.name]));
   const { hits } = await history.searchNamed(
-    { terms, kinds: ["said"], depth: "main", limit, lines: 1 },
-    sessions,
+    {
+      terms,
+      kinds: ["said"],
+      role: filters?.kind,
+      since: filters?.since,
+      until: filters?.until,
+      depth: "main",
+      limit,
+      lines: 1,
+    },
+    scope,
   );
   return hits.map((h) => {
     const line = h.lines[0]?.text ?? "";

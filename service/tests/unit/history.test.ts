@@ -88,6 +88,39 @@ describe("the sidebar's search", () => {
     expect(await search("crash", 1)).toEqual(["m3"]);
   });
 
+  it("scopes the whole history before taking the newest hits, including session-name terms", async () => {
+    const { history, save } = setup();
+    const scope = [
+      { id: "w1", name: "lexer", projectId: "p1" },
+      { id: "w2", name: "lexer", projectId: "p1" },
+      { id: "w3", name: "lexer", projectId: "p2" },
+    ];
+    const user = (id: string, timestamp: number) =>
+      msg(id, "crash", timestamp, { kind: "user", agentId: null });
+    save("w1", [
+      user("before", 9),
+      user("first", 10),
+      msg("reply", "crash", 11),
+      user("outside", 20),
+    ]);
+    save("w2", [user("other-session", 12)]);
+    save("w3", [user("other-project", 13)]);
+    const find = async (filters: Parameters<typeof sidebarHits>[4], limit = 1) =>
+      (await sidebarHits(history, "lexer crash", scope, limit, filters)).map((h) => h.messageId);
+    expect(await find({ projectId: "p1", until: 20 })).toEqual(["other-session"]);
+    expect(await find({ workspaceId: "w1", kind: "agent" })).toEqual(["reply"]);
+    const range = {
+      projectId: "p1",
+      workspaceId: "w1",
+      since: 10,
+      until: 20,
+      kind: "user",
+    } as const;
+    expect(await find(range)).toEqual(["first"]);
+    expect(await find(range, 50)).toEqual(["first"]);
+    expect(await find({ ...range, projectId: "p2" })).toEqual([]);
+  });
+
   it("requires every word", async () => {
     const { search } = withHistories();
     expect(await search("crash parser")).toEqual(["m1"]);

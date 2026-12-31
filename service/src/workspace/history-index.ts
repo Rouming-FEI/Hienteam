@@ -145,6 +145,7 @@ export interface SearchQuery {
   regex?: string;
   caseSensitive?: boolean;
   kinds?: EntryKind[];
+  role?: "user" | "agent";
   // A tool's name, or the end of one after "__" (an MCP tool's).
   tool?: string;
   // Only outputs whose call holds this text (the command, the path).
@@ -353,6 +354,10 @@ function conditions(q: SearchQuery, withKinds = true) {
   if (withKinds && q.kinds?.length) {
     where.push("e.kind in (select value from json_each(?))");
     params.push(JSON.stringify(q.kinds));
+  }
+  if (q.role) {
+    where.push("e.role = ?");
+    params.push(q.role);
   }
   if (q.tool) {
     where.push("(lower(e.tool) = lower(?) or lower(e.tool) like ? escape '\\')");
