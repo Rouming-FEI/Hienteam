@@ -5,7 +5,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { chromium, type Page } from "playwright";
 import { delivery } from "./e2e-delivery";
-import { projectJourney } from "./e2e-project";
+import { planning, projectJourney } from "./e2e-project";
 import { files, mobile } from "./e2e-workbench";
 
 const output = process.env.HIENTEAM_E2E_OUTPUT;
@@ -58,7 +58,31 @@ try {
   };
   await scenario("delivery", (page) => delivery(page, url, restart));
   await scenario("files", (page) => files(page, url, base));
+  await scenario(
+    "mobile-inbox",
+    async (page) => {
+      await page.goto(url);
+      await page.getByRole("button", { name: "查看全部待办" }).tap();
+      await page.getByRole("button", { name: /是否允许下滑关闭面板/ }).tap();
+      const decision = page.getByRole("region", { name: "处理决策" });
+      await decision.getByLabel("决策内容").waitFor();
+      assert.ok(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      );
+      await page.getByRole("button", { name: "关闭看板" }).tap();
+      await page.getByRole("button", { name: "返回工作台" }).tap();
+      await page
+        .getByRole("region", { name: "项目待办" })
+        .getByRole("button", { name: /是否允许下滑关闭面板/ })
+        .waitFor();
+      const views = page.getByRole("navigation", { name: "项目视图" });
+      assert.ok(await views.evaluate((nav) => nav.scrollWidth <= nav.clientWidth));
+      console.log("PASS mobile inbox: pending decision, dismiss without approval and return");
+    },
+    true,
+  );
   await scenario("project", (page) => projectJourney(page, url));
+  await scenario("planning", (page) => planning(page, url));
   await scenario("mobile", (page) => mobile(page, url), true);
 } finally {
   if (demo.connected) demo.disconnect();

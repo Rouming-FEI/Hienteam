@@ -9,12 +9,12 @@ async function openWorkspace(page: Page, url: string) {
     .getByRole("region", { name: "团队会话" })
     .getByRole("button", { name: /mobile panels/ })
     .click();
-  await page.getByRole("button", { name: "Send", exact: true }).waitFor();
+  await page.getByRole("button", { name: "发送", exact: true }).waitFor();
 }
 
 export async function files(page: Page, url: string, base: string) {
   await openWorkspace(page, url);
-  const pane = page.getByRole("region", { name: "Files", exact: true });
+  const pane = page.getByRole("region", { name: "文件", exact: true });
   await pane.getByRole("button", { name: /^文件/ }).click();
   await pane.getByRole("treeitem", { name: /NOTES.md/ }).dblclick();
   const tab = page.getByRole("tab", { name: /NOTES.md/ });
@@ -23,15 +23,15 @@ export async function files(page: Page, url: string, base: string) {
   await page.reload();
   await tab.waitFor();
   await page.getByRole("heading", { name: "Mobile panels" }).waitFor();
-  await pane.getByRole("button", { name: /Show changed files only/ }).click();
-  const changes = page.getByRole("tree", { name: "Changed files" });
+  await pane.getByRole("button", { name: /仅显示变更文件/ }).click();
+  const changes = page.getByRole("tree", { name: "变更文件" });
   await changes.getByRole("treeitem", { name: /styles.css/ }).click();
   await page.getByRole("tab", { name: /styles.css/ }).waitFor();
   await page.getByText("sheet header: 44px touch targets", { exact: false }).first().waitFor();
   const file = join(base, "demo", "agent-team-wt", "mobile-panels", "webview", "src", "styles.css");
   await appendFile(file, "\n/* OfflineRefreshMarker */\n");
-  await pane.getByRole("button", { name: "More Explorer actions" }).click();
-  await page.getByRole("menuitem", { name: "Refresh", exact: true }).click();
+  await pane.getByRole("button", { name: "更多文件操作" }).click();
+  await page.getByRole("menuitem", { name: "刷新", exact: true }).click();
   await page
     .getByText(/OfflineRefreshMarker/)
     .first()
@@ -60,14 +60,14 @@ export async function mobile(page: Page, url: string) {
     const el = document.querySelector(".messages");
     return el && el.scrollTop + el.clientHeight < el.scrollHeight - 20;
   });
-  const drawer = page.getByRole("region", { name: "Files", exact: true });
+  const drawer = page.getByRole("region", { name: "文件", exact: true });
   await drawer.waitFor({ state: "hidden" });
-  await page.getByRole("button", { name: "Files", exact: true }).tap();
+  await page.getByRole("button", { name: "文件", exact: true }).tap();
   const diff = drawer.getByRole("treeitem", { name: /styles.css/ });
   await diff.tap();
-  const editor = page.getByRole("region", { name: "Editor" });
+  const editor = page.getByRole("region", { name: "编辑器" });
   await editor.getByText("sheet header: 44px touch targets", { exact: false }).first().waitFor();
-  await editor.getByRole("button", { name: "Back", exact: true }).tap();
+  await editor.getByRole("button", { name: "返回", exact: true }).tap();
   await diff.waitFor();
   await page.keyboard.press("Escape");
   await drawer.waitFor({ state: "hidden" });

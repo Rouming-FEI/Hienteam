@@ -9,9 +9,12 @@ export async function projectJourney(page: Page, url: string) {
   const card = (name: string) =>
     page.getByRole("region", { name, exact: true }).getByRole("article").filter({ hasText: title });
   const closeBoard = () =>
-    page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
+    page.getByRole("dialog").getByRole("button", { name: "关闭看板", exact: true }).click();
 
   await page.goto(url);
+  const views = page.getByRole("navigation", { name: "项目视图" });
+  await views.waitFor();
+  assert.ok(await views.evaluate((nav) => nav.scrollWidth <= nav.clientWidth));
   await page
     .getByRole("region", { name: "项目待办" })
     .getByRole("button", { name: /是否允许下滑关闭面板/ })
@@ -45,7 +48,7 @@ export async function projectJourney(page: Page, url: string) {
       .first()
       .waitFor();
     await page.locator('textarea[name="chat-message"]').fill("提交审查");
-    await button("Send").click();
+    await button("发送").click();
     await page
       .getByText(/已向 Lead 汇报。请回到工作台/)
       .nth(round - 1)
@@ -79,4 +82,28 @@ export async function projectJourney(page: Page, url: string) {
   await button("任务看板").click();
   await card("已完成").getByRole("button", { name: title, exact: true }).waitFor();
   console.log("PASS project: decision, creation, dispatch, rework, acceptance and reload");
+}
+
+export async function planning(page: Page, url: string) {
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const goal = "窄屏下保留工作树筛选";
+  const criterion = "关闭侧栏再打开，仍显示所选工作树";
+  await page.goto(url);
+  await button("需求池").click();
+  await page.getByLabel("新需求", { exact: true }).fill(goal);
+  await button("添加需求").click();
+  await page.getByLabel("选择 " + goal, { exact: true }).check();
+  await button("创建单任务").click();
+  await page.getByRole("region", { name: "执行前预检" }).waitFor();
+  await page.getByText("文件范围与验收标准", { exact: true }).click();
+  await page.getByLabel("验收标准 1", { exact: true }).fill(criterion);
+  await button("资源预算").click();
+  await page.getByRole("region", { name: "资源策略" }).waitFor();
+  await page.goBack();
+  await page.getByText("文件范围与验收标准", { exact: true }).click();
+  assert.equal(await page.getByLabel("验收标准 1", { exact: true }).inputValue(), criterion);
+  await page.reload();
+  await page.getByRole("region", { name: "执行前预检" }).waitFor();
+  assert.equal(await page.getByLabel("需求描述", { exact: true }).inputValue(), goal);
+  console.log("PASS planning: intake, preflight, criteria, history, draft after reload");
 }

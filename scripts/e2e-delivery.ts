@@ -37,8 +37,8 @@ export async function delivery(page: Page, url: string, restart: () => Promise<v
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "与 Lead 对话" }).click();
   const input = page.locator('textarea[name="chat-message"]');
-  const send = page.getByRole("button", { name: "Send", exact: true });
-  const queue = page.getByRole("button", { name: "Queue", exact: true });
+  const send = page.getByRole("button", { name: "发送", exact: true });
+  const queue = page.getByRole("button", { name: "加入队列", exact: true });
   const bad = "@missing-target 保留输入";
   await input.fill(bad);
   await send.click();
@@ -52,7 +52,7 @@ export async function delivery(page: Page, url: string, restart: () => Promise<v
   await input.fill(queued);
   await queue.click();
   await page.getByText(queued, { exact: true }).waitFor();
-  await page.getByTitle("Remove from queue").click();
+  await page.getByTitle("从队列移除").click();
   await page.getByText(queued, { exact: true }).waitFor({ state: "detached" });
   await send.waitFor();
 
