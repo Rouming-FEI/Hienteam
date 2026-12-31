@@ -1,0 +1,94 @@
+.budget-panel {
+  overflow-wrap: anywhere;
+}
+.budget-panel > header,
+.budget-panel > .team-tools {
+  margin-bottom: 14px;
+}
+.budget-fields,
+.plan-main .budget-fields {
+  margin: 14px 0;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+  color: var(--text-primary);
+  font-size: var(--fs-text);
+}
+.budget-fields > label,
+.budget-alert,
+.budget-choices,
+.budget-choices label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.budget-fields > label select {
+  width: auto;
+  padding: 7px 10px;
+  font: inherit;
+  color: inherit;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+}
+.budget-fields p,
+.budget-panel small,
+.budget-fields small {
+  font-size: var(--fs-meta);
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+.budget-counters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 146px), 1fr));
+  gap: 14px;
+  margin: 16px 0;
+  font-variant-numeric: tabular-nums;
+}
+.budget-counters label {
+  display: grid;
+  align-content: end;
+  gap: 4px;
+  min-width: 0;
+}
+.budget-fields details {
+  padding-block: 12px;
+  border-block: 1px solid var(--border);
+}
+.budget-fields summary,
+.budget-choices label {
+  cursor: pointer;
+}
+.budget-choices {
+  gap: 8px 16px;
+  margin-block: 12px;
+  overflow-wrap: anywhere;
+}
+.budget-choices input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.budget-alert {
+  padding: 10px 12px;
+  border-left: 3px solid var(--accent);
+  background: var(--accent-soft);
+  margin-bottom: 10px;
+}
+.budget-alert[data-blocked="true"] {
+  border-color: var(--danger-fg);
+  background: var(--danger-soft);
+}
+.budget-alert span {
+  flex: 1 1 230px;
+}
+.budget-panel [role="alert"] {
+  color: var(--danger-fg);
+}
+.budget-panel [role="status"] {
+  color: var(--accent);
+}

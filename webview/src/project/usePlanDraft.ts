@@ -1,7 +1,12 @@
 import { useEffect, useState } from "react";
 import { planLimits, type ExecutionPlan } from "../../../shared/execution-plan";
+import type { IntakeLaunch, PlanScopes } from "../../../shared/intake";
+import type { BudgetRules } from "../../../shared/budget";
 
 type Draft = {
+  intake?: IntakeLaunch;
+  budget?: BudgetRules;
+  rework?: { area: string; version: string };
   automatic?: boolean;
   worktrees?: boolean;
   requirement: string;
@@ -56,6 +61,13 @@ function restore(key: string): Draft {
   return { requirement: "", planId: "" };
 }
 
+export function scopesForPlan(plan?: ExecutionPlan, scopes?: PlanScopes) {
+  if (!plan || !scopes) return;
+  const ids = new Set(plan.steps.map((step) => step.id));
+  const kept = Object.entries(scopes).filter(([id]) => ids.has(id));
+  return kept.length ? Object.fromEntries(kept) : undefined;
+}
+
 export function usePlanDraft(
   projectId: string,
   enabled: boolean,
@@ -69,7 +81,8 @@ export function usePlanDraft(
 
   useEffect(() => {
     try {
-      if (!draft.requirement && !draft.plan) sessionStorage.removeItem(key);
+      if (!draft.requirement && !draft.plan && !draft.intake && !draft.budget)
+        sessionStorage.removeItem(key);
       else sessionStorage.setItem(key, JSON.stringify(draft));
     } catch {
       /* In-memory editing remains available. */
@@ -105,7 +118,13 @@ export function usePlanDraft(
 
   function update(patch: Partial<Draft>) {
     setError("");
-    setDraft((d) => ({ ...d, ...patch }));
+    setDraft((previous) => {
+      const next = { ...previous, ...patch };
+      if ("plan" in patch && next.intake?.scopes) {
+        next.intake = { ...next.intake, scopes: scopesForPlan(next.plan, next.intake.scopes) };
+      }
+      return next;
+    });
   }
   function manual(role: string) {
     const text = requirement.trim().replace(/[\r\n]+/g, " ");
@@ -143,6 +162,9 @@ export function usePlanDraft(
         plan,
         automatic: !!draft.automatic,
         worktrees: draft.worktrees,
+        intake: draft.intake,
+        budget: draft.budget,
+        rework: draft.rework,
       });
       setDraft((current) =>
         current.planId === planId ? { requirement: "", planId: "" } : current,
@@ -165,6 +187,9 @@ export function usePlanDraft(
     generate,
     start,
     worktrees: draft.worktrees,
+    intake: draft.intake,
+    budget: draft.budget,
+    rework: draft.rework,
     automatic: !!draft.automatic,
   };
 }

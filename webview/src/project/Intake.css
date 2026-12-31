@@ -1,0 +1,183 @@
+.intake-panel {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--section) var(--inset) calc(24px + env(safe-area-inset-bottom, 0px));
+  font-size: var(--fs-text);
+  color: var(--text-primary);
+}
+.intake-panel > * {
+  max-width: 960px;
+  margin-inline: auto;
+}
+.intake-panel h2 {
+  font-size: var(--fs-name);
+  color: var(--text-strong);
+  margin-right: auto;
+}
+.intake-panel fieldset {
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.intake-row,
+.intake-row label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+}
+.intake-row :is(button, code),
+.intake-detail,
+.intake-trace,
+.intake-related,
+.workflow-library {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.intake-row input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+.intake-form,
+.intake-detail,
+.intake-related,
+.intake-selection,
+.workflow-library,
+.workflow-save,
+.scope-entry {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  margin-block: 12px;
+}
+.intake-form textarea,
+.intake-row select,
+.workflow-picker select {
+  min-width: 0;
+  max-width: 100%;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font: inherit;
+  padding: 7px 10px;
+}
+.intake-form textarea {
+  width: 100%;
+  line-height: 1.6;
+  padding: 10px 12px;
+  resize: vertical;
+}
+.intake-form .home-primary {
+  margin-left: auto;
+}
+.intake-panel > .intake-form,
+.workflow-save,
+.intake-item,
+.scope-editor {
+  border-top: 1px solid var(--border);
+}
+.intake-panel > .intake-form,
+.workflow-save,
+.scope-editor {
+  padding-top: 12px;
+}
+.intake-name {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 3em minmax(0, 1fr) auto;
+  align-items: center;
+  text-align: left;
+  min-width: 0;
+  gap: 8px;
+  min-height: 46px;
+}
+.intake-name .clip {
+  font-size: var(--fs-text);
+  color: var(--text-strong);
+}
+.intake-name [data-priority="high"],
+.scope-editor strong,
+:is(.intake-panel, .intake-dialog, .intake-trace) [role="alert"] {
+  color: var(--warning);
+}
+.intake-name:hover .clip,
+.intake-name[aria-expanded="true"] .clip {
+  color: var(--accent);
+}
+.intake-detail,
+.intake-selection {
+  background: var(--bg-secondary);
+  padding: 12px;
+  border-radius: var(--radius);
+}
+.intake-detail {
+  margin-top: 0;
+}
+.intake-detail > p,
+.intake-related p {
+  white-space: pre-wrap;
+  line-height: 1.6;
+}
+.intake-evidence,
+.intake-related {
+  border-left: 2px solid var(--accent-edge);
+  padding-left: 12px;
+}
+.intake-trace,
+.intake-evidence,
+.intake-related,
+.intake-selection p,
+.workflow-picker,
+.scope-editor {
+  font-size: var(--fs-meta);
+  color: var(--text-secondary);
+}
+.intake-evidence .intake-row {
+  margin-top: 5px;
+}
+.scope-editor,
+.workflow-picker {
+  margin-block: 12px;
+}
+.scope-editor summary {
+  cursor: pointer;
+  color: var(--text-primary);
+}
+.scope-editor p,
+.scope-overlap {
+  margin-block: 10px;
+}
+.scope-fields,
+.workflow-fields {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr));
+}
+.workflow-fields label {
+  display: grid;
+  gap: 6px;
+}
+.scope-overlap label,
+.workflow-save .intake-row > input {
+  flex: 1 1 135px;
+}
+.scope-overlap label input:not([type="checkbox"]) {
+  flex: 1;
+}
+@media (max-width: 600px) {
+  .intake-row button {
+    min-height: 36px;
+  }
+  .intake-detail,
+  .intake-selection {
+    padding: 9px;
+  }
+}

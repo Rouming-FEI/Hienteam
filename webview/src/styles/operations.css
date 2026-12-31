@@ -1,0 +1,272 @@
+.home-main .work-views {
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scroll-padding: var(--inset);
+  justify-content: space-between;
+  gap: 10px;
+}
+.work-views button {
+  flex: none;
+  white-space: nowrap;
+}
+.project-choice,
+.session-filter,
+.inbox-filters,
+.batch-tasks > div,
+.first-task > div,
+.launch-summary > div,
+.confirm-handoff,
+.plan-replace {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.project-choice {
+  flex-wrap: nowrap;
+  gap: 0;
+}
+.home-nav .project-choice button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.home-nav .project-star {
+  width: 36px;
+  justify-content: center;
+  padding: 0;
+  color: var(--text-secondary);
+}
+.home-nav .project-star[aria-pressed="true"],
+.inbox-merge strong {
+  color: var(--accent);
+}
+.home-nav .project-find,
+.session-filter :is(input, select),
+.batch-tasks select,
+.operator-dialog :is(input, textarea) {
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-secondary);
+  border-radius: var(--radius-control);
+  color: var(--text-primary);
+  font: inherit;
+  color-scheme: dark;
+}
+.home-nav .project-find {
+  width: 100%;
+  font-size: var(--fs-meta);
+  margin: 4px 0;
+}
+.session-filter {
+  margin-bottom: 16px;
+}
+.session-filter input {
+  flex: 1;
+}
+.inbox-alert strong,
+.launch-summary [role="alert"],
+.batch-tasks [role="alert"],
+.task-board > p[role="alert"] {
+  color: var(--warning);
+}
+.inbox-reason,
+.return-brief small,
+.launch-summary small,
+.batch-tasks small,
+.operator-dialog small,
+.confirm-handoff small {
+  font-size: var(--fs-meta);
+  color: var(--text-secondary);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.inbox-list .inbox-group + .inbox-group {
+  margin: 0;
+}
+.inbox-filters {
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.inbox-filters button,
+.review-queue,
+.project-prompts button,
+.message-intake button {
+  background: transparent;
+  border: none;
+  font: inherit;
+  font-size: var(--fs-meta);
+  cursor: pointer;
+  border-radius: 6px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  padding: 6px 9px;
+  white-space: nowrap;
+}
+.inbox-filters button[aria-pressed="true"],
+.review-queue[aria-pressed="true"],
+.message-intake button:hover,
+.project-prompts button:hover {
+  background: var(--surface-selected);
+  color: var(--accent);
+}
+.first-task {
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  overflow: auto;
+}
+.first-task :is(p, h2) {
+  margin: 0;
+}
+.first-task > div {
+  justify-content: center;
+}
+.launch-summary,
+.batch-tasks,
+.return-brief,
+.plan-budget,
+.plan-replace {
+  padding: 10px 14px;
+  border: 1px solid var(--divider);
+  border-radius: 8px;
+  font-size: var(--fs-name);
+  background: var(--bg-secondary);
+  overflow-wrap: anywhere;
+}
+.plan-replace {
+  margin: 10px var(--inset) 0;
+}
+.launch-summary > div,
+.return-brief .home-expand {
+  justify-content: space-between;
+}
+.launch-summary p,
+.batch-tasks p {
+  margin: 6px 0;
+}
+.batch-tasks {
+  flex: none;
+  max-height: 30%;
+  overflow: auto;
+}
+.batch-tasks label {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 6px;
+  align-items: center;
+}
+.return-brief {
+  margin-bottom: 12px;
+}
+.return-brief .home-expand {
+  width: 100%;
+  flex-wrap: wrap;
+}
+.task-board:has(.batch-tasks) {
+  overflow: auto;
+}
+.task-board:has(.batch-tasks) .task-lanes {
+  min-height: 240px;
+}
+.task-meta input {
+  accent-color: var(--accent);
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+.task-meta button {
+  flex: none;
+}
+.message-intake {
+  text-align: right;
+}
+.message-intake button {
+  font-size: var(--fs-meta);
+  color: var(--text-muted);
+}
+.project-prompts {
+  padding-inline: 12px;
+  flex: none;
+  align-self: flex-start;
+}
+.operator-dialog.dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 85dvh;
+  overflow: auto;
+  width: min(560px, 94vw);
+}
+.operator-dialog pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  line-height: 1.8;
+}
+.operator-dialog p {
+  margin: 0;
+  color: var(--text-secondary);
+}
+.operator-dialog .prompt-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.prompt-row small {
+  grid-column: 1/-1;
+  white-space: pre-wrap;
+}
+.plan-budget summary {
+  cursor: pointer;
+}
+@media (max-width: 1410px) {
+  .work-views .icon {
+    display: none;
+  }
+}
+@media (max-width: 814px) {
+  .home-main .home-pending:has(.inbox-item) {
+    display: contents;
+  }
+  .home-pending > section[aria-label="项目待办"]:has(.inbox-item) {
+    order: -3;
+  }
+  .home-pending .inbox-list {
+    max-height: 40dvh;
+  }
+  .home-nav .project-star,
+  .inbox-filters button,
+  .review-queue,
+  .project-prompts button,
+  .first-task button {
+    min-height: 44px;
+  }
+  .task-tools {
+    gap: 6px;
+  }
+  .home-main .work-views {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 0;
+  }
+  .home-main .work-views button {
+    min-height: 44px;
+    justify-content: center;
+  }
+  .review-queue {
+    padding: 0 4px;
+  }
+}
+@media (max-width: 620px) {
+  .home-main .work-views {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 340px) {
+  .home-main .work-views {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
