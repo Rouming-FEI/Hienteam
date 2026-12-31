@@ -34,7 +34,7 @@ describe("EventItem", () => {
     expect([...line.children].map((e) => e.className || e.tagName)).toEqual(["copy-btn", "CODE"]);
     // Nothing else to show: the body is the summary.
     expect(container.querySelector(".event-content")).toBeNull();
-    expect(queryByText("Details")).toBeNull();
+    expect(queryByText("详情")).toBeNull();
   });
 
   it("shows the body of multi-line tool calls (commands, diffs) by default", () => {
@@ -52,20 +52,20 @@ describe("EventItem", () => {
       />,
     );
     expect(container.querySelector(".event-result")).toBeNull();
-    fireEvent.click(getByText(/^Result/));
+    fireEvent.click(getByText(/^结果/));
     expect(container.querySelector(".event-result")!.textContent).toContain("file body");
   });
 
   it("labels thinking with its own chip", () => {
     const { container } = render(<EventItem ev={ev("thinking", { content: "hmm" })} />);
-    expect(container.querySelector(".chip-thinking")!.textContent).toBe("Thinking");
+    expect(container.querySelector(".chip-thinking")!.textContent).toBe("思考中");
   });
 
   it("shows how long a finished thinking block took", () => {
     const { container } = render(
       <EventItem ev={ev("thinking", { content: "hmm", durationMs: 13_700 })} />,
     );
-    expect(container.querySelector(".chip-thinking")!.textContent).toBe("Thought for 13.7s");
+    expect(container.querySelector(".chip-thinking")!.textContent).toBe("思考用时 13.7s");
   });
 
   it("adds the block's tokens once they are known", () => {
@@ -73,7 +73,7 @@ describe("EventItem", () => {
       <EventItem ev={ev("thinking", { content: "hmm", durationMs: 13_700, tokens: 1234 })} />,
     );
     expect(container.querySelector(".chip-thinking")!.textContent).toBe(
-      "Thought for 13.7s · 1.2k tokens",
+      "思考用时 13.7s · 1.2k tokens",
     );
   });
 });
@@ -86,15 +86,15 @@ describe("BannerItem folding", () => {
     const { container, getByText } = render(
       <BannerItem ev={ev("notice", { level: "schedule", content: long })} />,
     );
-    expect(container.querySelector(".banner-label")!.textContent).toBe("Scheduled");
+    expect(container.querySelector(".banner-label")!.textContent).toBe("已安排");
     expect(container.querySelector(".banner-first-line")!.textContent).toBe(
       "Wake up in 25m (01:23 AM) — codex migration run takes tens of minutes",
     );
     expect(container.textContent).not.toContain("tail the log");
-    fireEvent.click(getByText("more"));
+    fireEvent.click(getByText("展开"));
     expect(container.textContent).toContain("tail the log");
     expect(container.querySelector("blockquote")).not.toBeNull();
-    fireEvent.click(getByText("less"));
+    fireEvent.click(getByText("收起"));
     expect(container.textContent).not.toContain("tail the log");
   });
 
@@ -104,7 +104,7 @@ describe("BannerItem folding", () => {
         ev={ev("notice", { level: "skill", content: "Base directory for this skill: /x\n# Docs" })}
       />,
     );
-    expect(container.querySelector(".banner-label")!.textContent).toBe("Skill");
+    expect(container.querySelector(".banner-label")!.textContent).toBe("技能");
     expect(container.querySelector(".banner-toggle")).not.toBeNull();
     const { container: short } = render(
       <BannerItem ev={ev("notice", { level: "wakeup", content: "Scheduled wake-up fired." })} />,
@@ -150,7 +150,7 @@ describe("StepGroup", () => {
       (c) => c.textContent,
     );
     expect(chips).toEqual(["Read", "Grep"]);
-    expect(container.querySelector(".step-summary")!.textContent).toBe("3 tool calls");
+    expect(container.querySelector(".step-summary")!.textContent).toBe("3 次工具调用");
     const banner = container.querySelector(".banner")!;
     expect(banner.closest(".step-group")).toBeNull();
     fireEvent.click(container.querySelector(".step-header")!);
@@ -184,9 +184,7 @@ describe("MessageItem activity", () => {
 
   it("waits on the model with a timer, and hides the label once the message is done", () => {
     const { container, rerender } = render(<MessageItem msg={msg()} agents={[agent]} />);
-    expect(container.querySelector(".working-indicator")!.textContent).toBe(
-      "Waiting for the model · 0s",
-    );
+    expect(container.querySelector(".working-indicator")!.textContent).toBe("等待模型响应 · 0s");
     rerender(
       <MessageItem
         msg={msg({ status: "done", content: "hi" })}
@@ -222,7 +220,7 @@ describe("waiting for the model", () => {
   it("counts from the start of a turn that has produced nothing yet", () => {
     const { container } = render(<MessageItem msg={msg()} agents={[agent]} />);
     tick(45_000);
-    expect(waiting(container)).toEqual(["Waiting for the model · 45s"]);
+    expect(waiting(container)).toEqual(["等待模型响应 · 45s"]);
   });
 
   it("shows after a quiet spell once a tool result is in, and resets on progress", () => {
@@ -233,7 +231,7 @@ describe("waiting for the model", () => {
     tick(4_000);
     expect(waiting(container)).toEqual([]);
     tick(2_000);
-    expect(waiting(container)).toEqual(["Waiting for the model · 6s"]);
+    expect(waiting(container)).toEqual(["等待模型响应 · 6s"]);
     rerender(<MessageItem msg={msg({ events: [done], content: "So" })} agents={[agent]} />);
     expect(waiting(container)).toEqual([]);
   });
@@ -324,7 +322,7 @@ describe("Sidebar archived section", () => {
     fireEvent.click(item);
     expect(props.onSelect).toHaveBeenCalledWith("dusty");
 
-    fireEvent.click(getByTitle("Delete the archived workspaces that belong to no project"));
+    fireEvent.click(getByTitle("删除未关联项目的已归档工作区"));
     expect(props.onPurgeArchived).toHaveBeenCalledWith(null);
     // Clicking Clear must not toggle the section.
     expect(container.querySelector(".task-item-archived")).toBeTruthy();
@@ -429,7 +427,7 @@ describe("StepGroup timeline", () => {
     const kids = [...container.children].map((el) => el.className.split(" ")[0]);
     expect(kids).toEqual(["step-group", "subagent-item", "step-group"]);
     const summaries = [...container.querySelectorAll(".step-summary")].map((e) => e.textContent);
-    expect(summaries).toEqual(["2 tool calls", "1 tool call"]);
+    expect(summaries).toEqual(["2 次工具调用", "1 次工具调用"]);
     expect(container.querySelector(".subagent-label")!.textContent).toBe("shell");
   });
 });
@@ -442,14 +440,14 @@ describe("StepGroup summary", () => {
       ev("notice", { level: "notice", content: "banner outside" }),
     ];
     const { container } = render(<StepGroup group={{ step: 0, events }} />);
-    expect(container.querySelector(".step-summary")!.textContent).toBe("1 thinking");
+    expect(container.querySelector(".step-summary")!.textContent).toBe("1 次思考");
     const error = container.querySelector(".banner-error")!;
-    expect(error.querySelector(".banner-label")!.textContent).toBe("Error");
+    expect(error.querySelector(".banner-label")!.textContent).toBe("错误");
     expect(error.textContent).toContain("boom");
     const { container: c2 } = render(
       <StepGroup group={{ step: 0, events: [ev("tool_result", { content: "x" })] }} />,
     );
-    expect(c2.querySelector(".step-summary")!.textContent).toBe("1 result");
+    expect(c2.querySelector(".step-summary")!.textContent).toBe("1 个结果");
   });
 });
 
@@ -495,7 +493,7 @@ describe("Sidebar group quick-create", () => {
       onSetDefaultAccount: vi.fn(),
     };
     const { getByTitle } = render(<Sidebar {...props} />);
-    fireEvent.click(getByTitle("New workspace in /home/me/repo"));
+    fireEvent.click(getByTitle("在 /home/me/repo 中新建工作区"));
     expect(props.onCreateIn).toHaveBeenCalledWith("/home/me/repo");
     expect(props.onToggleGroup).not.toHaveBeenCalled();
   });
@@ -542,8 +540,8 @@ describe("message status row and timestamps", () => {
       />,
     );
     const row = container.querySelector(".message-status")!;
-    expect(row.textContent).toContain("effort high");
-    expect(row.textContent).toContain("ctx 84k / 200k · 42%");
+    expect(row.textContent).toContain("推理强度 high");
+    expect(row.textContent).toContain("上下文 84k / 200k · 42%");
     expect(row.querySelector(".ctx-chip")!.className).not.toContain("ctx-warn");
     rerender(
       <MessageItem
@@ -552,7 +550,7 @@ describe("message status row and timestamps", () => {
       />,
     );
     expect(container.querySelector(".ctx-chip")!.className).toContain("ctx-high");
-    expect(container.querySelector(".message-status")!.textContent).not.toContain("effort");
+    expect(container.querySelector(".message-status")!.textContent).not.toContain("推理强度");
   });
 
   it("keeps thinking time and tokens out of the header", () => {
@@ -568,8 +566,8 @@ describe("message status row and timestamps", () => {
   it("marks turns that ran in fast mode", () => {
     const { container } = render(<MessageItem msg={{ ...base, fast: true }} agents={[agent]} />);
     const chip = container.querySelector(".fast-chip")!;
-    expect(chip.textContent).toContain("fast");
-    expect(container.querySelector(".message-status")!.textContent).not.toContain("effort");
+    expect(chip.textContent).toContain("快速");
+    expect(container.querySelector(".message-status")!.textContent).not.toContain("推理强度");
   });
 
   it("renders nothing for messages without effort or context, and never for user messages", () => {
@@ -613,7 +611,7 @@ describe("scheduled wake-ups", () => {
     );
     const el = container.querySelector(".banner")!;
     expect(el.className).toContain("banner-wakeup");
-    expect(el.querySelector(".banner-label")!.textContent).toBe("Woke up");
+    expect(el.querySelector(".banner-label")!.textContent).toBe("已唤醒");
     expect(el.textContent).toContain("check CI");
   });
 });
@@ -630,7 +628,7 @@ describe("scheduled banner", () => {
     );
     const el = container.querySelector(".banner")!;
     expect(el.className).toContain("banner-schedule");
-    expect(el.querySelector(".banner-label")!.textContent).toBe("Scheduled");
+    expect(el.querySelector(".banner-label")!.textContent).toBe("已安排");
     expect(el.textContent).toContain("Wake up in 8m");
     // The planned prompt is behind the fold.
     expect(el.querySelector("blockquote")).toBeNull();
@@ -664,7 +662,8 @@ describe("GitBar", () => {
     expect(pr.className).toContain("pr-open");
     expect(pr.textContent).toContain("#243");
     expect(pr.textContent).toContain("Fix it");
-    expect(pr.querySelector(".pr-state")!.textContent).toBe("open");
+    expect(pr.querySelector(".pr-state")!.textContent).toBe("开放中");
+    expect(pr.getAttribute("title")).toBe("Fix it（开放中，检查：等待中）");
     expect(pr.querySelector(".pr-checks")!.className).toContain("pr-checks-pending");
   });
 
@@ -676,7 +675,7 @@ describe("GitBar", () => {
         pr={{ number: 1, url: "u", title: "", state: "merged", draft: true, checks: null }}
       />,
     );
-    expect(container.querySelector(".pr-state")!.textContent).toBe("merged");
+    expect(container.querySelector(".pr-state")!.textContent).toBe("已合并");
     expect(container.querySelector(".git-badge")).toBeNull();
     rerender(<GitBar git={null} pr={null} />);
     expect(container.innerHTML).toBe("");
@@ -692,8 +691,8 @@ describe("summary pages and lazy details", () => {
         onLoadDetails={onLoad}
       />,
     );
-    expect(container.querySelector(".event-placeholder")!.textContent).toContain("4.2k chars");
-    fireEvent.click(getByText(/tap to load/));
+    expect(container.querySelector(".event-placeholder")!.textContent).toContain("4.2k 字符");
+    fireEvent.click(getByText(/点击加载/));
     expect(onLoad).toHaveBeenCalledTimes(1);
   });
 
@@ -705,7 +704,7 @@ describe("summary pages and lazy details", () => {
         onLoadDetails={onLoad}
       />,
     );
-    fireEvent.click(getByText(/^Result · 12k chars/));
+    fireEvent.click(getByText(/^结果 · 12k 字符/));
     expect(onLoad).toHaveBeenCalledTimes(1);
     // Nothing to show yet; no empty result box.
     expect(container.querySelector(".event-result")).toBeNull();
@@ -756,14 +755,14 @@ describe("HistoryHint", () => {
     const { container, rerender } = render(
       <HistoryHint hasMore={false} loading={false} loaded={false} count={0} />,
     );
-    expect(container.textContent).toContain("Loading conversation");
+    expect(container.textContent).toContain("正在加载会话");
     rerender(<HistoryHint hasMore loading loaded count={5} />);
-    expect(container.textContent).toContain("Loading older messages");
+    expect(container.textContent).toContain("正在加载更早的消息");
     expect(container.querySelector(".spinner")).toBeTruthy();
     rerender(<HistoryHint hasMore loading={false} loaded count={5} />);
-    expect(container.textContent).toContain("Scroll up");
+    expect(container.textContent).toContain("向上滚动");
     rerender(<HistoryHint hasMore={false} loading={false} loaded count={5} />);
-    expect(container.textContent).toContain("Beginning of conversation");
+    expect(container.textContent).toContain("已到会话开头");
     rerender(<HistoryHint hasMore={false} loading={false} loaded count={0} />);
     expect(container.innerHTML).toBe("");
   });
@@ -797,14 +796,14 @@ describe("live thinking", () => {
     // time shows once, on the block's own row.
     expect(boxes()).toHaveLength(1);
     expect(panel()!.closest(".step-group")!.className).toContain("open");
-    expect(boxes()[0].querySelector(".step-header")!.textContent).toBe("▾1 thinking · 1 tool call");
-    expect(panel()!.textContent).toContain("Thinking · 0s");
-    expect(boxes()[0].textContent.match(/Thinking · /g)).toHaveLength(1);
+    expect(boxes()[0].querySelector(".step-header")!.textContent).toBe("▾1 次思考 · 1 次工具调用");
+    expect(panel()!.textContent).toContain("思考中 · 0s");
+    expect(boxes()[0].textContent.match(/思考中 · /g)).toHaveLength(1);
     expect(panel()!.querySelector(".event-content")).toBeNull();
     act(() => {
       vi.advanceTimersByTime(3_000);
     });
-    expect(panel()!.textContent).toContain("Thinking · 3s");
+    expect(panel()!.textContent).toContain("思考中 · 3s");
 
     // Each fragment adds to what is shown; nothing scrolls away or is cut.
     const first = "First I check the **states**.";
@@ -830,7 +829,7 @@ describe("live thinking", () => {
     expect(panel()).toBeNull();
     expect(boxes()).toHaveLength(1);
     expect(boxes()[0].className).not.toContain("open");
-    expect(boxes()[0].textContent).toContain("1 thinking");
+    expect(boxes()[0].textContent).toContain("1 次思考");
   });
 
   it("gives a first-thing thinking block a box of its own that folds", () => {
@@ -844,14 +843,14 @@ describe("live thinking", () => {
     expect(box().querySelector(".live-thinking")!.textContent).toContain("Let me see.");
     // The header counts the block as the thinking it will be, never empty;
     // the time shows once, on the block's own row.
-    expect(box().querySelector(".step-header")!.textContent).toBe("▾1 thinking");
-    expect(box().querySelector(".live-thinking .event-row")!.textContent).toBe("Thinking · 0s");
-    expect(box().textContent.match(/Thinking · /g)).toHaveLength(1);
+    expect(box().querySelector(".step-header")!.textContent).toBe("▾1 次思考");
+    expect(box().querySelector(".live-thinking .event-row")!.textContent).toBe("思考中 · 0s");
+    expect(box().textContent.match(/思考中 · /g)).toHaveLength(1);
     // The reader folds it: it stays folded while the block streams on.
     fireEvent.click(box().querySelector(".step-header")!);
     expect(box().className).not.toContain("open");
     expect(box().querySelector(".live-thinking")).toBeNull();
-    expect(box().querySelector(".step-header")!.textContent).toContain("Thinking · 0s");
+    expect(box().querySelector(".step-header")!.textContent).toContain("思考中 · 0s");
     rerender(
       <MessageItem
         msg={live({ liveThinking: "Let me see. More.", liveThinkingSince: Date.now() })}
@@ -867,7 +866,7 @@ describe("live thinking", () => {
       />,
     );
     expect(container.querySelectorAll(".step-group")).toHaveLength(1);
-    expect(box().textContent).toContain("1 thinking");
+    expect(box().textContent).toContain("1 次思考");
   });
 
   it("puts a block that follows text after that text, where it will land", () => {
@@ -907,7 +906,7 @@ describe("live thinking", () => {
       />,
     );
     expect(container.querySelector(".working-indicator")).toBeNull();
-    expect(container.querySelector(".live-thinking")!.textContent).toContain("Thinking · 0s");
+    expect(container.querySelector(".live-thinking")!.textContent).toContain("思考中 · 0s");
   });
 });
 
@@ -973,7 +972,7 @@ describe("SystemStatusPanel quota", () => {
     ).container;
     expect(footer.querySelector(".status-footer-provider")?.textContent).toBe("Codex");
     expect(footer.querySelector(".status-footer-win")?.textContent).toBe("7d");
-    expect(footer.querySelector(".status-footer-pct")?.textContent).toBe("84% left");
+    expect(footer.querySelector(".status-footer-pct")?.textContent).toBe("剩余 84%");
     expect(footer.querySelector(".status-footer-host")?.textContent).toBe("CPU 1% · 内存 9%");
   });
 });

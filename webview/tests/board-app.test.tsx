@@ -90,9 +90,7 @@ const frame = () =>
 const textarea = () => document.querySelector("textarea") as HTMLTextAreaElement;
 const type = (text: string) => fireEvent.change(textarea(), { target: { value: text } });
 const openBoard = async () => {
-  const button = document.querySelector<HTMLButtonElement>(
-    '.ws-board-btn[aria-label^="Objectives of"]',
-  )!;
+  const button = document.querySelector<HTMLButtonElement>('.ws-board-btn[aria-label$=" 的目标"]')!;
   button.focus();
   fireEvent.click(button);
   await act(() => vi.dynamicImportSettled());
@@ -128,7 +126,7 @@ describe("Ask the lead", () => {
     type("half-written question for the lead");
     await openBoard();
     ask();
-    expect(textarea().value).toBe("half-written question for the lead\nAbout core/modules: ");
+    expect(textarea().value).toBe("half-written question for the lead\n关于 core/modules：");
   });
 
   it("adds it to the lead's saved draft from another session and focuses the composer", async () => {
@@ -142,7 +140,7 @@ describe("Ask the lead", () => {
     await openBoard();
     ask();
     expect(document.querySelector(".panel-title")!.textContent).toMatch(/^clice · lead/);
-    expect(textarea().value).toBe("half-written question for the lead\nAbout core/modules: ");
+    expect(textarea().value).toBe("half-written question for the lead\n关于 core/modules：");
     expect(document.activeElement).toBe(textarea());
   });
 

@@ -92,7 +92,7 @@ describe("project groups", () => {
     const header = container.querySelector(".ws-group-project")!;
     expect(header.querySelector(".ws-group-label")!.textContent).toBe("clice");
     expect(header.className).toContain("active");
-    fireEvent.click(header.querySelector('[title="New session in clice"]')!);
+    fireEvent.click(header.querySelector('[title="在 clice 中新建会话"]')!);
     expect(props.onCreateIn).toHaveBeenCalledWith("/repo/clice");
     const names = [...container.querySelectorAll(".task-name-text")].map((e) => e.textContent);
     expect(names).toEqual(["modules"]);
@@ -141,7 +141,7 @@ describe("project groups", () => {
   it("offer no arrow while the lead has no sessions under it", () => {
     const props = sidebarProps([lead]);
     const { container, queryByLabelText } = render(<Sidebar {...props} />);
-    expect(queryByLabelText("Fold clice")).toBeNull();
+    expect(queryByLabelText("收起 clice")).toBeNull();
     expect(container.querySelector(".ws-group-project .explorer-caret-spacer")!.textContent).toBe(
       "",
     );
@@ -150,7 +150,7 @@ describe("project groups", () => {
   it("fold the project's sessions from the arrow only", () => {
     const props = sidebarProps();
     const { getByLabelText } = render(<Sidebar {...props} />);
-    fireEvent.click(getByLabelText("Fold clice"));
+    fireEvent.click(getByLabelText("收起 clice"));
     expect(props.onToggleGroup).toHaveBeenCalledWith("project:p1", false);
     expect(props.onSelect).not.toHaveBeenCalled();
   });
@@ -228,10 +228,10 @@ describe("project groups", () => {
   it("delete the whole project from its overflow menu, a session on its own", () => {
     const props = sidebarProps();
     const { getAllByTitle, getByLabelText, getByTitle } = render(<Sidebar {...props} />);
-    fireEvent.click(getByLabelText("Actions for clice"));
-    fireEvent.click(getByTitle("Delete project"));
+    fireEvent.click(getByLabelText("clice 的操作"));
+    fireEvent.click(getByTitle("删除项目"));
     expect(props.onDeleteProject).toHaveBeenCalledWith("p1");
-    fireEvent.click(getAllByTitle("Delete")[0]);
+    fireEvent.click(getAllByTitle("删除")[0]);
     expect(props.onDelete).toHaveBeenCalledWith("w1");
   });
 });
@@ -256,7 +256,7 @@ describe("messages from the project", () => {
         onOpenWorkspace={onOpen}
       />,
     );
-    expect(queryByText("You")).toBeNull();
+    expect(queryByText("你")).toBeNull();
     fireEvent.click(getByText("Lead"));
     expect(onOpen).toHaveBeenCalledWith("lead");
   });
@@ -288,7 +288,7 @@ describe("messages from the project", () => {
       />,
     );
     expect(container.querySelector(".avatar-from")!.textContent).toBe("▣");
-    fireEvent.click(getByText("Panel · modules"));
+    fireEvent.click(getByText("面板 · modules"));
     expect(onOpen).toHaveBeenCalledWith("w1");
   });
 });
@@ -444,7 +444,7 @@ describe("archives in the sidebar", () => {
     expect(container.querySelector(".ws-archived")).toBeNull();
     const toggle = container.querySelector(".ws-archive-toggle")!;
     // Folded, the row is just its name: the count and Clear come with the list.
-    expect(toggle.textContent).toBe("▸Archived");
+    expect(toggle.textContent).toBe("▸已归档");
     fireEvent.click(toggle);
     expect(toggle.querySelector(".ws-group-count")!.textContent).toBe("2");
     expect(names(container)).toEqual(["modules", "old-a", "old-b"]);
@@ -452,7 +452,7 @@ describe("archives in the sidebar", () => {
     expect(
       [...container.querySelectorAll(".task-item-archived")].map((e) => e.getAttribute("title")),
     ).toEqual(["old-a", "old-b · /wt/clice-x"]);
-    fireEvent.click(getByTitle("Delete the archived sessions of clice"));
+    fireEvent.click(getByTitle("删除 clice 的已归档会话"));
     expect(p.onPurgeArchived).toHaveBeenCalledWith("p1");
   });
 
@@ -487,11 +487,11 @@ describe("archives in the sidebar", () => {
     const { container, getByLabelText, getByTitle } = render(<Sidebar {...p} />);
     const labels = () =>
       [...container.querySelectorAll(".ws-group-label")].map((e) => e.textContent);
-    expect(labels()).toEqual(["clice", "Archived projects"]);
+    expect(labels()).toEqual(["clice", "已归档项目"]);
     fireEvent.click(container.querySelector(".ws-shelf .ws-archived-header")!);
-    expect(labels()).toEqual(["clice", "Archived projects", "clice2"]);
-    fireEvent.click(getByLabelText("Actions for clice2"));
-    fireEvent.click(getByTitle("Bring clice2 back among the projects"));
+    expect(labels()).toEqual(["clice", "已归档项目", "clice2"]);
+    fireEvent.click(getByLabelText("clice2 的操作"));
+    fireEvent.click(getByTitle("恢复项目 clice2"));
     expect(p.onRestoreProject).toHaveBeenCalledWith("p2");
   });
 
@@ -516,8 +516,8 @@ describe("archives in the sidebar", () => {
       expect(getComputedStyle(toggle).fontSize).toBe("var(--fs-text)");
       expect(getComputedStyle(toggle).display).toBe("flex");
       fireEvent.click(container.querySelector(".ws-shelf .ws-archived-header")!);
-      fireEvent.click(getByLabelText("Actions for clice2"));
-      const restore = getByTitle("Bring clice2 back among the projects");
+      fireEvent.click(getByLabelText("clice2 的操作"));
+      const restore = getByTitle("恢复项目 clice2");
       expect(getComputedStyle(restore).borderRadius).toBe("4px");
     } finally {
       sheet.remove();
@@ -546,13 +546,13 @@ describe("archives in the sidebar", () => {
   it("rename a project from its overflow menu", () => {
     const p = props({ onRenameProject: vi.fn() });
     const { getByLabelText, getByRole, queryByLabelText } = render(<Sidebar {...p} />);
-    fireEvent.click(getByLabelText("Actions for clice"));
-    fireEvent.click(getByRole("menuitem", { name: "Rename project" }));
-    fireEvent.keyDown(getByLabelText("Project name"), { key: "Escape" });
-    expect(queryByLabelText("Project name")).toBeNull();
-    fireEvent.click(getByLabelText("Actions for clice"));
-    fireEvent.click(getByRole("menuitem", { name: "Rename project" }));
-    const input = getByLabelText("Project name");
+    fireEvent.click(getByLabelText("clice 的操作"));
+    fireEvent.click(getByRole("menuitem", { name: "重命名项目" }));
+    fireEvent.keyDown(getByLabelText("项目名称"), { key: "Escape" });
+    expect(queryByLabelText("项目名称")).toBeNull();
+    fireEvent.click(getByLabelText("clice 的操作"));
+    fireEvent.click(getByRole("menuitem", { name: "重命名项目" }));
+    const input = getByLabelText("项目名称");
     fireEvent.click(input);
     fireEvent.change(input, { target: { value: " clice next " } });
     fireEvent.keyDown(input, { key: "Enter" });
@@ -573,14 +573,14 @@ describe("archives in the sidebar", () => {
       onArchiveProject: vi.fn(),
     });
     const { container, getByLabelText, getByTitle, queryByTitle } = render(<Sidebar {...p} />);
-    fireEvent.click(getByLabelText("Actions for clice"));
-    fireEvent.click(getByTitle("Archive clice with its sessions"));
+    fireEvent.click(getByLabelText("clice 的操作"));
+    fireEvent.click(getByTitle("归档 clice 及其会话"));
     expect(p.onArchiveProject).toHaveBeenCalledWith("p1");
     // The row's own click (opening the lead) is not taken too.
     expect(p.onSelect).not.toHaveBeenCalled();
     fireEvent.click(container.querySelector(".ws-shelf .ws-archived-header")!);
-    fireEvent.click(getByLabelText("Actions for clice2"));
-    expect(queryByTitle("Archive clice2 with its sessions")).toBeNull();
-    expect(getByTitle("Bring clice2 back among the projects")).toBeTruthy();
+    fireEvent.click(getByLabelText("clice2 的操作"));
+    expect(queryByTitle("归档 clice2 及其会话")).toBeNull();
+    expect(getByTitle("恢复项目 clice2")).toBeTruthy();
   });
 });

@@ -15,7 +15,7 @@ it("uses local midnight and Monday and an event cursor for two changes in one mi
   expect(periodEntries(events, "week", now, 4).map((e) => e.id)).toEqual([5, 4, 3, 2]);
   expect(periodEntries(events, "away", now, 4).map((e) => e.id)).toEqual([5]);
   const report = reportText("项目周报", events, [], []);
-  expect(report).toContain("已交付 2");
+  expect(report).toContain("完成任务 2");
   expect(report).toContain("待合并");
   expect(report).toContain("方案");
   expect(

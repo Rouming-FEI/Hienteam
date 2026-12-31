@@ -147,9 +147,7 @@ describe("a sender that no longer exists", () => {
     fireEvent.click(sender);
     frame();
     expect(title()).toMatch(/^modules/);
-    expect(document.querySelector(".info-toast")!.textContent).toBe(
-      "That session no longer exists.",
-    );
+    expect(document.querySelector(".info-toast")!.textContent).toBe("该会话已不存在。");
   });
 });
 
@@ -164,27 +162,21 @@ describe("purging archived workspaces", () => {
     // Each Clear comes with the archived list it clears.
     fireEvent.click(document.querySelector(".ws-archive-toggle")!);
     fireEvent.click(document.querySelector(".ws-archived-header")!);
-    fireEvent.click(document.querySelector('[title="Delete the archived sessions of clice"]')!);
-    expect(body()).toBe(
-      "Permanently delete the 1 archived session(s) of clice, with their message history and logs.",
-    );
+    fireEvent.click(document.querySelector('[title="删除 clice 的已归档会话"]')!);
+    expect(body()).toBe("将永久删除项目「clice」的 1 个已归档会话及其消息记录和日志。");
     fireEvent.click(document.querySelector(".dialog .btn-secondary")!);
-    fireEvent.click(
-      document.querySelector('[title="Delete the archived workspaces that belong to no project"]')!,
-    );
-    expect(body()).toBe(
-      "Permanently delete the 1 archived session(s) that belong to no project, with their message history and logs.",
-    );
+    fireEvent.click(document.querySelector('[title="删除未关联项目的已归档工作区"]')!);
+    expect(body()).toBe("将永久删除不属于任何项目的 1 个已归档会话及其消息记录和日志。");
   });
 });
 
 describe("deleting a project", () => {
   it("mentions the sessions it keeps only when there are some", () => {
     boot([lead], [project()], "lead");
-    fireEvent.click(document.querySelector('[aria-label="Actions for clice"]')!);
-    fireEvent.click(document.querySelector('[title="Delete project"]')!);
+    fireEvent.click(document.querySelector('[aria-label="clice 的操作"]')!);
+    fireEvent.click(document.querySelector('[title="删除项目"]')!);
     expect(document.querySelector(".dialog-body")!.textContent).toBe(
-      "Deletes its lead session, objectives and notes.",
+      "将删除项目的 Lead 会话、目标和笔记。",
     );
   });
 
@@ -232,14 +224,14 @@ describe("reporting to the lead from the chat header", () => {
 
     open("modules");
     const on = document.querySelector<HTMLButtonElement>(".ws-report-btn")!;
-    expect(on.textContent).toBe("Reports to lead");
+    expect(on.textContent).toBe("向 Lead 汇报");
     expect(on.getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(on);
     expect(last(sock)).toEqual({ type: "set_reporting", workspaceId: "w1", reports: false });
 
     open("mine");
     const off = document.querySelector<HTMLButtonElement>(".ws-report-btn")!;
-    expect(off.textContent).toBe("Not reporting");
+    expect(off.textContent).toBe("不汇报");
     expect(off.getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(off);
     expect(last(sock)).toEqual({ type: "set_reporting", workspaceId: "w2", reports: true });
@@ -267,19 +259,19 @@ describe("the board page", () => {
 
   it("opens over any workspace from the header or the sidebar, and closes", async () => {
     boot([lead, worker], [withBoard], "w1");
-    fireEvent.click(document.querySelector('.ws-board-btn[aria-label="Objectives of clice"]')!);
+    fireEvent.click(document.querySelector('.ws-board-btn[aria-label="clice 的目标"]')!);
     await act(() => vi.dynamicImportSettled());
-    expect(document.querySelector("[role='dialog'][aria-label='clice objectives']")).not.toBeNull();
+    expect(document.querySelector("[role='dialog'][aria-label='clice 项目看板']")).not.toBeNull();
     fireEvent.click(document.querySelector(".bp-close")!);
     expect(document.querySelector(".board-page")).toBeNull();
     // Not from the sidebar: every session of the project has it in its header.
-    expect(document.querySelector('.sidebar [aria-label^="Objectives"]')).toBeNull();
-    expect(document.querySelector('.sidebar [title^="Objectives"]')).toBeNull();
+    expect(document.querySelector('.sidebar [aria-label="clice 的目标"]')).toBeNull();
+    expect(document.querySelector('.sidebar [title="clice 的目标"]')).toBeNull();
   });
 
   it("opens a working session from an objective and closes itself", async () => {
     boot([lead, worker], [withBoard], "lead");
-    fireEvent.click(document.querySelector('.ws-board-btn[aria-label="Objectives of clice"]')!);
+    fireEvent.click(document.querySelector('.ws-board-btn[aria-label="clice 的目标"]')!);
     await act(() => vi.dynamicImportSettled());
     fireEvent.click(document.querySelector(".bp-card")!);
     fireEvent.click(document.querySelector(".bp-session")!);
@@ -289,14 +281,14 @@ describe("the board page", () => {
 
   it("hands the question to the lead with the objective named in the composer", async () => {
     boot([lead, worker], [withBoard], "w1");
-    fireEvent.click(document.querySelector('.ws-board-btn[aria-label="Objectives of clice"]')!);
+    fireEvent.click(document.querySelector('.ws-board-btn[aria-label="clice 的目标"]')!);
     await act(() => vi.dynamicImportSettled());
     fireEvent.click(document.querySelector(".bp-card")!);
     fireEvent.click(document.querySelector(".bp-ask")!);
     frame();
     expect(title()).toMatch(/^clice · lead/);
     expect((document.querySelector("textarea") as HTMLTextAreaElement).value).toBe(
-      "About core/modules: ",
+      "关于 core/modules：",
     );
   });
 });
@@ -350,7 +342,7 @@ describe("a lead whose project the server could not read", () => {
 
   it("is deleted like any workspace", () => {
     const { sock } = boot([orphan], [], "lead");
-    fireEvent.click(document.querySelector('.task-item [title="Delete"]')!);
+    fireEvent.click(document.querySelector('.task-item [title="删除"]')!);
     expect(sock.frames().filter((f) => f.type === "delete_workspace")).toEqual([
       { type: "delete_workspace", workspaceId: "lead" },
     ]);
@@ -361,7 +353,7 @@ describe("a lead whose project the server could not read", () => {
     // Archived starts expanded because the open session lives inside it.
     fireEvent.click(document.querySelector(".ws-archived-purge")!);
     expect(document.querySelector(".dialog-body")!.textContent).toBe(
-      "Permanently delete the 1 archived session(s) that belong to no project, with their message history and logs.",
+      "将永久删除不属于任何项目的 1 个已归档会话及其消息记录和日志。",
     );
   });
 });
@@ -531,6 +523,6 @@ describe("files named in a delivered message", () => {
       .map((c) => c[0])
       .filter((u) => u.startsWith("api/file?"));
     expect(fileCalls.at(-1)).toBe("api/file?ws=olead&path=%2Frepo%2Fother%2Fsrc%2Fa.ts");
-    expect(document.querySelector(".wb-pill-external")?.textContent).toBe("External · Read-only");
+    expect(document.querySelector(".wb-pill-external")?.textContent).toBe("外部文件 · 只读");
   });
 });

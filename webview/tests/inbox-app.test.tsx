@@ -14,6 +14,7 @@ const worker: Workspace = {
   projectLink: { role: "worker", projectId: second.id },
   agents: [],
   awaitsUser: true,
+  pendingQuestion: { text: "Use **Clang** or `GCC`?", at: 1000 },
 };
 const initial = {
   type: "init",
@@ -93,7 +94,9 @@ describe("Inbox in the workbench", () => {
     fireEvent.click(trigger());
     expect(socket.sent).toHaveLength(sent);
     expect(inbox().textContent).toContain("Tools");
-    fireEvent.click(within(inbox()).getByRole("button", { name: /Choose a compiler/ }));
+    const reply = within(inbox()).getByRole("button", { name: /Choose a compiler/ });
+    expect(reply.textContent).toContain("Use Clang or GCC?");
+    fireEvent.click(reply);
     tick();
     expect(localStorage.getItem("activeWsId")).toBe(worker.id);
     expect(trigger().textContent).toContain("7");
@@ -117,7 +120,7 @@ describe("Inbox in the workbench", () => {
     socket.receive({ type: "workspace_deleted", workspaceId: worker.id });
     expect(trigger().textContent).toContain("6");
     fireEvent.keyDown(document, { key: "Escape" });
-    const workspaces = screen.getByRole("region", { name: "Workspaces" });
+    const workspaces = screen.getByRole("region", { name: "工作区" });
     fireEvent.click(within(workspaces).getByText(MOCK_PROJECT_WORKSPACES[1].name));
     tick();
     expect(document.querySelector("textarea")!.value).toBe("unfinished");
@@ -133,7 +136,7 @@ describe("Inbox in the workbench", () => {
       expect(document.querySelector(".bp-detail")?.textContent).toContain(title);
       fireEvent.click(document.querySelector(".bp-close")!);
     }
-    fireEvent.click(document.querySelector('.ws-board-btn[aria-label^="Objectives of"]')!);
+    fireEvent.click(document.querySelector('.ws-board-btn[aria-label$=" 的目标"]')!);
     await act(() => vi.dynamicImportSettled());
     expect(document.querySelector(".bp-detail")?.textContent).toContain("声明身份");
   });

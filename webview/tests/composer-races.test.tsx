@@ -302,14 +302,14 @@ it("replaces just the mention at the caret and targets the completed name until 
   expect(input().value).toBe("ask @Bob please keep @Alice");
   expect(input().selectionStart).toBe(9);
   expect(input().selectionEnd).toBe(9);
-  expect(document.querySelector(".btn-primary-slot")?.getAttribute("title")).toBe("Send to Bob");
+  expect(document.querySelector(".btn-primary-slot")?.getAttribute("title")).toBe("发送给 Bob");
   edit("@Bob hello");
   await act(async () => {
     key("Enter");
     await Promise.resolve();
   });
   expect(input().value).toBe("");
-  expect(document.querySelector(".btn-primary-slot")?.getAttribute("title")).toBe("Send to Alice");
+  expect(document.querySelector(".btn-primary-slot")?.getAttribute("title")).toBe("发送给 Alice");
 });
 it("clamps the highlighted mention and command when choices disappear", () => {
   edit("@");
@@ -417,7 +417,7 @@ it.each(["workspace", "focus", "refocus"])(
         expect(input()).toBe(target);
         target.focus();
       } else {
-        fireEvent.click(document.querySelector('[aria-label="Search messages"]')!);
+        fireEvent.click(document.querySelector('[aria-label="搜索消息"]')!);
         document.querySelector<HTMLInputElement>(".search-bar input")!.focus();
       }
       if (change === "refocus") target.focus();

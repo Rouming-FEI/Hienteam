@@ -24,7 +24,7 @@ describe("project inbox", () => {
     expect(inbox.reply.map((row) => row.workspaceId)).toEqual([worker.id]);
   });
 
-  it("orders replies by latest activity, omitting hidden projects, leads and private sessions", () => {
+  it("prioritizes longer waits, omitting hidden projects, leads and private sessions", () => {
     const other: Project = { ...project, id: "second", objectives: [] };
     const second: Workspace = {
       ...worker,
@@ -42,11 +42,11 @@ describe("project inbox", () => {
       { ...second, id: "ordinary", projectLink: undefined, unread: 5 },
     ];
     const inbox = collectInbox([project, other], workspaces);
-    expect(inbox.reply.map((row) => row.workspaceId)).toEqual(["recent", worker.id]);
+    expect(inbox.reply.map((row) => row.workspaceId)).toEqual([worker.id, "recent"]);
     expect(collectInbox([{ ...project, archivedAt: 10 }, other], workspaces).count).toBe(1);
   });
 
-  it("keeps reviews without workers, includes blocked objectives and skips invalid ones", () => {
+  it("keeps reviews without workers, includes blocked objectives and identifies unreadable ones", () => {
     const active: Objective = {
       ...objective,
       dependsOn: ["unresolved"],
@@ -73,11 +73,62 @@ describe("project inbox", () => {
       [{ ...worker, archivedAt: 10 }],
     );
     expect(inbox.unreadable).toBe(1);
-    expect(inbox.count).toBe(3);
+    expect(inbox.count).toBe(4);
+    expect(inbox.alert[0]).toMatchObject({ objectiveId: "invalid", projectId: project.id });
     expect(inbox.decide).toHaveLength(1);
     expect(inbox.review.map((row) => [row.text, row.worker])).toEqual([
       ["first", undefined],
       ["second", undefined],
     ]);
+  });
+
+  it("separates pending merges and prioritizes actual holds over routine retries", () => {
+    const o: Objective = {
+      ...objective,
+      tasks: [{ id: "t1", state: "todo", text: "fix" }],
+      decisions: [],
+    };
+    const merge: Objective = {
+      ...o,
+      id: "core/y",
+      tasks: [{ id: "t1", state: "review", text: "merge" }],
+    };
+    const retry: Objective = { ...o, id: "core/z", dependsOn: [o.id] };
+    const inbox = collectInbox(
+      [
+        {
+          ...project,
+          objectives: [o, merge, retry],
+          team: {
+            config: { roles: [], name: "demo", concurrency: 1 },
+            workers: {},
+            paused: false,
+            runs: {
+              [o.area]: {
+                automatic: true,
+                roles: {},
+                profiles: [],
+                held: { [o.id]: "自动恢复次数已用尽" },
+                starts: { [retry.id]: { count: 1, updatedAt: 1, at: 1 } },
+              },
+            },
+            trees: {
+              "core/y/t1": {
+                phase: "pending",
+                cwd: "wt",
+                target: "main",
+                base: "abc",
+                branch: "feat",
+              },
+            },
+          },
+        },
+      ],
+      [],
+    );
+    expect(inbox.count).toBe(2);
+    expect(inbox.alert[0]).toMatchObject({ objectiveId: o.id, impact: 1, view: "tasks" });
+    expect(inbox.merge[0].text).toBe("merge");
+    expect(inbox.review).toEqual([]);
   });
 });

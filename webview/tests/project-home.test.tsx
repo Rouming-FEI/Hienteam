@@ -4,6 +4,7 @@ import { builtInTeams } from "../../shared/teams";
 import { App } from "../src/App";
 import { MOCK_PROJECTS, MOCK_PROJECT_WORKSPACES, MOCK_WORKSPACES } from "../src/dev/mockData";
 import { FakeSocket } from "./fakeSocket";
+import { deferred } from "./deferred";
 
 const project = MOCK_PROJECTS[0];
 const [lead, worker] = MOCK_PROJECT_WORKSPACES;
@@ -633,7 +634,7 @@ it("opens legacy plan management without starting automatic dispatch", async () 
   expect(screen.getByLabelText<HTMLInputElement>("任务 1").value).toBe("继续迁移");
 });
 it("keeps today's report stable when another event arrives while reading it", async () => {
-  localStorage.setItem("projectTimeline:" + project.id, "1");
+  const confirmed = 1;
   const socket = boot();
   const current = overviewData();
   const events = [{ id: 1, at: Date.now(), kind: "started", title: "工作一" }];
@@ -645,7 +646,9 @@ it("keeps today's report stable when another event arrives while reading it", as
   vi.stubGlobal(
     "fetch",
     vi.fn(() =>
-      Promise.resolve(new Response(JSON.stringify({ action: "collaboration", timeline: events }))),
+      Promise.resolve(
+        new Response(JSON.stringify({ action: "collaboration", timeline: events, confirmed })),
+      ),
     ),
   );
   update();
@@ -774,7 +777,7 @@ it("opens today's report and the complete timeline from their corresponding shor
   expect(button("全部动态").getAttribute("aria-pressed")).toBe("true");
   expect(home().textContent).toContain("历史任务");
   click("项目概览");
-  click(/今日交付/);
+  click(/今日完成任务/);
   expect(button("今天").getAttribute("aria-pressed")).toBe("true");
 });
 it("shows new project events after leaving, filters downtime and copies the weekly handoff", async () => {
@@ -791,11 +794,17 @@ it("shows new project events after leaving, filters downtime and copies the week
     taskId: "t1",
   };
   const rows = [event];
+  let confirmed = 0;
   vi.stubGlobal(
     "fetch",
-    vi.fn(() =>
-      Promise.resolve(new Response(JSON.stringify({ action: "collaboration", timeline: rows }))),
-    ),
+    vi.fn((_url: string, init: { body: string }) => {
+      const { action, request } = JSON.parse(init.body) as {
+        action: string;
+        request: { op: string; through: number };
+      };
+      if (request.op === "confirm") confirmed = request.through;
+      return Promise.resolve(Response.json({ action, timeline: rows, confirmed }));
+    }),
   );
   const copy = vi.fn(() => Promise.resolve());
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: copy } });
@@ -807,6 +816,10 @@ it("shows new project events after leaving, filters downtime and copies the week
       });
     update();
     await screen.findByText("已完成的协议");
+    click("项目动态");
+    click("离开期间");
+    click("确认本次交接");
+    await screen.findByText("已确认本次交接");
     click("Agent 状态");
     rows.unshift({
       ...event,
@@ -2040,8 +2053,13 @@ it("leads with live project data without opening or reading a conversation", () 
   expect(button(/声明身份.*进行中/).textContent).toContain("1/3");
   expect(button(/全项目改写的应用.*待审查/).textContent).toContain("1/2");
   expect(button(/多 token 名的范围.*等待依赖/)).toBeTruthy();
-  expect(button(/identity: content 闭包/).textContent).toContain("工作中");
-  expect(button(/edits: 原子落盘/).textContent).toContain("后台等待");
+  const sessions = within(screen.getByRole("region", { name: "团队会话" }));
+  expect(sessions.getByRole("button", { name: /identity: content 闭包/ }).textContent).toContain(
+    "工作中",
+  );
+  expect(sessions.getByRole("button", { name: /edits: 原子落盘/ }).textContent).toContain(
+    "后台等待",
+  );
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(socket.frames().map((f) => f.type)).not.toContain("load_messages");
   expect(socket.frames().map((f) => f.type)).not.toContain("mark_seen");
@@ -2114,7 +2132,7 @@ it.each(["draft", "upload"])("protects a pending %s from UI reload on Home", (pe
       const image = new File(["image"], "shot.png", { type: "image/png" });
       fireEvent.change(document.querySelector("input[type=file]")!, { target: { files: [image] } });
       fireEvent.click(document.querySelector(".btn-primary-slot")!);
-      expect(button("Uploading")).toBeTruthy();
+      expect(button("上传中")).toBeTruthy();
     }
     click("项目工作台");
     expect(home()).toBeTruthy();
@@ -2123,7 +2141,7 @@ it.each(["draft", "upload"])("protects a pending %s from UI reload on Home", (pe
       vi.advanceTimersByTime(2500);
     });
     expect(sessionStorage.getItem("agentTeamAutoReload")).toBeNull();
-    click("Reload");
+    click("重新加载");
     if (pending === "draft") {
       expect(confirm).toHaveBeenCalledOnce();
       click("与 Lead 对话");
@@ -2174,11 +2192,11 @@ it("keeps the same visual identity, stage names and inbox groups across views", 
   expect(document.querySelector(".titlebar-home .brand-mark")).toBeTruthy();
   expect(document.querySelector(".empty-state [data-role=lead]")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /^待办中心/ })).toBeNull();
-  click("Toggle sidebar");
+  click("切换侧栏");
   click(/^待办中心/);
   const queue = screen.getByRole("dialog", { name: "待办中心" });
-  expect(within(queue).getByText("待决策")).toBeTruthy();
-  expect(within(queue).getByText("待审查")).toBeTruthy();
+  expect(within(queue).getAllByRole("button", { name: /待决策/ }).length).toBeGreaterThan(0);
+  expect(within(queue).getAllByRole("button", { name: /待审查/ }).length).toBeGreaterThan(0);
 });
 
 it("keeps long project lists compact and offers an explicit way to visit archived sessions", () => {
@@ -2204,3 +2222,39 @@ it("keeps long project lists compact and offers an explicit way to visit archive
   click(/Earlier work/);
   expect(location.search).toContain("ws=past");
 });
+
+it.each(["startPlan", "intake"])(
+  "ignores a late %s navigation after switching projects",
+  async (action) => {
+    const pending = deferred<Response>();
+    const requests: string[] = [];
+    vi.stubGlobal("fetch", (_url: string, init: { body: string }) => {
+      const body = JSON.parse(init.body) as { action: string };
+      requests.push(body.action);
+      return body.action === action
+        ? pending.promise
+        : Promise.resolve(Response.json({ action: body.action }));
+    });
+    boot();
+    if (action === "startPlan") {
+      click("执行计划");
+      fireEvent.change(screen.getByLabelText("需求描述"), { target: { value: "准备登录" } });
+      click("手动拆解");
+      click("开始执行");
+    } else {
+      click("任务看板");
+      click("复制任务：content 闭包计算");
+    }
+    expect(requests).toContain(action);
+    fireEvent.change(screen.getByLabelText("切换项目"), { target: { value: other.id } });
+    expect(home().textContent).toContain("Choose compiler");
+    await act(async () => {
+      pending.resolve(
+        Response.json({ action, items: [], scopes: {}, accepted: [], templates: [] }),
+      );
+      await pending.promise;
+    });
+    expect(screen.getByLabelText<HTMLSelectElement>("切换项目").value).toBe(other.id);
+    expect(home().textContent).toContain("Choose compiler");
+  },
+);

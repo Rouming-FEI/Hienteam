@@ -202,7 +202,7 @@ it("applies a new init and guards preview switches with an inactive draft", asyn
       vi.advanceTimersByTime(2001);
     });
     openSocket(FakeSocket.instances.at(-1)!, [AGENT], ["w2", "w3"], "b");
-    expect(document.querySelector(".ui-update")?.textContent).toContain("New UI available");
+    expect(document.querySelector(".ui-update")?.textContent).toContain("界面有新版本");
     expect(document.querySelector(".sidebar")?.textContent).toContain("w3");
     expect(sessionStorage.getItem(AUTO_RELOAD)).toBeNull();
     // Contextual preview button on matching session w1 and conditional footer badge exist.
@@ -213,7 +213,7 @@ it("applies a new init and guards preview switches with an inactive draft", asyn
     });
     fireEvent.click(document.querySelectorAll(".preview-target")[1]);
     expect(confirm).toHaveBeenCalledOnce();
-    fireEvent.click(document.querySelector(".status-popover [aria-label=Close]")!);
+    fireEvent.click(document.querySelector(".status-popover [aria-label=关闭]")!);
     selectWorkspace("w");
     expect(composer().value).toBe("pending");
   } finally {
@@ -475,10 +475,13 @@ describe("scrolling", () => {
 describe("search jumps", () => {
   function searchAndOpen(sock: FakeSocket, hit: { messageId: string; timestamp: number }) {
     if (!document.querySelector(".search-bar input")) {
-      fireEvent.click(document.querySelector('[aria-label="Search messages"]')!);
+      fireEvent.click(document.querySelector('[aria-label="搜索消息"]')!);
     }
     fireEvent.change(document.querySelector(".search-bar input")!, {
       target: { value: "needle" },
+    });
+    act(() => {
+      vi.advanceTimersByTime(201);
     });
     sock.receive({
       type: "search_results",
@@ -532,7 +535,7 @@ describe("search jumps", () => {
     expect(olderAsks()).toBe(asked);
   });
 
-  it("gives up after a bounded number of pages", () => {
+  it("pauses at the end of a bounded chunk and offers to continue", () => {
     const sock = boot(page([10_000]), { hasMore: true });
     searchAndOpen(sock, { messageId: "ancient", timestamp: 1 });
     let asks = 0;
@@ -551,7 +554,8 @@ describe("search jumps", () => {
       if (asks > 50) throw new Error("never gives up");
     }
     expect(asks).toBe(10);
-    expect(document.querySelector(".info-toast")!.textContent).toMatch(/no longer/);
+    expect(document.querySelector(".search-navigation")?.textContent).toContain("已加载 10 页");
+    expect(document.querySelector(".search-navigation .search-continue")).not.toBeNull();
   });
 
   it("says so when the hit is no longer in the history", () => {
@@ -565,7 +569,9 @@ describe("search jumps", () => {
       messages: page([5]),
     });
     frame();
-    expect(document.querySelector(".info-toast")!.textContent).toMatch(/no longer/);
+    expect(document.querySelector(".info-toast")!.textContent).toContain(
+      "历史记录中找不到这条消息",
+    );
   });
 });
 
@@ -639,10 +645,13 @@ describe("search jumps against the server's paging", () => {
 
   function searchAndOpen(sock: FakeSocket, hit: Message) {
     if (!document.querySelector(".search-bar input")) {
-      fireEvent.click(document.querySelector('[aria-label="Search messages"]')!);
+      fireEvent.click(document.querySelector('[aria-label="搜索消息"]')!);
     }
     fireEvent.change(document.querySelector(".search-bar input")!, {
       target: { value: "needle" },
+    });
+    act(() => {
+      vi.advanceTimersByTime(201);
     });
     sock.receive({
       type: "search_results",
@@ -811,7 +820,7 @@ describe("files workbench", () => {
     expect(editor()).not.toBeNull();
 
     // Switching to Editor-only hides Chat visually without unmounting it; Ask Agent restores Split.
-    fireEvent.click(editor()!.querySelector('[aria-label="Focus editor"]')!);
+    fireEvent.click(editor()!.querySelector('[aria-label="专注编辑器"]')!);
     expect(document.querySelector(".main-panel")!.classList.contains("wb-pane-hidden")).toBe(true);
     fireEvent.input(input, { target: { value: "" } });
     pickAll();
@@ -845,11 +854,11 @@ describe("files workbench", () => {
     expect(editor()!.querySelector(".code-text")!.textContent).toBe("hi\n");
 
     // Toggle Editor-only -> Split -> Chat-only: Chat stays mounted with draft intact.
-    fireEvent.click(editor()!.querySelector('[aria-label="Focus editor"]')!);
+    fireEvent.click(editor()!.querySelector('[aria-label="专注编辑器"]')!);
     expect(document.querySelector("textarea")).toBe(input);
     expect(input.value).toBe("keep this draft");
     fireEvent.click(editor()!.querySelector(".wb-chat-return")!);
-    fireEvent.click(editor()!.querySelector('[aria-label="Hide editor"]')!);
+    fireEvent.click(editor()!.querySelector('[aria-label="隐藏编辑器"]')!);
     expect(editor()).toBeNull();
     expect(document.querySelector("textarea")).toBe(input);
     expect(input.value).toBe("keep this draft");
@@ -900,7 +909,7 @@ describe("changes workbench", () => {
     await act(() => vi.dynamicImportSettled());
     await act(async () => {});
     expect(document.querySelector(".workbench-editor .diff-view")).not.toBeNull();
-    fireEvent.click(document.querySelector('.workbench-editor [title="Open source file"]')!);
+    fireEvent.click(document.querySelector('.workbench-editor [title="打开源文件"]')!);
     await act(async () => {});
     expect(document.querySelector(".workbench-editor .code-text")!.textContent).toBe("b\n");
   });
@@ -1045,7 +1054,7 @@ describe("read state shared by every device", () => {
       context: { tokens: 120_000, window: 1_000_000 },
     });
     expect(document.querySelector("#msg-live .ctx-chip")!.textContent).toContain(
-      "ctx 120k / 1M · 12%",
+      "上下文 120k / 1M · 12%",
     );
 
     // Subsequent stream deltas preserve the live context; the next step grows it.
@@ -1059,13 +1068,13 @@ describe("read state shared by every device", () => {
       context: { tokens: 250_000, window: 1_000_000 },
     });
     expect(document.querySelector("#msg-live .ctx-chip")!.textContent).toContain(
-      "ctx 250k / 1M · 25%",
+      "上下文 250k / 1M · 25%",
     );
 
     // AgentPopover reflects the same live context figure immediately.
     fireEvent.click(document.querySelector(".agents-chip")!);
     expect(document.querySelector(".agent-popover .ctx-chip")!.textContent).toContain(
-      "ctx 250k / 1M · 25%",
+      "上下文 250k / 1M · 25%",
     );
   });
 
