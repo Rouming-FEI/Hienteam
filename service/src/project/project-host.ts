@@ -1,4 +1,5 @@
 import type { ServerMessage } from "../../../shared/protocol/server";
+import type { Project as ProjectSnapshot } from "../../../shared/protocol/projects";
 import type { ProjectTeam } from "../../../shared/teams";
 import type { HistoryService } from "../workspace/history-service";
 import type { ProjectLink, Workspace } from "../workspace/workspace";
@@ -21,6 +22,8 @@ export interface ProjectHost {
   // config.toml's [projects]: the model and effort leads default to, and any
   // disabled backends excluded from project leads / start_session.
   projectDefaults?(): { model?: string; effort?: string; disabled_backends?: string[] };
+  cursorReady?(): boolean;
+  demo?: boolean;
   // Deletes a workspace without the project bookkeeping of a user delete.
   removeWorkspace(id: string): void;
   // False if any member is busy. No member is stopped until the entire batch saves.
@@ -39,6 +42,8 @@ export interface ProjectHost {
 }
 
 export type ProjectInfo = Project & {
+  launch?: ProjectSnapshot["launch"];
+  missedDecisions?: ProjectSnapshot["missedDecisions"];
   timelineVersion?: number;
   objectives: Array<Objective | BrokenObjective>;
   team?: ProjectTeam;

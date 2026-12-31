@@ -1,5 +1,5 @@
 import type { ProjectTeam } from "../../../shared/teams";
-import type { ProjectStore } from "./store";
+import type { Project, ProjectStore } from "./store";
 import { ObjectiveStore, checkId, type Objective } from "./objectives";
 import { IssueStore, type ModuleEntry } from "./issues";
 import { IssueBoard } from "./issue-board";
@@ -16,6 +16,11 @@ export class BoardRegistry {
     private team?: (id: string) => ProjectTeam | undefined,
     private onChanged?: (id: string) => void,
     private version?: (id: string) => number | undefined,
+    private launch?: () => ProjectInfo["launch"],
+    private missed?: (
+      id: string,
+      objectives: ProjectInfo["objectives"],
+    ) => ProjectInfo["missedDecisions"],
   ) {}
 
   close(): void {
@@ -34,12 +39,20 @@ export class BoardRegistry {
   }
 
   list(): ProjectInfo[] {
-    return this.store.list().map((p) => ({
-      ...p,
-      timelineVersion: this.version?.(p.id),
-      team: this.team?.(p.id),
-      objectives: this.board(p.id).list(),
-    }));
+    return this.store.list().map((project) => this.info(project));
+  }
+
+  private info(project: Project): ProjectInfo {
+    const { id } = project;
+    const objectives = this.board(id).list();
+    return {
+      ...project,
+      launch: this.launch?.(),
+      timelineVersion: this.version?.(id),
+      team: this.team?.(id),
+      missedDecisions: this.missed?.(id, objectives),
+      objectives,
+    };
   }
 
   // Each project's issues, for a client that connects; those with none are
@@ -137,16 +150,10 @@ export class BoardRegistry {
     if (this.closed) return;
     const project = this.store.get(id);
     if (!project) return;
-    const objectives = this.board(id).list();
     try {
       this.host.broadcast({
         type: "project_updated",
-        project: {
-          ...project,
-          timelineVersion: this.version?.(id),
-          team: this.team?.(id),
-          objectives,
-        },
+        project: this.info(project),
       });
     } catch (e) {
       console.error(`[projects] ${id}: update not broadcast`, e);

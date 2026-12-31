@@ -9,6 +9,7 @@ import {
 } from "../../../shared/teams";
 import { effortLevelsForModel, MODEL_OPTIONS } from "../config/presets";
 import type { PanelToolset } from "./tools";
+import { budgetPolicy } from "./budget-schema";
 
 const name = z
   .string()
@@ -63,7 +64,10 @@ const config = z
     roles: z.array(profile).min(1).max(12),
   })
   .refine((c) => new Set(c.roles.map((r) => r.name)).size === c.roles.length);
+export { config as teamConfig };
 const run = z.object({
+  reworkOf: z.string().optional(),
+  introduced: z.record(z.string(), z.number()).optional(),
   title: z.string().optional(),
   requirement: z.string().optional(),
   state: z.enum(["paused", "cancelled"]).optional(),
@@ -94,6 +98,7 @@ const progress = z.object({
   fingerprint: z.string().optional(),
 });
 const teamSchema = z.object({
+  budgets: z.record(z.string(), budgetPolicy).optional(),
   quality: quality.optional(),
   recovery: z
     .record(
@@ -223,8 +228,19 @@ export class TeamStore {
       this.get(pid) ?? { config: builtInTeams[0], paused: false, runs: {}, workers: {} },
     );
     change(team);
-    save(this.file(pid), team);
     const before = this.get(pid);
+    for (const [area, run] of Object.entries(team.runs)) {
+      const previous = before?.runs[area];
+      if (!previous || previous.revision === run.revision) continue;
+      for (const id of Object.keys(run.roles))
+        if (!previous.roles[id]) (run.introduced ??= {})[id] = Date.now();
+      const policy = team.budgets?.[area];
+      if (policy?.grant) {
+        delete policy.grant;
+        policy.version++;
+      }
+    }
+    save(this.file(pid), team);
     this.state.set(pid, team);
     this.onSaved?.(pid, before, team);
   }

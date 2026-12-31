@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import * as path from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { TaskTree } from "../../../shared/teams";
 import { checkEnv, git } from "./review";
 
@@ -99,24 +99,70 @@ export async function prepareTree(
   return { cwd, branch, base: current.head, target: current.branch, phase: "active" };
 }
 
-export async function recycleTree(root: string, tree: TaskTree, canRemove: () => boolean) {
+export async function inspectRecycle(root: string, tree: TaskTree) {
   if (tree.phase !== "merged" || !tree.head) throw Error("只能回收已合并的任务工作树。");
-  const [target, source, changes] = await Promise.all([
-    revision(root),
-    revision(tree.cwd),
-    git(tree.cwd, "status", "--porcelain", "--ignored", "--untracked-files=all", "-z"),
+  const blockers: string[] = [];
+  const [target, source, registered] = await Promise.all([
+    revision(root).catch(() => undefined),
+    revision(tree.cwd).catch(() => undefined),
+    git(root, "worktree", "list", "--porcelain", "-z").catch(() => ""),
   ]);
-  if (
-    changes ||
-    source.head !== tree.head ||
-    source.branch !== tree.branch ||
-    target.branch !== tree.target
-  )
-    throw Error("分支已变化或目录仍有本地文件（含忽略文件），请先检查工作树。");
-  await git(root, "merge-base", "--is-ancestor", tree.head, target.head).catch(() => {
-    throw Error("目标分支未包含已验收版本。");
+  const entry = registered
+    .split("\0\0")
+    .find(
+      (row) =>
+        row.startsWith("worktree ") &&
+        path.relative(tree.cwd, row.split("\0", 1)[0].slice(9)) === "",
+    );
+  if (!entry || !path.relative(root, tree.cwd))
+    blockers.push("该目录不是项目关联的独立工作树，请检查 Git 工作树列表。");
+  else if (entry.split("\0").some((line) => line === "locked" || line.startsWith("locked ")))
+    blockers.push("工作树已被 Git 锁定，请先核实锁定原因。");
+  if (target?.branch !== tree.target)
+    blockers.push(`目标分支为 ${target?.branch ?? "未知"}，请切回 ${tree.target}。`);
+  if (source?.branch !== tree.branch || source.head !== tree.head)
+    blockers.push(`来源分支或提交已变化，应为 ${tree.branch} ${tree.head.slice(0, 10)}。`);
+  if (target && source?.head === tree.head)
+    await git(root, "merge-base", "--is-ancestor", source.head, target.head).catch(() => {
+      blockers.push("目标分支未包含已验收版本。");
+    });
+  const changes = await git(
+    tree.cwd,
+    "status",
+    "--porcelain",
+    "--no-renames",
+    "--ignore-submodules=none",
+    "--ignored",
+    "--untracked-files=all",
+    "-z",
+  ).catch(() => {
+    blockers.push("无法列出本地文件，请在工作树中检查 Git 状态。");
+    return "";
   });
-  if (!canRemove()) throw Error("工作树还有活动会话或任务，暂时无法回收。");
+  const files: string[] = [];
+  let count = 0;
+  for (let start = 0; start < changes.length;) {
+    const end = changes.indexOf("\0", start);
+    if (end === -1) throw Error("工作树状态不完整，请重新检查。");
+    if (++count <= 60) files.push(changes.slice(start, end));
+    start = end + 1;
+  }
+  if (count) blockers.push(`仍有 ${count} 项本地改动或文件（含忽略文件），请手动处理后重新检查。`);
+  const revisionId = createHash("sha256")
+    .update(JSON.stringify([target, source, tree.cwd]))
+    .update(changes)
+    .digest("hex");
+  return { revisionId, blockers, files, count };
+}
+
+export async function recycleTree(
+  root: string,
+  tree: TaskTree,
+  canRemove: (revisionId: string) => boolean,
+) {
+  const { revisionId, blockers } = await inspectRecycle(root, tree);
+  if (blockers.length) throw Error(blockers.join(" "));
+  if (!canRemove(revisionId)) throw Error("工作树还有活动会话或任务，暂时无法回收。");
   await git(root, "worktree", "remove", tree.cwd).catch(() => {
     throw Error("工作树未移除，请检查文件占用和 Git 状态。");
   });

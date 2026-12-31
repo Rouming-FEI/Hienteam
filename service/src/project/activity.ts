@@ -5,19 +5,18 @@ import type { ProjectStore } from "./store";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type {
-  AcceptedChange,
-  ProjectMetrics,
-  ResourceUsage,
-  TaskMetric,
-} from "../../../shared/collaboration";
+import type { AcceptedChange, ProjectMetrics, TaskMetric } from "../../../shared/collaboration";
 import type { Objective } from "./objectives";
 import type { ProjectSessions } from "./project-sessions";
 import type { TeamStore } from "./teams";
 import type { snapshot } from "../repo/review";
+import { cycleMetrics } from "./budget-cycle";
+import type { Measurement } from "./budget-usage";
 
 type Tree = Awaited<ReturnType<typeof snapshot>>;
 type Entry = TaskMetric & {
+  createdAt?: number;
+  unstarted?: boolean;
   baseline?: { cwd: string; head: string };
   runningSince?: number;
   at?: number;
@@ -116,12 +115,16 @@ export class Activity {
       records ??= this.ledger(pid);
       if (!prev) delete records[key];
       const existing = records[key];
-      // A renamed todo has no earlier execution to measure. Start it at
-      // dispatch, reserving unknown durations for pre-existing work.
-      if (!existing && t.state === "todo" && (!prev || prev.state === "todo")) continue;
-      if (!prev && t.state !== "doing") continue;
+      if (!existing && t.state === "todo" && prev?.state === "todo") continue;
+      if (!prev && t.state !== "doing" && t.state !== "todo") continue;
       const entry: Entry = existing ?? {
         key,
+        createdAt: !prev
+          ? now
+          : t.id === "t1"
+            ? this.teams.get(pid)?.runs[next.area]?.introduced?.[next.id]
+            : undefined,
+        unstarted: !prev && t.state === "todo",
         title: t.text,
         ...this.owner(pid, t.session, next, t.id),
         durationMs: t.state === "doing" ? 0 : null,
@@ -135,6 +138,10 @@ export class Activity {
         continue;
       closeInterval(entry, now);
       if (t.state === "doing") {
+        if (entry.unstarted) {
+          delete entry.unstarted;
+          entry.durationMs = 0;
+        }
         entry.runningSince = now;
         if (prev?.state === "review") entry.reworks++;
         Object.assign(entry, this.owner(pid, t.session, next, t.id));
@@ -191,6 +198,7 @@ export class Activity {
       o.tasks.flatMap((t) => {
         const entry = all[o.id + "/" + t.id];
         return entry &&
+          !entry.unstarted &&
           t.state === entry.state &&
           t.text === entry.title &&
           (t.session === entry.sessionId || (entry.accepted && !t.session))
@@ -203,7 +211,10 @@ export class Activity {
     return new Map(
       this.current(pid, objectives)
         .filter((e) => e.accepted)
-        .map((e) => [e.key, { report: e.summary, receipt: e.preview ?? e.revision }]),
+        .map((e) => [
+          e.key,
+          { report: e.summary, receipt: e.preview ?? e.revision, head: e.change?.head },
+        ]),
     );
   }
   preview(pid: string, objectives: Objective[], key: string): DeliveryPreview {
@@ -250,16 +261,17 @@ export class Activity {
       tree,
     };
   }
-  private resources(pid: string): ResourceUsage[] {
+  private resources(pid: string): Measurement[] {
     const file = this.file(pid, "resources");
     if (!fs.existsSync(file)) return [];
-    const rows = JSON.parse(fs.readFileSync(file, "utf8")) as ResourceUsage[];
+    const rows = JSON.parse(fs.readFileSync(file, "utf8")) as Measurement[];
     if (!Array.isArray(rows)) throw Error("资源用量读取失败。");
     return rows;
   }
 
-  recordUsage(pid: string, row: ResourceUsage) {
-    if (!this.projects.get(pid)) return;
+  recordUsage(pid: string, row: Measurement) {
+    const project = this.projects.get(pid);
+    if (!project || project.archivedAt != null) return;
     const rows = this.resources(pid);
     if (row.key && this.ledger(pid)[row.key]?.reworks > 0) row.rework = true;
     const previous = rows.find(
@@ -282,13 +294,25 @@ export class Activity {
       previous.durationMs += row.durationMs;
       previous.tools += row.tools;
       previous.retries += row.retries;
+      if (row.failures !== undefined) previous.failures = (previous.failures ?? 0) + row.failures;
     } else rows.push(row);
     save(this.file(pid, "resources"), rows);
   }
 
+  budget(pid: string, objectives: Objective[]) {
+    const now = Date.now();
+    const tasks = this.current(pid, objectives);
+    for (const entry of tasks) {
+      if (entry.runningSince !== undefined && entry.durationMs !== null)
+        entry.durationMs += Math.max(0, now - entry.runningSince);
+    }
+    return { tasks, rows: this.resources(pid) };
+  }
+
   metrics(pid: string, objectives: Objective[]): ProjectMetrics {
     const now = Date.now();
-    const tasks = this.current(pid, objectives)
+    const entries = this.current(pid, objectives);
+    const tasks = entries
       .filter((e) => e.state !== "dropped")
       .map((e) => {
         // Read the active interval from this in-memory copy only.
@@ -331,6 +355,24 @@ export class Activity {
     const historical =
       objectives.flatMap((o) => o.tasks).filter((t) => t.state === "done").length -
       tasks.filter((t) => t.accepted).length;
-    return { tasks, usage, historical, resources: this.resources(pid) };
+    const resources = this.resources(pid);
+    const accepted = entries.filter((e) => e.accepted && e.state === "done");
+    const byId = new Map(objectives.map((o) => [o.id, o]));
+    let cycles: ProjectMetrics["cycles"];
+    if (accepted.length) {
+      try {
+        cycles = cycleMetrics(
+          accepted.map((e) => ({
+            ...e,
+            dependsOn: byId.get(e.key.slice(0, e.key.lastIndexOf("/")))!.dependsOn,
+          })),
+          this.timeline.read(pid),
+          resources,
+        );
+      } catch {
+        console.error("[activity] Cannot read cycle history", pid);
+      }
+    }
+    return { tasks, usage, historical, resources, cycles };
   }
 }
