@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type Ref } from "react";
+import { Shortcuts } from "./Shortcuts";
 import { type Workspace } from "../state/useServer";
 import { agentState, isAgentActive, pillLabel } from "../workspace/agents";
 import { Rail, type RailItem } from "../panels/Rail";
@@ -99,7 +100,7 @@ export function WorkspaceHeader({
         <button
           type="button"
           className="mobile-menu-btn"
-          aria-label="Open menu"
+          aria-label="打开菜单"
           onClick={() => (onToggleSidebar ? onToggleSidebar() : setSidebarOpen(true))}
         >
           <Icon name="menu" />
@@ -116,12 +117,13 @@ export function WorkspaceHeader({
             onOpenSwitcher={onOpenPreviewSwitcher}
           />
         )}
+        <Shortcuts mobile />
         <button
           ref={agentsChipRef}
           className="agents-chip"
           aria-expanded={!!agentPopover}
           aria-pressed={!!agentPopover}
-          title="Session agents & background tasks"
+          title="会话 Agent 与后台任务"
           onClick={toggleAgentsPopover}
         >
           <span className="agents-chip-avatars">
@@ -137,7 +139,7 @@ export function WorkspaceHeader({
             </span>
           )}
           {activeWorkCount > 0 && (
-            <span className="agents-chip-count" title={`${activeWorkCount} background item(s)`}>
+            <span className="agents-chip-count" title={`${activeWorkCount} 个后台任务`}>
               {activeWorkCount}
             </span>
           )}
@@ -160,13 +162,11 @@ export function WorkspaceHeader({
           <button
             type="button"
             className="btn-ghost wb-reopen-btn"
-            title="Show open editor tabs"
+            title="显示已打开的编辑器标签页"
             onClick={onShowEditor}
           >
             <Icon name="files" />
-            <span>
-              {openTabsCount} {openTabsCount === 1 ? "tab" : "tabs"}
-            </span>
+            <span>{openTabsCount} 个标签页</span>
           </button>
         )}
         {boardAction && (
@@ -193,7 +193,7 @@ export function WorkspaceHeader({
         {activeWs.archivedAt == null && activeWs.projectLink?.role !== "lead" ? (
           <button
             className="btn-ghost ws-archive-btn"
-            title="Archive: unload history from memory and stop idle sessions"
+            title="归档：从内存卸载历史记录并停止空闲会话"
             disabled={isAnyRunning}
             onClick={() => archiveWorkspace(activeWs.id)}
           >
@@ -205,11 +205,11 @@ export function WorkspaceHeader({
         <div className="archived-banner">
           <span>
             已归档 · {formatRelative(activeWs.archivedAt)}
-            {archiveAfterDays > 0 ? ` · idle for over ${archiveAfterDays} days` : ""}. Sending a
-            message restores it.
+            {archiveAfterDays > 0 ? ` · 已闲置超过 ${archiveAfterDays} 天` : ""}。
+            发送消息即可恢复。
           </span>
           <button className="btn-inline" onClick={() => unarchiveWorkspace(activeWs.id)}>
-            Restore
+            恢复
           </button>
         </div>
       )}

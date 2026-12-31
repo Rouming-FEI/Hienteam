@@ -7,6 +7,7 @@ import {
   type CSSProperties,
   type KeyboardEvent,
 } from "react";
+import { fileError } from "./fileError";
 import { FileIcon } from "../panels/FileIcon";
 import type { DirEntry, FileView } from "../panels/CodeView";
 import {
@@ -297,7 +298,7 @@ export function ExplorerView({
         if (body.kind !== "dir") {
           setDirs((prev) => ({
             ...prev,
-            [k]: { loading: false, error: "Not a folder", entries: [], truncated: false },
+            [k]: { loading: false, error: "不是文件夹", entries: [], truncated: false },
           }));
           return;
         }
@@ -429,7 +430,7 @@ export function ExplorerView({
   const rows = useMemo<FlatRow[]>(() => {
     const out: FlatRow[] = [];
     if (!root) {
-      out.push({ kind: "note", key: "no-root", depth: 0, text: "Select a workspace" });
+      out.push({ kind: "note", key: "no-root", depth: 0, text: "请选择工作区" });
       return out;
     }
 
@@ -440,7 +441,7 @@ export function ExplorerView({
 
     if (filter === "changes") {
       if (changes.loading && resolvedChanges.files.length === 0) {
-        out.push({ kind: "note", key: "chg-load", depth: 0, text: "Loading changes…" });
+        out.push({ kind: "note", key: "chg-load", depth: 0, text: "正在加载变更…" });
         return out;
       }
       if (changes.error) {
@@ -450,10 +451,10 @@ export function ExplorerView({
       if (resolvedChanges.files.length === 0) {
         const emptyLabel =
           effectiveChangesScope === "branch"
-            ? "No branch changes"
+            ? "分支无变更"
             : effectiveChangesScope === "local"
-              ? "Working tree clean"
-              : `No ${effectiveChangesScope} changes`;
+              ? "工作区无变更"
+              : `${{ staged: "已暂存", unstaged: "未暂存", untracked: "未跟踪" }[effectiveChangesScope]}：无变更`;
         out.push({ kind: "note", key: "chg-empty", depth: 0, text: emptyLabel });
         return out;
       }
@@ -502,7 +503,7 @@ export function ExplorerView({
           kind: "note",
           key: "chg-trunc",
           depth: 0,
-          text: "Only the first changed files are listed.",
+          text: "仅列出部分变更文件。",
         });
       }
       return out;
@@ -522,7 +523,7 @@ export function ExplorerView({
       const k = dirKey(root.id, relDir);
       const cached = dirs[cacheKeyFor(root, relDir)];
       if (!cached || (cached.loading && cached.entries.length === 0)) {
-        out.push({ kind: "note", key: `load:${k}`, depth, text: "Loading…" });
+        out.push({ kind: "note", key: `load:${k}`, depth, text: "正在加载…" });
         return;
       }
       if (cached.error) {
@@ -573,14 +574,14 @@ export function ExplorerView({
         }
       }
       if (added === 0) {
-        out.push({ kind: "note", key: `empty:${k}`, depth, text: "Empty folder" });
+        out.push({ kind: "note", key: `empty:${k}`, depth, text: "空文件夹" });
       }
       if (cached.truncated) {
         out.push({
           kind: "note",
           key: `trunc:${k}`,
           depth,
-          text: "Only the first entries are listed.",
+          text: "仅列出部分条目。",
         });
       }
     };
@@ -691,7 +692,7 @@ export function ExplorerView({
       className="explorer-tree"
       ref={treeRef}
       role="tree"
-      aria-label={filter === "changes" ? "Changed files" : "Workspace files"}
+      aria-label={filter === "changes" ? "变更文件" : "工作区文件"}
       onKeyDown={handleTreeKeyDown}
     >
       {filter === "changes" &&
@@ -700,9 +701,9 @@ export function ExplorerView({
         resolvedChanges.files.length > 0 && (
           <div className="explorer-summary" role="presentation">
             <span className="changes-head">
-              {changes.branchBase ? `against ${changes.branchBase}` : "not committed"}
+              {changes.branchBase ? `对比 ${changes.branchBase}` : "尚未提交"}
               {" · "}
-              {resolvedChanges.files.length} {resolvedChanges.files.length === 1 ? "file" : "files"}
+              {resolvedChanges.files.length} 个文件
             </span>
             <ChangeCount {...resolvedChanges.totals} />
           </div>
@@ -715,7 +716,7 @@ export function ExplorerView({
               className={`explorer-note${row.isError ? " file-error" : ""}`}
               style={{ "--depth": row.depth } as CSSProperties}
             >
-              {row.text}
+              {row.isError ? fileError(row.text) : row.text}
             </div>
           );
         }
@@ -752,7 +753,7 @@ export function ExplorerView({
               <span className="explorer-name">{row.name}</span>
               <span className="explorer-status-slot">
                 {row.hasDirty && !row.changeMode && (
-                  <span className="explorer-dir-dirty" title="Contains changes" />
+                  <span className="explorer-dir-dirty" title="包含变更" />
                 )}
               </span>
             </button>
@@ -791,8 +792,8 @@ export function ExplorerView({
                     {f.removed ? <span className="explorer-stat-del">−{f.removed}</span> : null}
                   </>
                 ) : (
-                  <span className="explorer-stat-unknown" title="Line count unavailable">
-                    {effectiveChangesScope === "branch" ? "binary" : "—"}
+                  <span className="explorer-stat-unknown" title="无法获取行数">
+                    {effectiveChangesScope === "branch" ? "二进制" : "—"}
                   </span>
                 )}
               </span>

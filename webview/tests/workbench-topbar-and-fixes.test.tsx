@@ -284,9 +284,9 @@ describe("desktop TitleBar, Command Center, AnchoredMenu, and workbench P1 fixes
       await act(() => vi.dynamicImportSettled());
       fireEvent.click(await view.findByText("Open package"));
       await view.findByText("Package readme");
-      fireEvent.click(view.getByLabelText("Back"));
+      fireEvent.click(view.getByLabelText("返回"));
       await view.findByText("Open package");
-      fireEvent.click(view.getByLabelText("Forward"));
+      fireEvent.click(view.getByLabelText("前进"));
       await view.findByText("Package readme");
     },
   );
@@ -337,21 +337,21 @@ describe("desktop TitleBar, Command Center, AnchoredMenu, and workbench P1 fixes
     fireEvent.click(document.querySelector(".files-changes-toggle")!);
     await act(() => vi.dynamicImportSettled());
     if (active === "lead") {
-      fireEvent.change(view.getByLabelText("Explorer folder"), { target: { value: worker.cwd } });
+      fireEvent.change(view.getByLabelText("浏览目录"), { target: { value: worker.cwd } });
     }
-    fireEvent.click(view.getByTitle("Change comparison scope"));
-    fireEvent.click(view.getByRole("menuitemradio", { name: /Branch/ }));
+    fireEvent.click(view.getByTitle("切换对比范围"));
+    fireEvent.click(view.getByRole("menuitemradio", { name: /分支/ }));
     fireEvent.click(await view.findByTitle("worker.ts"));
     await act(() => vi.dynamicImportSettled());
     const diff = () => document.querySelector(".diff-view")?.textContent;
     await waitFor(() => {
       expect(diff()).toContain("change since release c");
-      expect(view.getByTitle("Change comparison scope").textContent).toBe("vs release");
+      expect(view.getByTitle("切换对比范围").textContent).toBe("对比 release");
     });
 
     against = "d".repeat(40);
-    fireEvent.click(view.getByLabelText("More Explorer actions"));
-    fireEvent.click(view.getByRole("menuitem", { name: "Refresh" }));
+    fireEvent.click(view.getByLabelText("更多文件操作"));
+    fireEvent.click(view.getByRole("menuitem", { name: "刷新" }));
     expect(view.sock.frames()).toContainEqual({
       type: "view_workspace",
       workspaceId: "w1",
@@ -369,19 +369,17 @@ describe("desktop TitleBar, Command Center, AnchoredMenu, and workbench P1 fixes
     });
     await waitFor(() => {
       expect(diff()).toContain("change since stable e");
-      expect(view.getByTitle("Change comparison scope").textContent).toBe("vs stable");
-      expect(document.querySelector(".wb-pill-diff")?.textContent).toBe("vs stable");
+      expect(view.getByTitle("切换对比范围").textContent).toBe("对比 stable");
+      expect(document.querySelector(".wb-pill-diff")?.textContent).toBe("对比 stable");
     });
     expect(document.querySelector(".ws-info-path")?.textContent).toBe(
       active === "lead" ? lead.cwd : worker.cwd,
     );
 
     if (active === "lead") {
-      const folder = view.getByLabelText("Explorer folder");
+      const folder = view.getByLabelText("浏览目录");
       fireEvent.change(folder, { target: { value: lead.cwd } });
-      await waitFor(() =>
-        expect(view.getByTitle("Change comparison scope").textContent).toBe("vs main"),
-      );
+      await waitFor(() => expect(view.getByTitle("切换对比范围").textContent).toBe("对比 main"));
       base = "next";
       against = "f".repeat(40);
       view.sock.receive({
@@ -392,13 +390,11 @@ describe("desktop TitleBar, Command Center, AnchoredMenu, and workbench P1 fixes
       });
       await waitFor(() => {
         expect(diff()).toContain("change since next f");
-        expect(view.getByTitle("Change comparison scope").textContent).toBe("vs main");
-        expect(document.querySelector(".wb-pill-diff")?.textContent).toBe("vs next");
+        expect(view.getByTitle("切换对比范围").textContent).toBe("对比 main");
+        expect(document.querySelector(".wb-pill-diff")?.textContent).toBe("对比 next");
       });
       fireEvent.change(folder, { target: { value: worker.cwd } });
-      await waitFor(() =>
-        expect(view.getByTitle("Change comparison scope").textContent).toBe("vs next"),
-      );
+      await waitFor(() => expect(view.getByTitle("切换对比范围").textContent).toBe("对比 next"));
     }
   });
 
@@ -426,7 +422,7 @@ describe("desktop TitleBar, Command Center, AnchoredMenu, and workbench P1 fixes
     const view = bootApp({ active: "lead" });
     fireEvent.click(document.querySelector(".files-changes-toggle")!);
     await act(() => vi.dynamicImportSettled());
-    fireEvent.change(view.getByLabelText("Explorer folder"), { target: { value: worker.cwd } });
+    fireEvent.change(view.getByLabelText("浏览目录"), { target: { value: worker.cwd } });
     await view.findByTitle("worker.ts");
     dirty = false;
     view.sock.receive({
@@ -435,7 +431,7 @@ describe("desktop TitleBar, Command Center, AnchoredMenu, and workbench P1 fixes
       git: { ...worker.git, dirty: 0 },
       pr: null,
     });
-    await view.findByText("Working tree clean");
+    await view.findByText("工作区无变更");
     fireEvent.click(document.querySelector(".sidebar-files-pane .sidebar-pane-toggle")!);
     expect(document.querySelector(".files-changes-count")).toBeNull();
     expect(document.querySelector(".panel-title")?.textContent).toBe(lead.name);
@@ -473,11 +469,11 @@ describe("desktop TitleBar, Command Center, AnchoredMenu, and workbench P1 fixes
 
     // 3) Switch to Editor-only via Title Bar layout toggle, collapse sidebar via Title Bar button,
     // and verify Command Center still opens Quick Open and Sidebar toggle still works.
-    fireEvent.click(document.querySelector('.titlebar [aria-label="Editor only"]')!);
+    fireEvent.click(document.querySelector('.titlebar [aria-label="仅编辑器"]')!);
     expect(document.querySelector(".main-panel")!.classList.contains("wb-pane-hidden")).toBe(true);
 
     const sidebarToggle = document.querySelector<HTMLButtonElement>(
-      '.titlebar [aria-label="Toggle sidebar"]',
+      '.titlebar [aria-label="切换侧栏"]',
     )!;
     fireEvent.click(sidebarToggle);
     expect(document.querySelector(".sidebar")!.classList.contains("sidebar-collapsed")).toBe(true);
@@ -608,19 +604,17 @@ describe("desktop TitleBar, Command Center, AnchoredMenu, and workbench P1 fixes
     await waitFor(() => expect(document.querySelector(".explorer-file-row")).not.toBeNull());
 
     fireEvent.click(document.querySelector(".files-scope-trigger")!);
-    const scopeMenu = document.querySelector('[aria-label="Comparison scope"]');
+    const scopeMenu = document.querySelector('[aria-label="对比范围"]');
     expect(scopeMenu?.parentElement).toBe(document.body);
 
     // Opening Workspaces ··· menu closes the Files scope menu exclusively.
-    fireEvent.click(document.querySelector('[aria-label="More workspace actions"]')!);
-    expect(document.querySelector('[aria-label="Comparison scope"]')).toBeNull();
-    expect(document.querySelector('[aria-label="Workspace actions"]')?.parentElement).toBe(
-      document.body,
-    );
+    fireEvent.click(document.querySelector('[aria-label="更多工作区操作"]')!);
+    expect(document.querySelector('[aria-label="对比范围"]')).toBeNull();
+    expect(document.querySelector('[aria-label="工作区操作"]')?.parentElement).toBe(document.body);
 
     // Outside pointerdown closes it.
     fireEvent.pointerDown(document.body);
-    expect(document.querySelector('[aria-label="Workspace actions"]')).toBeNull();
+    expect(document.querySelector('[aria-label="工作区操作"]')).toBeNull();
 
     // Open a diff tab and verify Editor comparison menu dismisses on Escape and outside click.
     fireEvent.click(document.querySelector(".explorer-file-row")!);
@@ -628,11 +622,9 @@ describe("desktop TitleBar, Command Center, AnchoredMenu, and workbench P1 fixes
     await waitFor(() => expect(document.querySelector(".wb-pill-diff")).not.toBeNull());
 
     fireEvent.click(document.querySelector(".wb-pill-diff")!);
-    expect(document.querySelector('[aria-label="Diff comparison"]')?.parentElement).toBe(
-      document.body,
-    );
+    expect(document.querySelector('[aria-label="差异对比"]')?.parentElement).toBe(document.body);
     fireEvent.keyDown(window, { key: "Escape" });
-    expect(document.querySelector('[aria-label="Diff comparison"]')).toBeNull();
+    expect(document.querySelector('[aria-label="差异对比"]')).toBeNull();
   });
 
   it("P1.1: resolves actual branch merge-base when switching Unstaged diff to Branch without falling back to HEAD", async () => {
@@ -652,8 +644,8 @@ describe("desktop TitleBar, Command Center, AnchoredMenu, and workbench P1 fixes
     // Switch Editor comparison pill from Unstaged -> Branch diff.
     fireEvent.click(document.querySelector(".wb-pill-diff")!);
     fireEvent.click(
-      [...document.querySelectorAll('[aria-label="Diff comparison"] [role="menuitemradio"]')].find(
-        (b) => b.textContent?.includes("Branch"),
+      [...document.querySelectorAll('[aria-label="差异对比"] [role="menuitemradio"]')].find((b) =>
+        b.textContent?.includes("分支"),
       )!,
     );
 
@@ -661,7 +653,7 @@ describe("desktop TitleBar, Command Center, AnchoredMenu, and workbench P1 fixes
     await waitFor(() =>
       expect(document.querySelector(".diff-view")?.textContent).toContain("committedOnBranch"),
     );
-    expect(document.querySelector(".wb-pill-diff")?.textContent).toBe("vs main");
+    expect(document.querySelector(".wb-pill-diff")?.textContent).toBe("对比 main");
 
     const fetchCalls = vi.mocked(fetch).mock.calls.map(([u]) => (typeof u === "string" ? u : ""));
     const branchFileCalls = fetchCalls.filter(
@@ -853,7 +845,7 @@ describe("desktop TitleBar, Command Center, AnchoredMenu, and workbench P1 fixes
 
     expect(explorer.container.querySelector('[data-tree-key="cfile:r-B:A.ts"]')).toBeNull();
     expect(explorer.container.querySelector(".explorer-file-row")).toBeNull();
-    expect(explorer.container.textContent).toContain("Loading changes");
+    expect(explorer.container.textContent).toContain("正在加载变更");
 
     await act(async () => {
       delayedBLocal.resolve(
@@ -905,7 +897,7 @@ describe("desktop TitleBar, Command Center, AnchoredMenu, and workbench P1 fixes
         onSelect={onSelect}
       />,
     );
-    expect(qo.container.textContent).toContain("Indexing files");
+    expect(qo.container.textContent).toContain("正在索引文件");
     const input = qo.container.querySelector<HTMLInputElement>(".quick-open-input")!;
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onSelect).not.toHaveBeenCalled();
@@ -991,7 +983,7 @@ describe("desktop TitleBar, Command Center, AnchoredMenu, and workbench P1 fixes
       />,
     );
     expect(host.container.textContent).not.toContain("FIRST_FILE_BODY");
-    expect(host.container.textContent).toContain("Loading");
+    expect(host.container.textContent).toContain("正在加载");
 
     await act(async () => {
       delayedSecond.resolve(
@@ -1204,7 +1196,7 @@ describe("desktop TitleBar, Command Center, AnchoredMenu, and workbench P1 fixes
     const emptyView = bootApp({ workspaces: [], projects: [] });
     const cta = document.querySelector<HTMLButtonElement>(".empty-state-cta")!;
     expect(cta).not.toBeNull();
-    expect(cta.textContent).toContain("New workspace");
+    expect(cta.textContent).toContain("新建工作区");
     expect(document.querySelector<HTMLButtonElement>(".titlebar-command-center")!.disabled).toBe(
       true,
     );
@@ -1229,7 +1221,7 @@ describe("desktop TitleBar, Command Center, AnchoredMenu, and workbench P1 fixes
     expect(sidebar().classList.contains("sidebar-open")).toBe(false);
 
     // Reopen via Title Bar toggle, then close via Escape.
-    fireEvent.click(document.querySelector('.titlebar [aria-label="Toggle sidebar"]')!);
+    fireEvent.click(document.querySelector('.titlebar [aria-label="切换侧栏"]')!);
     expect(sidebar().classList.contains("sidebar-open")).toBe(true);
     fireEvent.keyDown(window, { key: "Escape" });
     expect(sidebar().classList.contains("sidebar-open")).toBe(false);

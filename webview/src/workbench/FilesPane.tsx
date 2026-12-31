@@ -58,15 +58,15 @@ export interface FilesPaneProps {
 function scopeChipLabel(scope: ChangesScope, branchBase: string | null): string {
   switch (scope) {
     case "local":
-      return "Local";
+      return "本地";
     case "staged":
-      return "Staged";
+      return "已暂存";
     case "unstaged":
-      return "Unstaged";
+      return "未暂存";
     case "untracked":
-      return "Untracked";
+      return "未跟踪";
     case "branch":
-      return branchBase ? `vs ${branchBase.replace(/^origin\//, "")}` : "Branch";
+      return branchBase ? `对比 ${branchBase.replace(/^origin\//, "")}` : "分支";
   }
 }
 
@@ -135,12 +135,12 @@ export function FilesPane({
   const branchLabel = activeRoot?.branch ?? branchHint;
   const headerTitle = activeRoot
     ? `${activeRoot.path}${wsName ? ` · ${wsName}` : ""}${branchLabel ? ` (${branchLabel})` : ""}`
-    : (wsName ?? "Files");
+    : (wsName ?? "文件");
 
   return (
     <section
       className={`sidebar-pane sidebar-files-pane${expanded ? " is-expanded" : " is-collapsed"}`}
-      aria-label="Files"
+      aria-label="文件"
       style={style}
     >
       <div className="sidebar-pane-header">
@@ -168,7 +168,7 @@ export function FilesPane({
               className="files-scope-trigger"
               aria-haspopup="menu"
               aria-expanded={scopeMenuOpen}
-              title="Change comparison scope"
+              title="切换对比范围"
               onClick={() => {
                 setMoreMenuOpen(false);
                 setScopeMenuOpen((o) => !o);
@@ -181,10 +181,10 @@ export function FilesPane({
               open={scopeMenuOpen}
               anchorRef={scopeBtnRef}
               align="start"
-              ariaLabel="Comparison scope"
+              ariaLabel="对比范围"
               onClose={() => setScopeMenuOpen(false)}
             >
-              <div className="sidebar-menu-heading">Compare</div>
+              <div className="sidebar-menu-heading">对比</div>
               {(!summary || summary.localSupported) && (
                 <button
                   type="button"
@@ -199,7 +199,7 @@ export function FilesPane({
                   <span className="sidebar-menu-check">
                     {effectiveScope === "local" ? "✓" : ""}
                   </span>
-                  <span className="sidebar-menu-label">Local changes</span>
+                  <span className="sidebar-menu-label">本地变更</span>
                   {summary?.localLoaded && (
                     <span className="sidebar-menu-count">{summary.counts.local}</span>
                   )}
@@ -217,7 +217,7 @@ export function FilesPane({
               >
                 <span className="sidebar-menu-check">{effectiveScope === "branch" ? "✓" : ""}</span>
                 <span className="sidebar-menu-label">
-                  {summary?.branchBase ? `Branch vs ${summary.branchBase}` : "Branch changes"}
+                  {summary?.branchBase ? `分支对比 ${summary.branchBase}` : "分支变更"}
                 </span>
                 {summary?.counts.branch != null && (
                   <span className="sidebar-menu-count">{summary.counts.branch}</span>
@@ -226,12 +226,12 @@ export function FilesPane({
               {(!summary || summary.localSupported) && (
                 <>
                   <div className="sidebar-menu-sep" />
-                  <div className="sidebar-menu-heading">Local scope</div>
+                  <div className="sidebar-menu-heading">本地范围</div>
                   {(
                     [
-                      ["staged", "Staged", summary?.counts.staged],
-                      ["unstaged", "Unstaged", summary?.counts.unstaged],
-                      ["untracked", "Untracked", summary?.counts.untracked],
+                      ["staged", "已暂存", summary?.counts.staged],
+                      ["unstaged", "未暂存", summary?.counts.unstaged],
+                      ["untracked", "未跟踪", summary?.counts.untracked],
                     ] as const
                   ).map(([id, label, count]) => (
                     <button
@@ -262,11 +262,9 @@ export function FilesPane({
             className={`files-changes-toggle${changesActive ? " is-active" : ""}`}
             aria-pressed={changesActive}
             aria-label={
-              activeCount > 0
-                ? `Show changed files only, ${activeCount} files`
-                : "Show changed files only"
+              activeCount > 0 ? `仅显示变更文件，共 ${activeCount} 个文件` : "仅显示变更文件"
             }
-            title={changesActive ? "Show all files" : "Show changed files only"}
+            title={changesActive ? "显示全部文件" : "仅显示变更文件"}
             onClick={onToggleFilter}
           >
             <Icon name="changes" />
@@ -283,8 +281,8 @@ export function FilesPane({
               <button
                 type="button"
                 className="sidebar-pane-icon-btn"
-                aria-label="Quick Open"
-                title="Quick Open (⌘P / Ctrl+P)"
+                aria-label="快速打开"
+                title="快速打开 (⌘P / Ctrl+P)"
                 onClick={onOpenQuickOpen}
               >
                 <Icon name="search" />
@@ -294,10 +292,10 @@ export function FilesPane({
                   ref={moreBtnRef}
                   type="button"
                   className="sidebar-pane-icon-btn"
-                  aria-label="More Explorer actions"
+                  aria-label="更多文件操作"
                   aria-haspopup="menu"
                   aria-expanded={moreMenuOpen}
-                  title="More actions"
+                  title="更多操作"
                   onClick={() => {
                     setScopeMenuOpen(false);
                     setMoreMenuOpen((o) => !o);
@@ -309,7 +307,7 @@ export function FilesPane({
                   open={moreMenuOpen}
                   anchorRef={moreBtnRef}
                   align="end"
-                  ariaLabel="Explorer actions"
+                  ariaLabel="文件操作"
                   onClose={() => setMoreMenuOpen(false)}
                 >
                   <button
@@ -320,7 +318,7 @@ export function FilesPane({
                       onRefreshChanges();
                     }}
                   >
-                    <span className="sidebar-menu-label">Refresh</span>
+                    <span className="sidebar-menu-label">刷新</span>
                   </button>
                   <button
                     type="button"
@@ -330,7 +328,7 @@ export function FilesPane({
                       setCollapseTick((t) => t + 1);
                     }}
                   >
-                    <span className="sidebar-menu-label">Collapse all folders</span>
+                    <span className="sidebar-menu-label">折叠全部文件夹</span>
                   </button>
                   <button
                     type="button"
@@ -340,8 +338,8 @@ export function FilesPane({
                       onOpenQuickOpen();
                     }}
                   >
-                    <span className="sidebar-menu-label">Quick Open…</span>
-                    <span className="sidebar-menu-kbd">⌘P</span>
+                    <span className="sidebar-menu-label">快速打开…</span>
+                    <span className="sidebar-menu-kbd">Ctrl/⌘+P</span>
                   </button>
                 </AnchoredMenu>
               </div>
@@ -353,12 +351,12 @@ export function FilesPane({
       {expanded && wsId && (
         <div className="sidebar-pane-body">
           <RootPicker
-            label="Explorer folder"
+            label="浏览目录"
             roots={roots}
             selected={activeRoot}
             onSelect={onSelectRoot}
           />
-          <LazyView name="Explorer">
+          <LazyView name="文件树">
             <ExplorerView
               wsId={wsId}
               root={activeRoot}

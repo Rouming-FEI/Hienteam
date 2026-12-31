@@ -101,7 +101,7 @@ describe("GitHub alerts in shared Markdown", () => {
     const { container } = render(<MdBlock>{md}</MdBlock>);
     const note = container.querySelector(".md-alert-note")!;
     expect(note).not.toBeNull();
-    expect(note.querySelector(".md-alert-title")?.textContent).toBe("Note");
+    expect(note.querySelector(".md-alert-title")?.textContent).toBe("说明");
     expect(container.querySelector(".md-alert-warning")).not.toBeNull();
     expect(container.querySelector(".md-alert-tip")).toBeNull();
 
@@ -213,7 +213,7 @@ describe("document & HTML readers", () => {
     expect(img.getAttribute("src")).toContain(encodeURIComponent("/w/docs/img/my pic.png"));
 
     // Outline popover lists headings.
-    fireEvent.click(getByRole("button", { name: "Outline" }));
+    fireEvent.click(getByRole("button", { name: "大纲" }));
     expect(container.querySelector(".md-outline-popover")?.textContent).toContain("安装指南");
     expect(container.querySelector(".md-outline-popover")?.textContent).toContain("Overview");
 
@@ -223,11 +223,11 @@ describe("document & HTML readers", () => {
       expect(container.querySelector("h2[data-md-slug='endpoints']")).not.toBeNull(),
     );
 
-    fireEvent.click(getByRole("button", { name: "Back" }));
+    fireEvent.click(getByRole("button", { name: "返回" }));
     await waitFor(() =>
       expect(container.querySelector("h1[data-md-slug='安装指南']")).not.toBeNull(),
     );
-    fireEvent.click(getByRole("button", { name: "Forward" }));
+    fireEvent.click(getByRole("button", { name: "前进" }));
     await waitFor(() =>
       expect(container.querySelector("h2[data-md-slug='endpoints']")).not.toBeNull(),
     );
@@ -255,14 +255,14 @@ describe("document & HTML readers", () => {
     expect(trimmedHtml()).not.toContain("cap_token_");
 
     // Switch viewport preset.
-    fireEvent.change(getByRole("combobox", { name: "Viewport width" }), {
+    fireEvent.change(getByRole("combobox", { name: "视口宽度" }), {
       target: { value: "mobile" },
     });
     expect(container.querySelector(".html-preview-meta")?.textContent).toContain("375px");
 
     // Enable interactive JS directly from the top toolbar (no extra banner row).
     expect(container.querySelector(".html-preview-banner")).toBeNull();
-    fireEvent.click(getByRole("button", { name: "Run JS" }));
+    fireEvent.click(getByRole("button", { name: "运行 JS" }));
     await waitFor(() =>
       expect(container.querySelector("iframe.html-preview-frame")?.getAttribute("sandbox")).toBe(
         "allow-scripts",
@@ -271,10 +271,10 @@ describe("document & HTML readers", () => {
     expect(
       container.querySelector("iframe.html-preview-frame")?.getAttribute("sandbox"),
     ).not.toContain("allow-same-origin");
-    expect(getByRole("button", { name: "JS On" })).toBeTruthy();
+    expect(getByRole("button", { name: "JS 已启用" })).toBeTruthy();
 
     // Switch to Source view.
-    fireEvent.click(getByRole("button", { name: "Source" }));
+    fireEvent.click(getByRole("button", { name: "源码" }));
     expect(container.querySelector(".code-view")).not.toBeNull();
   });
 });

@@ -1,4 +1,5 @@
 import { Icon } from "../panels/Icon";
+import { Shortcuts } from "./Shortcuts";
 import { BrandMark } from "./Identity";
 import {
   fileBasename,
@@ -43,11 +44,11 @@ export function TitleBar({
   const commandCenterLabel = activeRoot
     ? fileBasename(activeRoot.path)
     : hasActiveWorkspace
-      ? projectName || workspaceName || "Search files…"
-      : "Search files…";
+      ? projectName || workspaceName || "搜索文件…"
+      : "搜索文件…";
 
   return (
-    <header className="titlebar" aria-label="Workspace title bar">
+    <header className="titlebar" aria-label="工作区标题栏">
       <div className="titlebar-left">
         {onHome && (
           <button
@@ -64,9 +65,9 @@ export function TitleBar({
         <button
           type="button"
           className={`titlebar-icon-btn${sidebarVisible ? " is-active" : ""}`}
-          aria-label="Toggle sidebar"
+          aria-label="切换侧栏"
           aria-pressed={sidebarVisible}
-          title={sidebarVisible ? "Hide sidebar (⌘B)" : "Show sidebar (⌘B)"}
+          title={sidebarVisible ? "隐藏侧栏 (Ctrl/⌘+B)" : "显示侧栏 (Ctrl/⌘+B)"}
           onClick={onToggleSidebar}
         >
           <Icon name="sidebarLeft" />
@@ -81,21 +82,22 @@ export function TitleBar({
           type="button"
           className="titlebar-command-center"
           disabled={!hasActiveWorkspace}
-          aria-label={hasActiveWorkspace ? "Quick Open files" : "No active workspace"}
+          aria-label={hasActiveWorkspace ? "快速打开文件" : "未选择工作区"}
           title={
             hasActiveWorkspace
-              ? `Quick Open files in ${commandCenterLabel} (⌘P)`
-              : "Select or create a workspace to search files"
+              ? `在 ${commandCenterLabel} 中快速打开文件 (Ctrl/⌘+P)`
+              : "选择或创建工作区后搜索文件"
           }
           onClick={onOpenQuickOpen}
         >
           <Icon name="search" className="titlebar-cc-icon" />
           <span className="titlebar-cc-label clip">{onHome ? "搜索文件" : commandCenterLabel}</span>
-          <kbd className="titlebar-cc-kbd">⌘P</kbd>
+          <kbd className="titlebar-cc-kbd">Ctrl/⌘+P</kbd>
         </button>
       </div>
 
       <div className="titlebar-right">
+        <Shortcuts />
         {boardAction && effectiveMode === "editor" && (
           <button
             type="button"
@@ -110,16 +112,14 @@ export function TitleBar({
         )}
 
         {tabsCount > 0 && (
-          <div className="titlebar-layout-group" role="group" aria-label="Workbench layout">
+          <div className="titlebar-layout-group" role="group" aria-label="工作台布局">
             <button
               type="button"
               className={`titlebar-icon-btn${effectiveMode === "editor" ? " is-active" : ""}`}
-              aria-label="Editor only"
+              aria-label="仅编辑器"
               aria-pressed={effectiveMode === "editor"}
               title={
-                effectiveMode === "chat"
-                  ? `Editor only (${tabsCount} open ${tabsCount === 1 ? "tab" : "tabs"})`
-                  : "Editor only"
+                effectiveMode === "chat" ? `仅编辑器 (已打开 ${tabsCount} 个标签页)` : "仅编辑器"
               }
               onClick={() => onSetLayoutMode("editor")}
             >
@@ -129,12 +129,10 @@ export function TitleBar({
               <button
                 type="button"
                 className={`titlebar-icon-btn${effectiveMode === "split" ? " is-active" : ""}`}
-                aria-label="Split view"
+                aria-label="分栏视图"
                 aria-pressed={effectiveMode === "split"}
                 title={
-                  effectiveMode === "chat"
-                    ? `Split view (${tabsCount} open ${tabsCount === 1 ? "tab" : "tabs"})`
-                    : "Split view"
+                  effectiveMode === "chat" ? `分栏视图 (已打开 ${tabsCount} 个标签页)` : "分栏视图"
                 }
                 onClick={() => onSetLayoutMode("split")}
               >
@@ -144,12 +142,12 @@ export function TitleBar({
             <button
               type="button"
               className={`titlebar-icon-btn${effectiveMode === "chat" ? " is-active" : ""}`}
-              aria-label="Chat only"
+              aria-label="仅聊天"
               aria-pressed={effectiveMode === "chat"}
               title={
                 effectiveMode === "editor" && chatUnread > 0
-                  ? `Chat only (${chatUnread} unread)`
-                  : "Chat only"
+                  ? `仅聊天 (${chatUnread} 条未读)`
+                  : "仅聊天"
               }
               onClick={() => onSetLayoutMode("chat")}
             >

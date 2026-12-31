@@ -214,7 +214,7 @@ describe("Topology A workbench layout, Explorer, Quick Open, and tabs", () => {
     const { getByLabelText, findByText } = boot("lead");
     await toggleFilesPane();
     await findByText("README.md");
-    const picker = getByLabelText("Explorer folder") as HTMLSelectElement;
+    const picker = getByLabelText("浏览目录") as HTMLSelectElement;
     expect(picker.selectedOptions[0].textContent).toBe("clice · main");
     fireEvent.change(picker, { target: { value: "/repo/w1" } });
     fireEvent.click(await findByText("worker.ts"));
@@ -228,6 +228,45 @@ describe("Topology A workbench layout, Explorer, Quick Open, and tabs", () => {
     expect(document.querySelector(".panel-title")!.textContent).toBe("clice · lead");
     fireEvent.change(picker, { target: { value: "/repo/clice" } });
     await findByText("README.md");
+  });
+
+  it("quotes a sibling checkout from the full-screen editor only after choosing a chat", async () => {
+    const { getByLabelText, findByText, getByText } = boot("lead");
+    const composer = () =>
+      document.querySelector<HTMLTextAreaElement>('textarea[name="chat-message"]')!;
+    fireEvent.input(composer(), { target: { value: "保留这份草稿" } });
+    await toggleFilesPane();
+    await findByText("README.md");
+    fireEvent.change(getByLabelText("浏览目录"), { target: { value: "/repo/w1" } });
+    fireEvent.click(await findByText("worker.ts"));
+    await act(() => vi.dynamicImportSettled());
+    await waitFor(() => expect(document.querySelector(".code-text")).not.toBeNull());
+    resize(390, 844);
+    act(() => {
+      const range = document.createRange();
+      range.selectNodeContents(document.querySelector(".code-text")!);
+      document.getSelection()!.removeAllRanges();
+      document.getSelection()!.addRange(range);
+      document.dispatchEvent(new Event("selectionchange"));
+    });
+    fireEvent.click(document.querySelector(".fp-ask")!);
+    expect(getByLabelText("选择引用会话").textContent).toContain("/repo/w1/worker.ts:1");
+    expect(composer().value).toBe("保留这份草稿");
+    fireEvent.click(getByText("切换到来源会话"));
+    expect(document.querySelector(".panel-title")!.textContent).toBe("modules — clice");
+    expect(document.querySelector(".main-panel")!.classList.contains("wb-pane-hidden")).toBe(false);
+    expect(composer().value).toBe("`worker.ts:1`\n```typescript\nabc\n```\n");
+  });
+
+  it("leaves keyboard shortcuts to the draft and an open help dialog", () => {
+    boot("lead");
+    const input = document.querySelector("textarea")!;
+    expect(fireEvent.keyDown(input, { key: "p", ctrlKey: true })).toBe(true);
+    fireEvent.click(document.querySelector('.titlebar [aria-label="快捷键说明"]')!);
+    expect(fireEvent.keyDown(window, { key: "b", ctrlKey: true })).toBe(true);
+    expect(document.querySelector(".quick-open-dialog")).toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(document.querySelector(".wb-dialog")).toBeNull();
   });
 
   it("keeps Chat-only by default, lazily expands inline Explorer under active session, and enforces preview vs pinned tab semantics", async () => {
@@ -321,7 +360,7 @@ describe("Topology A workbench layout, Explorer, Quick Open, and tabs", () => {
     expect((document.querySelector(".main-panel") as HTMLElement).style.width).toBe("560px");
 
     // Enter Editor-only mode: incoming message stays unread (no mark_seen sent).
-    fireEvent.click(document.querySelector('[aria-label="Focus editor"]')!);
+    fireEvent.click(document.querySelector('[aria-label="专注编辑器"]')!);
     sock.sent = [];
     act(() => {
       sock.receive({
@@ -359,10 +398,10 @@ describe("Topology A workbench layout, Explorer, Quick Open, and tabs", () => {
   it("opens Board from header and keeps the shared footer visible in the unified sidebar", async () => {
     boot("lead");
     expect(document.querySelector(".ws-board-btn")!.getAttribute("aria-label")).toBe(
-      "Objectives of clice",
+      "clice 的目标",
     );
     expect(document.querySelector(".ws-info-path")!.textContent).toBe("/repo/clice");
-    fireEvent.click(document.querySelector('.ws-board-btn[aria-label="Objectives of clice"]')!);
+    fireEvent.click(document.querySelector('.ws-board-btn[aria-label="clice 的目标"]')!);
     await act(() => vi.dynamicImportSettled());
     expect(document.querySelector(".bp-head .bp-close svg")).not.toBeNull();
   });

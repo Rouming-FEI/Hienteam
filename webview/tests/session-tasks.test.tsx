@@ -88,9 +88,9 @@ describe("a session's background work, in its agent popover", () => {
       minute: "2-digit",
     });
     expect(rows).toEqual([
-      ["shell", "npm run build", "1m 35s"],
-      ["agent", "Profile the indexer", "5s"],
-      ["wake-up", "check the CI run", `${at} · in 12m`],
+      ["命令", "npm run build", "1m 35s"],
+      ["Agent", "Profile the indexer", "5s"],
+      ["唤醒", "check the CI run", `${at} · 12m 后`],
     ]);
     // Each agent's tasks live inside that agent's section.
     expect(
@@ -111,15 +111,15 @@ describe("a session's background work, in its agent popover", () => {
       hour: "2-digit",
       minute: "2-digit",
     });
-    expect(popover(late).querySelector(".tp-wake .tp-when")!.textContent).toBe(`${at} · due`);
+    expect(popover(late).querySelector(".tp-wake .tp-when")!.textContent).toBe(`${at} · 已到时`);
   });
 
   it("stops one task, cancels a wake-up, or stops everything of the session", () => {
     const a = actions();
     const card = within(popover(busy, a));
-    fireEvent.click(card.getByLabelText("Stop npm run build"));
-    fireEvent.click(card.getByText("Cancel"));
-    fireEvent.click(card.getByText("Stop everything"));
+    fireEvent.click(card.getByLabelText("停止 npm run build"));
+    fireEvent.click(card.getByText("取消"));
+    fireEvent.click(card.getByText("全部停止"));
     expect(a.onStopTask).toHaveBeenCalledWith("indexer", "kisara", "b1");
     expect(a.onCancelWake).toHaveBeenCalledWith("indexer", "isla");
     expect(a.onStopAll).toHaveBeenCalledWith("indexer");
@@ -177,7 +177,7 @@ describe("Stop in the app", () => {
     const chip = document.querySelector(".agents-chip")!;
     expect(chip.querySelector(".agents-chip-count")!.textContent).toBe("1");
     fireEvent.click(chip);
-    fireEvent.click(within(document.querySelector(".tp-tasks") as HTMLElement).getByText("Stop"));
+    fireEvent.click(within(document.querySelector(".tp-tasks") as HTMLElement).getByText("停止"));
     expect(sock.frames().at(-1)).toEqual({
       type: "cancel_subagent",
       workspaceId: "w",
@@ -197,7 +197,7 @@ describe("cancelling a wake-up", () => {
   const cancels = (a: AgentInfo) => {
     const container = popover(ws("w", [a]));
     const tasks = container.querySelector(".tp-tasks") as HTMLElement;
-    const offered = within(tasks).queryByRole("button", { name: "Cancel" }) !== null;
+    const offered = within(tasks).queryByRole("button", { name: "取消" }) !== null;
     cleanup();
     return offered;
   };

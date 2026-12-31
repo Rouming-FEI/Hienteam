@@ -104,7 +104,7 @@ export function resolveChangeForScope(
       comparison: "staged",
       statusLetter: LETTER[f.status],
       colorStatus: f.status,
-      tooltip: f.oldPath ? `Staged: ${f.oldPath} → ${f.path}` : `Staged: ${f.path}`,
+      tooltip: f.oldPath ? `已暂存：${f.oldPath} → ${f.path}` : `已暂存：${f.path}`,
       availableComparisons: available,
     };
   }
@@ -117,7 +117,7 @@ export function resolveChangeForScope(
       comparison: "unstaged",
       statusLetter: LETTER[f.status],
       colorStatus: f.status,
-      tooltip: f.oldPath ? `Unstaged: ${f.oldPath} → ${f.path}` : `Unstaged: ${f.path}`,
+      tooltip: f.oldPath ? `未暂存：${f.oldPath} → ${f.path}` : `未暂存：${f.path}`,
       availableComparisons: available,
     };
   }
@@ -130,7 +130,7 @@ export function resolveChangeForScope(
       comparison: "untracked",
       statusLetter: "?",
       colorStatus: "untracked",
-      tooltip: `Untracked: ${f.path}`,
+      tooltip: `未跟踪：${f.path}`,
       availableComparisons: available,
     };
   }
@@ -142,9 +142,9 @@ export function resolveChangeForScope(
     const statusLetter = `${LETTER[entry.staged.status]}${LETTER[entry.unstaged.status]}`;
     const tooltip = [
       entry.path,
-      `Staged (${entry.staged.status}): ${formatDelta(entry.staged)}`,
-      `Unstaged (${entry.unstaged.status}): ${formatDelta(entry.unstaged)}`,
-      "Click to review unstaged changes",
+      `已暂存 (${entry.staged.status}): ${formatDelta(entry.staged)}`,
+      `未暂存 (${entry.unstaged.status}): ${formatDelta(entry.unstaged)}`,
+      "点击查看未暂存的变更",
     ].join("\n");
     return {
       file: entry.unstaged,
@@ -176,8 +176,8 @@ export function resolveChangeForScope(
       statusLetter: LETTER[entry.staged.status],
       colorStatus: entry.staged.status,
       tooltip: entry.staged.oldPath
-        ? `Staged: ${entry.staged.oldPath} → ${entry.staged.path}`
-        : `Staged: ${entry.staged.path}`,
+        ? `已暂存：${entry.staged.oldPath} → ${entry.staged.path}`
+        : `已暂存：${entry.staged.path}`,
       availableComparisons: available,
     };
   }
@@ -188,7 +188,7 @@ export function resolveChangeForScope(
       comparison: "untracked",
       statusLetter: "?",
       colorStatus: "untracked",
-      tooltip: `Untracked: ${entry.untracked.path}`,
+      tooltip: `未跟踪：${entry.untracked.path}`,
       availableComparisons: available,
     };
   }

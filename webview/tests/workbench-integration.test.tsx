@@ -245,7 +245,7 @@ describe("Phase 1 workbench integration", () => {
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
     await act(() => vi.dynamicImportSettled());
     await waitFor(() => expect(document.querySelector(".quick-open-item")).not.toBeNull());
-    expect(document.querySelector(".quick-open-warn")?.textContent).toContain("Index truncated");
+    expect(document.querySelector(".quick-open-warn")?.textContent).toContain("索引不完整");
 
     const qInput = document.querySelector<HTMLInputElement>(".quick-open-input")!;
     fireEvent.change(qInput, { target: { value: "deep.ts" } });
@@ -258,7 +258,7 @@ describe("Phase 1 workbench integration", () => {
     fireEvent.contextMenu(document.querySelector(".wb-tab")!, { clientX: 100, clientY: 50 });
     fireEvent.click(
       [...document.querySelectorAll('.wb-context-menu [role="menuitem"]')].find(
-        (b) => b.textContent === "Reveal in Explorer",
+        (b) => b.textContent === "在文件树中定位",
       )!,
     );
     await act(() => vi.dynamicImportSettled());
@@ -295,11 +295,11 @@ describe("Phase 1 workbench integration", () => {
     fireEvent.click(document.querySelector(".message-content .file-ref")!);
     await act(() => vi.dynamicImportSettled());
     await waitFor(() => expect(document.querySelector(".workbench-editor .md-doc")).not.toBeNull());
-    fireEvent.click(getByRole("button", { name: "Source" }));
+    fireEvent.click(getByRole("button", { name: "源码" }));
     expect(document.querySelector(".workbench-editor .code-text")?.textContent).toContain(
       "const a",
     );
-    fireEvent.click(getByRole("button", { name: "Preview" }));
+    fireEvent.click(getByRole("button", { name: "预览" }));
     expect(document.querySelector(".workbench-editor .md-doc")).not.toBeNull();
   });
 
@@ -415,18 +415,18 @@ describe("Phase 1 workbench integration", () => {
     fireEvent.click(document.querySelector(".files-changes-toggle")!);
     await act(() => vi.dynamicImportSettled());
     fireEvent.click(document.querySelector(".files-scope-trigger")!);
-    fireEvent.click(view.getByRole("menuitemradio", { name: /Branch/ }));
+    fireEvent.click(view.getByRole("menuitemradio", { name: /分支/ }));
     fireEvent.click(await view.findByTitle("src/old.ts → src/index.ts"));
     await act(() => vi.dynamicImportSettled());
     const diff = () => document.querySelector(".diff-view")?.textContent;
     expect(diff()).toContain("original");
     expect(fileQueries[0].get("against")).toBe(before);
     expect(fileQueries[0].get("old")).toBe("src/old.ts");
-    fireEvent.doubleClick(view.getByRole("tab", { name: /Diff/ }));
+    fireEvent.doubleClick(view.getByRole("tab", { name: /差异/ }));
 
     const refresh = () => {
-      fireEvent.click(view.getByLabelText("More Explorer actions"));
-      fireEvent.click(view.getByRole("menuitem", { name: "Refresh" }));
+      fireEvent.click(view.getByLabelText("更多文件操作"));
+      fireEvent.click(view.getByRole("menuitem", { name: "刷新" }));
     };
     refresh();
     expect(branchReads).toBe(2);
@@ -445,7 +445,7 @@ describe("Phase 1 workbench integration", () => {
     expect(view.getByTitle("src/index.ts").classList.contains("git-modified")).toBe(true);
 
     fireEvent.click(document.querySelector(".files-scope-trigger")!);
-    fireEvent.click(view.getByRole("menuitemradio", { name: /Local changes/ }));
+    fireEvent.click(view.getByRole("menuitemradio", { name: /本地变更/ }));
     view.unmount();
     clearBranchDiffMetaCache();
     boot();
@@ -460,13 +460,13 @@ describe("Phase 1 workbench integration", () => {
     fireEvent.click(document.querySelector(".files-changes-toggle")!);
     await act(() => vi.dynamicImportSettled());
     fireEvent.click(document.querySelector(".files-scope-trigger")!);
-    fireEvent.click(view.getByRole("menuitemradio", { name: /Branch/ }));
+    fireEvent.click(view.getByRole("menuitemradio", { name: /分支/ }));
     fireEvent.doubleClick(await view.findByTitle("src/index.ts"));
     await act(() => vi.dynamicImportSettled());
     await waitFor(() => expect(document.querySelector(".diff-view")).not.toBeNull());
-    fireEvent.click(view.getByTitle("Open source file"));
+    fireEvent.click(view.getByTitle("打开源文件"));
     fireEvent.click(document.querySelector(".files-scope-trigger")!);
-    fireEvent.click(view.getByRole("menuitemradio", { name: /Local changes/ }));
+    fireEvent.click(view.getByRole("menuitemradio", { name: /本地变更/ }));
     await waitFor(() => expect(document.querySelector(".code-text")).not.toBeNull());
 
     const after = "c".repeat(40);
@@ -496,11 +496,11 @@ describe("Phase 1 workbench integration", () => {
       if (url.startsWith("api/diff/file?")) files.push(new URLSearchParams(url.split("?")[1]));
       return baseFetch(url);
     });
-    fireEvent.click(view.getByLabelText("More Explorer actions"));
-    fireEvent.click(view.getByRole("menuitem", { name: "Refresh" }));
-    fireEvent.click(view.getByRole("tab", { name: /Diff/ }));
+    fireEvent.click(view.getByLabelText("更多文件操作"));
+    fireEvent.click(view.getByRole("menuitem", { name: "刷新" }));
+    fireEvent.click(view.getByRole("tab", { name: /差异/ }));
     await waitFor(() =>
-      expect(document.querySelector(".wb-pill-diff")?.textContent).toBe("vs release"),
+      expect(document.querySelector(".wb-pill-diff")?.textContent).toBe("对比 release"),
     );
     expect(files.map((q) => [q.get("against"), q.get("old")])).toEqual([[after, "src/start.ts"]]);
   });
@@ -512,17 +512,13 @@ describe("Phase 1 workbench integration", () => {
     fireEvent.click(document.querySelector(".sidebar-files-pane .sidebar-pane-toggle")!);
     await act(() => vi.dynamicImportSettled());
     await waitFor(() => expect(document.querySelector(".explorer-note")).not.toBeNull());
-    expect(document.querySelector(".explorer-note")?.textContent).toContain(
-      "Only the first entries are listed",
-    );
+    expect(document.querySelector(".explorer-note")?.textContent).toContain("仅列出部分条目");
 
-    fireEvent.click(document.querySelector('.sidebar-files-pane [aria-label="Quick Open"]')!);
+    fireEvent.click(document.querySelector('.sidebar-files-pane [aria-label="快速打开"]')!);
     await act(() => vi.dynamicImportSettled());
     await waitFor(() => expect(document.querySelector(".quick-open-item")).not.toBeNull());
     expect(document.querySelector(".quick-open-item")?.textContent).toContain("README.md");
-    expect(document.querySelector(".quick-open-warn")?.textContent).toContain(
-      "Loaded folders only",
-    );
+    expect(document.querySelector(".quick-open-warn")?.textContent).toContain("仅限已加载的文件夹");
   });
 
   it("unifies Changes as a filter/highlight toggle on Files with MM partial staging, Local/Staged/Branch scope dropdown, and diff-to-source jump", async () => {
@@ -547,15 +543,15 @@ describe("Phase 1 workbench integration", () => {
     fireEvent.click(indexRows[0]);
     await act(() => vi.dynamicImportSettled());
     await waitFor(() => expect(document.querySelector(".diff-view")).not.toBeNull());
-    expect(document.querySelector(".wb-pill-diff")?.textContent).toBe("Index → Working tree");
+    expect(document.querySelector(".wb-pill-diff")?.textContent).toBe("暂存区 → 工作区");
     fireEvent.click(document.querySelector(".wb-pill-diff")!);
     fireEvent.click(
       [...document.querySelectorAll('[role="menuitemradio"]')].find((b) =>
-        b.textContent?.includes("Staged"),
+        b.textContent?.includes("已暂存"),
       )!,
     );
     await waitFor(() =>
-      expect(document.querySelector(".wb-pill-diff")?.textContent).toBe("HEAD → Index"),
+      expect(document.querySelector(".wb-pill-diff")?.textContent).toBe("HEAD → 暂存区"),
     );
 
     // Click new-side line number 2 in diff to jump to source file at line 2.
@@ -570,11 +566,11 @@ describe("Phase 1 workbench integration", () => {
     fireEvent.click(document.querySelector(".files-scope-trigger")!);
     fireEvent.click(
       [...document.querySelectorAll('[role="menuitemradio"]')].find((b) =>
-        b.textContent?.includes("Branch"),
+        b.textContent?.includes("分支"),
       )!,
     );
     await waitFor(() =>
-      expect(document.querySelector(".files-scope-trigger")?.textContent).toContain("vs main"),
+      expect(document.querySelector(".files-scope-trigger")?.textContent).toContain("对比 main"),
     );
 
     // Turning off Changes filter returns to normal Explorer file tree.
@@ -825,7 +821,7 @@ describe("Phase 1 workbench integration", () => {
     fireEvent.contextMenu(document.querySelector(".wb-tab.active")!, { clientX: 80, clientY: 40 });
     fireEvent.click(
       [...document.querySelectorAll('.wb-context-menu [role="menuitem"]')].find(
-        (b) => b.textContent === "Reveal in Explorer",
+        (b) => b.textContent === "在文件树中定位",
       )!,
     );
     expect(document.querySelector(".sidebar")!.className).toContain("sidebar-open");
@@ -846,10 +842,10 @@ describe("Phase 1 workbench integration", () => {
     const diffCallsBefore = fetchSpy.mock.calls.filter(
       ([u]) => typeof u === "string" && u.startsWith("api/diff/file?"),
     ).length;
-    fireEvent.click(document.querySelector('[aria-label="More Explorer actions"]')!);
+    fireEvent.click(document.querySelector('[aria-label="更多文件操作"]')!);
     fireEvent.click(
       [...document.querySelectorAll('.sidebar-popover-menu [role="menuitem"]')].find(
-        (b) => b.textContent === "Refresh",
+        (b) => b.textContent === "刷新",
       )!,
     );
     await waitFor(() => {

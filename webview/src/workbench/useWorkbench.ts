@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { blocksShortcut } from "../shell/Shortcuts";
 import { parseFileRef, type FileRef } from "../chat/fileRef";
 import type { Project, Workspace } from "../state/useServer";
 import { checkoutIdentityKey, invalidateBranchDiffMeta } from "./branchDiffCache";
@@ -1049,7 +1050,8 @@ export function useWorkbench(params: {
   useEffect(() => {
     if (atHome) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.isComposing || e.defaultPrevented) return;
+      if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key !== "Escape") return;
+      if (blocksShortcut(e)) return;
       const mod = e.metaKey || e.ctrlKey;
       if (
         mod &&
@@ -1086,13 +1088,7 @@ export function useWorkbench(params: {
           setQuickOpenOpen(false);
           return;
         }
-        if (
-          layoutRef.current.sidebarOverlay &&
-          sidebarOpenRef.current &&
-          !document.querySelector(
-            ".dialog-overlay, .anchored-menu, .wb-context-menu, .status-popover",
-          )
-        ) {
+        if (layoutRef.current.sidebarOverlay && sidebarOpenRef.current) {
           e.preventDefault();
           closeMobileDrawer();
         }

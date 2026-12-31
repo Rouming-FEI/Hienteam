@@ -10,9 +10,9 @@ export interface TaskActions {
 }
 
 const TYPE_LABEL: Record<string, string> = {
-  local_bash: "shell",
-  local_agent: "agent",
-  monitor: "monitor",
+  local_bash: "命令",
+  local_agent: "Agent",
+  monitor: "监控",
 };
 
 // Work an agent has going on outside its turns: background commands and
@@ -39,29 +39,29 @@ export function AgentTasks({
           {t.since > 0 && <span className="tp-when">{elapsed(now - t.since)}</span>}
           <button
             className="panel-btn danger tp-stop"
-            aria-label={`Stop ${t.description || t.id}`}
+            aria-label={`停止 ${t.description || t.id}`}
             onClick={() => actions.onStopTask(w.id, a.id, t.id)}
           >
-            Stop
+            停止
           </button>
         </div>
       ))}
       {a.wake && (
         <div className="tp-task tp-wake">
-          <span className="tp-type t-wake">wake-up</span>
+          <span className="tp-type t-wake">唤醒</span>
           <span className="tp-desc" title={a.wake.reason}>
-            {a.wake.reason || "scheduled wake-up"}
+            {a.wake.reason || "定时唤醒"}
           </span>
           <span className="tp-when">
-            {clock(a.wake.at)} · {a.wake.at > now ? `in ${soon(a.wake.at - now)}` : "due"}
+            {clock(a.wake.at)} · {a.wake.at > now ? `${soon(a.wake.at - now)} 后` : "已到时"}
           </span>
           {canCancelWake(a) && (
             <button
               className="panel-btn danger tp-stop"
-              title="A wake-up lives in the session's CLI process: cancelling closes it, and the session resumes on the next message"
+              title="取消唤醒会关闭当前 CLI 进程，下次发送消息时恢复会话"
               onClick={() => actions.onCancelWake(w.id, a.id)}
             >
-              Cancel
+              取消
             </button>
           )}
         </div>

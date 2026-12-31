@@ -16,10 +16,10 @@ export interface EditorTabBarProps {
 }
 
 const COMPARISON_TAG: Record<DiffComparison, string> = {
-  staged: "Staged",
-  unstaged: "Unstaged",
-  untracked: "Untracked",
-  branch: "Diff",
+  staged: "已暂存",
+  unstaged: "未暂存",
+  untracked: "未跟踪",
+  branch: "差异",
 };
 
 interface ContextMenuState {
@@ -83,7 +83,7 @@ export function EditorTabBar({
   }, [menu]);
 
   return (
-    <div className="wb-tabbar" role="tablist" aria-label="Open documents">
+    <div className="wb-tabbar" role="tablist" aria-label="已打开的文档">
       {tabs.map((tab) => {
         const active = tab.id === activeTabId;
         const name =
@@ -94,7 +94,7 @@ export function EditorTabBar({
         const tooltip = [
           tab.document.absPath ?? tab.document.path,
           tab.document.rootLabel ? `(${tab.document.rootLabel})` : null,
-          tab.document.external ? "External · Read-only" : null,
+          tab.document.external ? "外部文件 · 只读" : null,
         ]
           .filter(Boolean)
           .join(" ");
@@ -134,15 +134,15 @@ export function EditorTabBar({
             <span className="wb-tab-label">{name}</span>
             {diffTag && <span className="wb-tab-tag">{diffTag}</span>}
             {tab.document.external && (
-              <span className="wb-tab-ext" title="External · Read-only">
-                Ext
+              <span className="wb-tab-ext" title="外部文件 · 只读">
+                外部
               </span>
             )}
             <button
               type="button"
               className="wb-tab-close"
-              aria-label={`Close ${name}`}
-              title="Close (Alt+W)"
+              aria-label={`关闭 ${name}`}
+              title="关闭 (Alt+W)"
               onClick={(e) => {
                 e.stopPropagation();
                 onClose(tab.id);
@@ -170,7 +170,7 @@ export function EditorTabBar({
                 setMenu(null);
               }}
             >
-              Close
+              关闭
             </button>
             <button
               type="button"
@@ -181,7 +181,7 @@ export function EditorTabBar({
                 setMenu(null);
               }}
             >
-              Close Others
+              关闭其他标签页
             </button>
             {!menu.tab.pinned && (
               <button
@@ -192,7 +192,7 @@ export function EditorTabBar({
                   setMenu(null);
                 }}
               >
-                Pin
+                固定
               </button>
             )}
             <div className="wb-context-sep" />
@@ -204,7 +204,7 @@ export function EditorTabBar({
                 setMenu(null);
               }}
             >
-              Copy Path
+              复制路径
             </button>
             {!menu.tab.document.external && menu.tab.document.rootId !== EXTERNAL_ROOT_ID && (
               <button
@@ -215,7 +215,7 @@ export function EditorTabBar({
                   setMenu(null);
                 }}
               >
-                Reveal in Explorer
+                在文件树中定位
               </button>
             )}
           </div>,

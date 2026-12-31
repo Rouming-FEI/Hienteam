@@ -27,7 +27,7 @@ function BoardFallback({ children, onClose }: { children: ReactNode; onClose: ()
         className="board-page"
         role="dialog"
         aria-modal="true"
-        aria-label="Objectives"
+        aria-label="目标看板"
         onClick={(e) => e.stopPropagation()}
       >
         <header className="bp-head">
@@ -35,7 +35,7 @@ function BoardFallback({ children, onClose }: { children: ReactNode; onClose: ()
           <button
             ref={close}
             className="side-panel-btn bp-close"
-            aria-label="Close"
+            aria-label="关闭"
             onClick={onClose}
           >
             <Icon name="close" />
@@ -56,12 +56,12 @@ export class LazyView extends Component<Props, { failed: boolean }> {
     const { children, name, closeBoard } = this.props;
     const status = this.state.failed ? (
       <div className="file-note" role="alert">
-        Could not load {name}.{" "}
-        <button onClick={() => window.dispatchEvent(new Event("ui:reload"))}>Reload page</button>
+        无法加载{name}。
+        <button onClick={() => window.dispatchEvent(new Event("ui:reload"))}>重新加载页面</button>
       </div>
     ) : (
       <div className="file-note" role="status">
-        Loading {name}…
+        正在加载{name}…
       </div>
     );
     const fallback = closeBoard ? (

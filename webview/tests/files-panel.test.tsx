@@ -137,11 +137,11 @@ describe("file browser and workspace editor", () => {
     const { container, findByText, getByTitle } = open("a.txt");
     await findByText("old");
     views["a.txt"] = { error: "No longer readable", status: 403 };
-    fireEvent.click(getByTitle("Refresh"));
-    await findByText("No longer readable");
+    fireEvent.click(getByTitle("刷新"));
+    await findByText("文件已不可读");
     expect(container.querySelector(".code-text")!.textContent).toBe("old");
     views["a.txt"] = { ...file, content: "new" };
-    fireEvent.click(getByTitle("Refresh"));
+    fireEvent.click(getByTitle("刷新"));
     await findByText("new");
     expect(container.querySelector(".file-error")).toBeNull();
   });
@@ -165,7 +165,7 @@ describe("file browser and workspace editor", () => {
       [...container.querySelectorAll(".dir-entry")].find((e) => e.textContent === "src/")!,
     );
     await waitFor(() => expect(requested.at(-1)).toBe("/w/src"));
-    fireEvent.click(container.querySelector("[title='Parent folder']")!);
+    fireEvent.click(container.querySelector("[title='上级目录']")!);
     await waitFor(() => expect(requested.at(-1)).toBe("/w"));
   });
 
@@ -181,9 +181,9 @@ describe("file browser and workspace editor", () => {
     };
     const { container, getByText } = open("docs/guide.md");
     await waitFor(() => expect(container.querySelector(".file-markdown h1")).not.toBeNull());
-    fireEvent.click(getByText("Source"));
+    fireEvent.click(getByText("源码"));
     expect(container.querySelector(".code-view")).not.toBeNull();
-    fireEvent.click(getByText("Preview"));
+    fireEvent.click(getByText("预览"));
     fireEvent.click(container.querySelector(".file-markdown .file-ref")!);
     await waitFor(() => expect(requested.at(-1)).toBe("/w/docs/api/ref.md"));
   });
@@ -238,7 +238,7 @@ describe("file browser and workspace editor", () => {
       <WorkspaceEditor target={{ path: "notes/plan.md" }} onAsk={(q) => asked.push(q)} />,
     );
     await waitFor(() => expect(container.querySelector(".file-markdown")).not.toBeNull());
-    fireEvent.click(getByText("Source"));
+    fireEvent.click(getByText("源码"));
     act(() => {
       const range = document.createRange();
       range.selectNodeContents(container.querySelector(".code-text")!);
@@ -265,13 +265,11 @@ describe("file browser and workspace editor", () => {
     );
     img.unmount();
     const bin = open("b.bin");
-    await waitFor(() => expect(bin.container.textContent).toContain("Binary file · 2.9 KB"));
+    await waitFor(() => expect(bin.container.textContent).toContain("二进制文件 · 2.9 KB"));
     bin.unmount();
     const missing = open("gone.txt");
     await waitFor(() =>
-      expect(missing.container.querySelector(".file-error")!.textContent).toBe(
-        "No such file or directory",
-      ),
+      expect(missing.container.querySelector(".file-error")!.textContent).toBe("文件或目录不存在"),
     );
   });
 
@@ -291,7 +289,7 @@ describe("file browser and workspace editor", () => {
       { label: "fix · fix/crash", path: "/repo/.worktrees/fix" },
     ];
     const { container, getByLabelText } = browse("/repo", roots);
-    const select = getByLabelText("Folder") as HTMLSelectElement;
+    const select = getByLabelText("文件夹") as HTMLSelectElement;
     await waitFor(() => expect(container.querySelector(".dir-view")).not.toBeNull());
     expect(select.value).toBe("/repo");
     fireEvent.change(select, { target: { value: "/repo/.worktrees/fix" } });
@@ -299,9 +297,9 @@ describe("file browser and workspace editor", () => {
     await waitFor(() => expect(select.value).toBe("/repo/.worktrees/fix"));
     const elsewhere = browse("/tmp/x.log", roots);
     await waitFor(() => expect(elsewhere.container.querySelector(".code-view")).not.toBeNull());
-    const other = elsewhere.getAllByLabelText("Folder").at(-1) as HTMLSelectElement;
+    const other = elsewhere.getAllByLabelText("文件夹").at(-1) as HTMLSelectElement;
     expect(other.value).toBe("");
-    expect(other.selectedOptions[0].textContent).toBe("Elsewhere");
+    expect(other.selectedOptions[0].textContent).toBe("其他位置");
   });
 
   it("shows a markdown file opened at a line as source, with the line marked", async () => {
@@ -316,7 +314,7 @@ describe("file browser and workspace editor", () => {
     };
     const { container, getByText } = open("docs/plan.md", 3);
     await waitFor(() => expect(container.querySelector(".code-mark")).not.toBeNull());
-    fireEvent.click(getByText("Preview"));
+    fireEvent.click(getByText("预览"));
     expect(container.querySelector(".file-markdown h1")).not.toBeNull();
   });
 
@@ -324,7 +322,7 @@ describe("file browser and workspace editor", () => {
     views = {};
     const { container } = browse(".");
     await waitFor(() => expect(container.querySelector(".file-error")).not.toBeNull());
-    fireEvent.click(container.querySelector('[title="Parent folder"]')!);
+    fireEvent.click(container.querySelector('[title="上级目录"]')!);
     await waitFor(() => expect(requested.at(-1)).toBe(".."));
   });
 
@@ -334,9 +332,9 @@ describe("file browser and workspace editor", () => {
     const { container, getByTitle } = open("x");
     await waitFor(() => expect(container.querySelector(".file-error")).not.toBeNull());
     document.execCommand = vi.fn(() => false);
-    fireEvent.click(getByTitle("Copy path"));
+    fireEvent.click(getByTitle("复制路径"));
     await new Promise((r) => setTimeout(r, 20));
-    expect(getByTitle("Copy path").textContent).toBe("Copy");
+    expect(getByTitle("复制路径").textContent).toBe("复制");
   });
 
   it("copies the path over plain http, where the clipboard API is missing", async () => {
@@ -349,8 +347,8 @@ describe("file browser and workspace editor", () => {
     });
     const { container, getByTitle } = open("x");
     await waitFor(() => expect(container.querySelector(".file-error")).not.toBeNull());
-    fireEvent.click(getByTitle("Copy path"));
-    await waitFor(() => expect(getByTitle("Copy path").textContent).toBe("Copied"));
+    fireEvent.click(getByTitle("复制路径"));
+    await waitFor(() => expect(getByTitle("复制路径").textContent).toBe("已复制"));
     expect(copied).toBe("x");
   });
 
@@ -379,19 +377,19 @@ describe("file browser and workspace editor", () => {
     const clearSpy = vi.spyOn(globalThis, "clearTimeout");
     const { container, getByTitle, unmount } = open("docs/a.md");
     await waitFor(() => expect(container.querySelector(".file-markdown .file-ref")).not.toBeNull());
-    fireEvent.click(getByTitle("Copy path"));
-    await waitFor(() => expect(getByTitle("Copy path").textContent).toBe("Copied"));
+    fireEvent.click(getByTitle("复制路径"));
+    await waitFor(() => expect(getByTitle("复制路径").textContent).toBe("已复制"));
 
     fireEvent.click(container.querySelector(".file-markdown .file-ref")!);
     await waitFor(() =>
       expect(container.querySelector(".file-markdown h1")?.textContent).toBe("B"),
     );
     expect(container.querySelector(".wb-crumb-path")!.textContent).toBe("/w/docs/b.md");
-    expect(getByTitle("Copy path").textContent).toBe("Copy");
+    expect(getByTitle("复制路径").textContent).toBe("复制");
 
     schedule.mockClear();
-    fireEvent.click(getByTitle("Copy path"));
-    await waitFor(() => expect(getByTitle("Copy path").textContent).toBe("Copied"));
+    fireEvent.click(getByTitle("复制路径"));
+    await waitFor(() => expect(getByTitle("复制路径").textContent).toBe("已复制"));
     const index = schedule.mock.calls.findIndex(([, delay]) => delay === 1500);
     expect(index).toBeGreaterThanOrEqual(0);
     const timer: unknown = schedule.mock.results[index].value;
@@ -417,7 +415,7 @@ describe("file browser and workspace editor", () => {
     views = { ".": { kind: "dir", path: "/w", truncated: false, entries: [] } };
     const { container, queryByLabelText } = browse(".", [{ label: "w", path: "/w" }]);
     await waitFor(() => expect(container.querySelector(".dir-view")).not.toBeNull());
-    expect(queryByLabelText("Folder")).toBeNull();
+    expect(queryByLabelText("文件夹")).toBeNull();
   });
 });
 
@@ -589,8 +587,8 @@ describe("the editor's breadcrumb and listing", () => {
     const names = [...container.querySelectorAll(".dir-entry-name")].map((n) => n.textContent);
     expect(names).toEqual(["a.ts", "lib/"]);
     const bar = container.querySelector(".wb-breadcrumb")!;
-    expect(bar.children[0].getAttribute("title")).toBe("Parent folder");
-    expect(bar.children[1].getAttribute("aria-label")).toBe("Folder");
+    expect(bar.children[0].getAttribute("title")).toBe("上级目录");
+    expect(bar.children[1].getAttribute("aria-label")).toBe("文件夹");
     expect(bar.children[2].textContent).toBe("src");
   });
 
@@ -621,7 +619,7 @@ describe("the editor's breadcrumb and listing", () => {
       { label: "repo", path: "/repo" },
     ]);
     await waitFor(() => expect(container.querySelector(".code-view")).not.toBeNull());
-    expect((getByLabelText("Folder") as HTMLSelectElement).value).toBe("/");
+    expect((getByLabelText("文件夹") as HTMLSelectElement).value).toBe("/");
     expect(container.querySelector(".wb-crumb-path")!.textContent).toBe("etc/hosts");
   });
 });

@@ -32,7 +32,7 @@ async function loadChanges(query: string, signal: AbortSignal): Promise<Changes>
   const res = await fetch(`api/diff?${query}&mode=branch`, { signal });
   const body = (await res.json()) as Changes & { error?: string };
   if (!res.ok) throw new Error(body.error ?? res.statusText);
-  if (!body.against) throw new Error("Could not resolve branch base commit");
+  if (!body.against) throw new Error("无法解析分支的基准提交");
   return body;
 }
 

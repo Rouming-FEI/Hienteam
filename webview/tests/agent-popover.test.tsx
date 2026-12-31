@@ -169,13 +169,13 @@ describe("AgentPopover", () => {
     const pop = within(container.querySelector(".agent-popover") as HTMLElement);
     expect(pop.getByText("running tests")).toBeTruthy();
     expect(pop.getByText("opus 5.5 [1m]")).toBeTruthy();
-    expect(pop.getByText("effort high")).toBeTruthy();
-    expect(pop.getByText("ctx 850k / 1M · 85%")).toBeTruthy();
+    expect(pop.getByText("推理强度 high")).toBeTruthy();
+    expect(pop.getByText("上下文 850k / 1M · 85%")).toBeTruthy();
     expect(container.querySelector(".ctx-chip")!.className).toContain("ctx-warn");
-    fireEvent.click(pop.getByText("Stop"));
+    fireEvent.click(pop.getByText("停止"));
     fireEvent.click(pop.getByText("+ 添加 Agent"));
-    fireEvent.click(pop.getByLabelText("Clear kisara's context"));
-    fireEvent.click(pop.getByLabelText("Remove kisara"));
+    fireEvent.click(pop.getByLabelText("清空 kisara 的上下文"));
+    fireEvent.click(pop.getByLabelText("移除 kisara"));
     expect(a.onStop).toHaveBeenCalledWith("w1");
     expect(a.onAddAgent).toHaveBeenCalledWith("w1");
     expect(a.onClearContext).toHaveBeenCalledWith("w1", "kisara");
@@ -266,12 +266,12 @@ describe("AgentPopover", () => {
     ).toEqual({
       idle: null,
       busy: "running tests",
-      bg: "waiting on background work",
-      nap: "sleeping",
+      bg: "等待后台任务",
+      nap: "定时唤醒",
     });
-    expect(lines(ws("s", { agents: [agent("idle")] }), false)).toEqual({ idle: "offline" });
+    expect(lines(ws("s", { agents: [agent("idle")] }), false)).toEqual({ idle: "离线" });
     expect(lines(ws("s", { agents: [agent("idle")], archivedAt: 1 }))).toEqual({
-      idle: "archived",
+      idle: "已归档",
     });
   });
 
@@ -296,7 +296,7 @@ describe("AgentPopover", () => {
     };
     expect(footButtons(ws("s", { agents: [agent("a", { state: "working" })] }))).toEqual([
       "+ 添加 Agent",
-      "Stop",
+      "停止",
     ]);
     expect(footButtons(ws("s", { agents: [agent("a", { state: "idle" })] }))).toEqual([
       "+ 添加 Agent",
@@ -400,7 +400,7 @@ describe("switching an agent's model and effort", () => {
   it("offers effort levels inside the status chip row, with backend-colored model and ctx tone", () => {
     const fresh = render1(agent("c", { model: "gpt-6-astra", effortLevels: ["low", "high"] }));
     const select = fresh.container.querySelector(".ap-effort")!;
-    expect(options(select)).toEqual(["default (high)", "low", "high"]);
+    expect(options(select)).toEqual(["默认（high）", "low", "high"]);
     fireEvent.change(select, { target: { value: "low" } });
     expect(fresh.onSetEffort).toHaveBeenCalledWith("s", "c", "low");
     fresh.unmount();
@@ -417,7 +417,7 @@ describe("switching an agent's model and effort", () => {
     expect(full.container.querySelector(".ap-agent-status .ap-effort-chip")).not.toBeNull();
     const ctxChip = full.container.querySelector(".ap-agent-status .ctx-chip")!;
     expect(ctxChip.className).toContain("ctx-high");
-    expect(ctxChip.textContent).toBe("ctx 920k / 1M · 92%");
+    expect(ctxChip.textContent).toBe("上下文 920k / 1M · 92%");
     full.unmount();
 
     const offline = render1(
@@ -426,7 +426,7 @@ describe("switching an agent's model and effort", () => {
     );
     expect(offline.container.querySelector(".ap-effort")).toBeNull();
     expect(offline.container.querySelector(".ap-agent-status")!.textContent).toContain(
-      "effort max",
+      "推理强度 max",
     );
   });
 });
@@ -511,7 +511,7 @@ describe("the agent popover and board auto-selection in the app", () => {
       ],
     });
     boot("m", [lead, multi]);
-    const avatarBtn = document.querySelector('.message-avatar-btn[aria-label="Inspect Isla"]')!;
+    const avatarBtn = document.querySelector('.message-avatar-btn[aria-label="查看 Isla"]')!;
     fireEvent.click(avatarBtn);
     const names = [...document.querySelectorAll(".agent-popover .ap-agent-name")].map(
       (n) => n.textContent,
@@ -531,7 +531,7 @@ describe("the agent popover and board auto-selection in the app", () => {
     );
     expect(filesPane.querySelector(".files-changes-toggle")).not.toBeNull();
     expect(document.querySelector(".ws-board-btn")?.getAttribute("aria-label")).toBe(
-      "Objectives of clice",
+      "clice 的目标",
     );
     const headerRail = document.querySelector(".header-rail")!;
     expect(headerRail.parentElement!.className).toBe("workspace-info-bar");
@@ -540,14 +540,14 @@ describe("the agent popover and board auto-selection in the app", () => {
 
   it("opens the board pre-selected to the open worker session's linked objective", async () => {
     boot("w1");
-    fireEvent.click(document.querySelector('.ws-board-btn[aria-label="Objectives of clice"]')!);
+    fireEvent.click(document.querySelector('.ws-board-btn[aria-label="clice 的目标"]')!);
     await act(() => vi.dynamicImportSettled());
     expect(document.querySelector(".bp-detail-title")!.textContent).toBe("C++20 modules");
     fireEvent.click(document.querySelector(".bp-close")!);
 
     // From lead (not linked to a single worker objective), the board opens without a selection.
     fireEvent.click(document.querySelector(".ws-group-header")!);
-    fireEvent.click(document.querySelector('.ws-board-btn[aria-label="Objectives of clice"]')!);
+    fireEvent.click(document.querySelector('.ws-board-btn[aria-label="clice 的目标"]')!);
     await act(() => vi.dynamicImportSettled());
     expect(document.querySelector(".bp-detail-title")).toBeNull();
   });
@@ -569,7 +569,7 @@ describe("the agent popover and board auto-selection in the app", () => {
       ],
     };
     boot("w1", [lead, w1], [opus], [droppedFirst]);
-    fireEvent.click(document.querySelector('.ws-board-btn[aria-label="Objectives of clice"]')!);
+    fireEvent.click(document.querySelector('.ws-board-btn[aria-label="clice 的目标"]')!);
     await act(() => vi.dynamicImportSettled());
     expect(document.querySelector(".bp-detail-title")!.textContent).toBe("Current work");
     fireEvent.click(document.querySelector(".bp-close")!);
@@ -589,7 +589,7 @@ describe("the agent popover and board auto-selection in the app", () => {
       ],
     };
     boot("w1", [lead, w1], [opus], [archivedOnly]);
-    fireEvent.click(document.querySelector('.ws-board-btn[aria-label="Objectives of clice"]')!);
+    fireEvent.click(document.querySelector('.ws-board-btn[aria-label="clice 的目标"]')!);
     await act(() => vi.dynamicImportSettled());
     expect(document.querySelector(".bp-detail-title")!.textContent).toBe("Shipped feature");
     expect(document.querySelector(".bp-archive-toggle")?.getAttribute("aria-pressed")).toBe("true");

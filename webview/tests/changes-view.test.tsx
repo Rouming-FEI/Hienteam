@@ -116,11 +116,11 @@ describe("Explorer icons and changes", () => {
   it("lists the changes against the base, then a file's diff, and goes back", async () => {
     const { container, getByTitle } = panel();
     await waitFor(() => expect(container.querySelector(".explorer-row")).not.toBeNull());
-    fireEvent.click(getByTitle("Show changed files only"));
+    fireEvent.click(getByTitle("仅显示变更文件"));
     await waitFor(() => expect(container.querySelector(".changes-head")).not.toBeNull());
     expect(urls).toContain("api/diff?ws=w1&dir=%2Fw&mode=branch");
     expect(container.querySelector(".changes-head")!.textContent).toBe(
-      "against origin/main · 3 files",
+      "对比 origin/main · 3 个文件",
     );
     // The lines of all of them over the list, of one over its diff.
     expect(container.querySelector(".explorer-tree .change-count")!.textContent).toBe("+5 −1");
@@ -130,7 +130,7 @@ describe("Explorer icons and changes", () => {
       "M",
       "D",
     ]);
-    expect(rows[2].querySelector(".explorer-stats")!.textContent).toBe("binary");
+    expect(rows[2].querySelector(".explorer-stats")!.textContent).toBe("二进制");
 
     fireEvent.click(rows[1]);
     await waitFor(() => expect(container.querySelector(".diff-view")).not.toBeNull());
@@ -165,11 +165,11 @@ describe("Explorer icons and changes", () => {
     await waitFor(() => expect(container.querySelector(".diff-view")).not.toBeNull());
     fireEvent.click(rows[2]);
     await waitFor(() => expect(container.querySelector(".diff-view")).not.toBeNull());
-    expect(container.querySelector("[title='Open source file']")).toBeNull();
+    expect(container.querySelector("[title='打开源文件']")).toBeNull();
     fireEvent.click(container.querySelector(".wb-tab-close")!);
-    fireEvent.click(getByTitle("Show all files"));
+    fireEvent.click(getByTitle("显示全部文件"));
     await waitFor(() =>
-      expect(container.querySelector('[aria-label="Workspace files"]')).not.toBeNull(),
+      expect(container.querySelector('[aria-label="工作区文件"]')).not.toBeNull(),
     );
   });
 
@@ -184,7 +184,7 @@ describe("Explorer icons and changes", () => {
     try {
       const { container, getByTitle } = panel();
       await waitFor(() => expect(container.querySelector(".explorer-row")).not.toBeNull());
-      fireEvent.click(getByTitle("Show changed files only"));
+      fireEvent.click(getByTitle("仅显示变更文件"));
       await waitFor(() => expect(container.querySelector(".changes-head")).not.toBeNull());
       const rows = () =>
         [...container.querySelectorAll(".explorer-row")].map(
@@ -223,8 +223,8 @@ describe("Explorer icons and changes", () => {
       fireEvent.click(container.querySelector(".wb-tab-close")!);
       expect(container.querySelector(".diff-view")).toBeNull();
       expect(rows()).not.toContain("2:batch.cpp");
-      fireEvent.click(getByTitle("Show all files"));
-      fireEvent.click(getByTitle("Show changed files only"));
+      fireEvent.click(getByTitle("显示全部文件"));
+      fireEvent.click(getByTitle("仅显示变更文件"));
       await waitFor(() => expect(container.querySelector(".changes-head")).not.toBeNull());
       expect(rows()).not.toContain("2:batch.cpp");
     } finally {
@@ -247,7 +247,7 @@ describe("Explorer icons and changes", () => {
     try {
       changes.files = tree.dirs[0].files;
       const { container, getByTitle } = panel();
-      fireEvent.click(getByTitle("Show changed files only"));
+      fireEvent.click(getByTitle("仅显示变更文件"));
       await waitFor(() =>
         expect(
           [...container.querySelectorAll(".explorer-file-row .explorer-name")].map(
@@ -265,10 +265,10 @@ describe("Explorer icons and changes", () => {
     try {
       const { container, getByTitle } = panel();
       await waitFor(() => expect(container.querySelector(".explorer-row")).not.toBeNull());
-      fireEvent.click(getByTitle("Show changed files only"));
+      fireEvent.click(getByTitle("仅显示变更文件"));
       await waitFor(() => expect(container.querySelector(".changes-head")).not.toBeNull());
       expect(container.querySelector(".changes-head")!.textContent).toBe(
-        "against origin/main · 1 file",
+        "对比 origin/main · 1 个文件",
       );
       expect(container.querySelector(".explorer-tree .change-count")!.textContent).toBe("+2 ");
     } finally {
@@ -287,7 +287,7 @@ describe("Explorer icons and changes", () => {
     try {
       const { container, getByTitle } = panel();
       await waitFor(() => expect(container.querySelector(".explorer-row")).not.toBeNull());
-      fireEvent.click(getByTitle("Show changed files only"));
+      fireEvent.click(getByTitle("仅显示变更文件"));
       await waitFor(() => expect(container.querySelector(".explorer-file-row")).not.toBeNull());
       fireEvent.click(container.querySelector(".explorer-file-row")!);
       await waitFor(() => expect(container.querySelector(".diff-row")).not.toBeNull());

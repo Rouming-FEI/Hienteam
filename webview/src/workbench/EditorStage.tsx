@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Shortcuts } from "../shell/Shortcuts";
 import { copyText } from "../chat/clipboard";
 import { parentDirOf } from "../documents/documentLinks";
 import type { DocumentHeading } from "../documents/DocumentOutline";
@@ -53,10 +54,10 @@ export interface EditorStageProps {
 }
 
 const COMPARISON_LABEL: Record<DiffComparison, string> = {
-  staged: "HEAD → Index",
-  unstaged: "Index → Working tree",
-  untracked: "Untracked",
-  branch: "Branch diff",
+  staged: "HEAD → 暂存区",
+  unstaged: "暂存区 → 工作区",
+  untracked: "未跟踪",
+  branch: "分支差异",
 };
 
 export function EditorStage({
@@ -186,7 +187,7 @@ export function EditorStage({
         <>
           <button
             className="fp-btn fp-icon-btn"
-            aria-label={isPhone ? "Previous file" : "Back"}
+            aria-label={isPhone ? "上一个文件" : "返回"}
             disabled={!nav.back}
             onClick={nav.back}
           >
@@ -194,7 +195,7 @@ export function EditorStage({
           </button>
           <button
             className="fp-btn fp-icon-btn"
-            aria-label="Forward"
+            aria-label="前进"
             disabled={!nav.forward}
             onClick={nav.forward}
           >
@@ -205,7 +206,7 @@ export function EditorStage({
       {activeTab.kind !== "diff" && (
         <button
           className="fp-btn fp-up"
-          title="Parent folder"
+          title="上级目录"
           disabled={fullPath === "/"}
           onClick={() => openPath(fullPath === "." ? ".." : parentDirOf(fullPath))}
         >
@@ -213,7 +214,7 @@ export function EditorStage({
         </button>
       )}
       <RootPicker
-        label="Folder"
+        label="文件夹"
         roots={roots}
         selected={matched?.root ?? null}
         onSelect={(root) => openPath(root.path)}
@@ -224,8 +225,8 @@ export function EditorStage({
       {activeTab.kind === "markdown" && activeTab.mode === "preview" && headings.length > 0 && (
         <button
           className="fp-btn fp-icon-btn"
-          aria-label="Outline"
-          title="Outline"
+          aria-label="大纲"
+          title="大纲"
           aria-pressed={outlineOpen}
           onClick={() => setOutlineOpen((v) => !v)}
         >
@@ -235,8 +236,8 @@ export function EditorStage({
       {activeTab.kind !== "diff" && (
         <button
           className={`fp-btn fp-icon-btn${revision !== loadedRevision ? " is-spinning" : ""}`}
-          title="Refresh"
-          aria-label="Refresh"
+          title="刷新"
+          aria-label="刷新"
           aria-busy={revision !== loadedRevision}
           onClick={() => setRevision((v) => v + 1)}
         >
@@ -258,18 +259,18 @@ export function EditorStage({
       enabled={isPhone}
       onDismiss={() => (mobileTabsOpen ? setMobileTabsOpen(false) : mobileBack())}
       className={`workbench-editor${isPhone ? " workbench-editor-mobile" : ""}`}
-      label="Editor"
+      label="编辑器"
     >
       {isPhone ? (
         <header className="wb-mobile-header">
-          <button type="button" className="wb-mobile-back" aria-label="Back" onClick={mobileBack}>
+          <button type="button" className="wb-mobile-back" aria-label="返回" onClick={mobileBack}>
             <Icon name="chevronLeft" />
           </button>
           <div className="wb-mobile-titles">
             <span className="wb-mobile-name">{fileName}</span>
             <span className="wb-mobile-sub">
               {isExternal
-                ? "External · Read-only"
+                ? "外部文件 · 只读"
                 : [tabRoot?.branch, dirPart].filter(Boolean).join(" · ") || tabRoot?.label || ""}
             </span>
           </div>
@@ -281,7 +282,7 @@ export function EditorStage({
                 onSetTabMode(activeTab.id, activeTab.mode === "source" ? "preview" : "source")
               }
             >
-              {activeTab.mode === "source" ? "Preview" : "Source"}
+              {activeTab.mode === "source" ? "预览" : "源码"}
             </button>
           )}
           {activeTab.kind === "diff" && change?.status !== "deleted" && (
@@ -290,13 +291,13 @@ export function EditorStage({
               className="fp-btn"
               onClick={() => onOpenSourceFromDiff(activeTab)}
             >
-              Open
+              打开
             </button>
           )}
           <button
             type="button"
             className="wb-mobile-close"
-            aria-label={`Close ${fileName}`}
+            aria-label={`关闭 ${fileName}`}
             onClick={() => onCloseTab(activeTab.id)}
           >
             <Icon name="close" />
@@ -318,16 +319,16 @@ export function EditorStage({
             {navigation}
 
             {isExternal && (
-              <span className="wb-pill wb-pill-external" title="File outside workspace checkouts">
-                External · Read-only
+              <span className="wb-pill wb-pill-external" title="文件不在工作区目录内">
+                外部文件 · 只读
               </span>
             )}
             {isCrossWorktree && (
               <span
                 className="wb-pill wb-pill-worktree"
-                title={`From worktree ${activeTab.document.rootLabel ?? ""}`}
+                title={`来自工作树：${activeTab.document.rootLabel ?? ""}`}
               >
-                {activeTab.document.rootLabel ?? "Other worktree"}
+                {activeTab.document.rootLabel ?? "其他工作树"}
               </span>
             )}
             {activeTab.kind === "diff" &&
@@ -336,12 +337,10 @@ export function EditorStage({
                 const branchBase = resolvedBranchBase;
                 const pillLabel =
                   cmp === "branch" && branchBase
-                    ? `vs ${branchBase.replace(/^origin\//, "")}`
+                    ? `对比 ${branchBase.replace(/^origin\//, "")}`
                     : COMPARISON_LABEL[cmp];
                 const pillTitle =
-                  cmp === "branch" && branchBase
-                    ? `Branch diff against ${branchBase}`
-                    : "Switch diff comparison";
+                  cmp === "branch" && branchBase ? `分支对比：${branchBase}` : "切换差异对比";
                 return onSwitchDiffComparison && cmp !== "untracked" ? (
                   <div className="sidebar-menu-anchor">
                     <button
@@ -360,14 +359,14 @@ export function EditorStage({
                       open={compareMenuOpen}
                       anchorRef={compareBtnRef}
                       align="start"
-                      ariaLabel="Diff comparison"
+                      ariaLabel="差异对比"
                       onClose={() => setCompareMenuOpen(false)}
                     >
                       {(
                         [
-                          ["unstaged", "Unstaged (Index → Working)"],
-                          ["staged", "Staged (HEAD → Index)"],
-                          ["branch", branchBase ? `Branch diff (vs ${branchBase})` : "Branch diff"],
+                          ["unstaged", "未暂存（暂存区 → 工作区）"],
+                          ["staged", "已暂存（HEAD → 暂存区）"],
+                          ["branch", branchBase ? `分支差异（对比 ${branchBase}）` : "分支差异"],
                         ] as const
                       ).map(([option, label]) => {
                         const checked = cmp === option;
@@ -406,30 +405,30 @@ export function EditorStage({
                     onSetTabMode(activeTab.id, activeTab.mode === "source" ? "preview" : "source")
                   }
                 >
-                  {activeTab.mode === "source" ? "Preview" : "Source"}
+                  {activeTab.mode === "source" ? "预览" : "源码"}
                 </button>
               )}
               {activeTab.kind === "diff" && change?.status !== "deleted" && (
                 <button
                   type="button"
                   className="fp-btn"
-                  title="Open source file"
+                  title="打开源文件"
                   onClick={() => onOpenSourceFromDiff(activeTab)}
                 >
-                  Open File
+                  打开文件
                 </button>
               )}
               <button
                 type="button"
                 className="fp-btn"
-                title="Copy path"
+                title="复制路径"
                 onClick={() => handleCopyPath(activeTab)}
               >
-                {copiedPath === fullPath ? "Copied" : "Copy"}
+                {copiedPath === fullPath ? "已复制" : "复制"}
               </button>
               {activeTab.kind !== "diff" && !folder && (
                 <a className="fp-btn" href={rawUrl} target="_blank" rel="noopener noreferrer">
-                  Raw
+                  原始文件
                 </a>
               )}
 
@@ -437,19 +436,19 @@ export function EditorStage({
                 <button
                   type="button"
                   className="fp-btn wb-chat-return"
-                  title={`Show chat (${activeSessionName})`}
+                  title={`显示聊天（${activeSessionName}）`}
                   onClick={() => onSetLayoutMode(canSplit ? "split" : "chat")}
                 >
                   <Icon name="sessions" />
-                  <span>Chat</span>
+                  <span>聊天</span>
                   {chatUnread > 0 && <span className="wb-chat-unread">{chatUnread}</span>}
                 </button>
               ) : (
                 <button
                   type="button"
                   className="fp-btn"
-                  title="Focus editor (hide chat)"
-                  aria-label="Focus editor"
+                  title="专注编辑器（隐藏聊天）"
+                  aria-label="专注编辑器"
                   onClick={() => onSetLayoutMode("editor")}
                 >
                   <Icon name="maximize" />
@@ -459,8 +458,8 @@ export function EditorStage({
                 <button
                   type="button"
                   className="fp-btn"
-                  title="Hide editor (keep tabs open)"
-                  aria-label="Hide editor"
+                  title="隐藏编辑器（保留标签页）"
+                  aria-label="隐藏编辑器"
                   onClick={() => onSetLayoutMode("chat")}
                 >
                   <Icon name="close" />
@@ -473,7 +472,7 @@ export function EditorStage({
 
       {isPhone && navigation}
       {isPhone && mobileTabsOpen && (
-        <div className="wb-mobile-tabs-sheet" role="menu" aria-label="Open tabs">
+        <div className="wb-mobile-tabs-sheet" role="menu" aria-label="已打开的标签页">
           {tabs.map((t) => (
             <div
               key={t.id}
@@ -493,7 +492,7 @@ export function EditorStage({
               <button
                 type="button"
                 className="wb-mobile-tab-del"
-                aria-label={`Close ${fileBasename(t.document.path)}`}
+                aria-label={`关闭 ${fileBasename(t.document.path)}`}
                 onClick={() => onCloseTab(t.id)}
               >
                 <Icon name="close" />
@@ -532,12 +531,13 @@ export function EditorStage({
 
       {isPhone ? (
         <footer className="wb-mobile-footer">
+          <Shortcuts mobile />
           <button
             type="button"
             className="wb-mobile-foot-btn"
             onClick={() => onSetLayoutMode("chat")}
           >
-            Chat
+            聊天
             {chatUnread > 0 && <span className="wb-chat-unread">{chatUnread}</span>}
           </button>
           <button
@@ -546,24 +546,22 @@ export function EditorStage({
             aria-expanded={mobileTabsOpen}
             onClick={() => setMobileTabsOpen((o) => !o)}
           >
-            Tabs ({tabs.length})
+            标签页 ({tabs.length})
           </button>
           <button
             type="button"
             className="wb-mobile-foot-btn"
             onClick={() => handleCopyPath(activeTab)}
           >
-            {copiedPath === fullPath ? "Copied" : "Copy"}
+            {copiedPath === fullPath ? "已复制" : "复制"}
           </button>
         </footer>
       ) : (
         <footer className="wb-statusbar">
-          <span className="wb-status-item">{lang ? lang.toUpperCase() : "TEXT"}</span>
+          <span className="wb-status-item">{lang ? lang.toUpperCase() : "文本"}</span>
           {tabRoot?.branch && <span className="wb-status-item">{tabRoot.branch}</span>}
           <span className="wb-status-spacer" />
-          <span className="wb-status-item">
-            {isExternal ? "External · Read-only" : "Read-only"}
-          </span>
+          <span className="wb-status-item">{isExternal ? "外部文件 · 只读" : "只读"}</span>
         </footer>
       )}
     </MobileOverlay>

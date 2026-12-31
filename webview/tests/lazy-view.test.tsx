@@ -61,26 +61,26 @@ it("loads workbench and board views on demand and keeps the chat usable when any
   expect(loads.board).not.toHaveBeenCalled();
 
   fireEvent.click(screen.getByRole("button", { name: /^文件/, expanded: false }));
-  expect(screen.getByRole("status").textContent).toContain("Loading Explorer");
+  expect(screen.getByRole("status").textContent).toContain("正在加载文件树");
   await act(() => vi.dynamicImportSettled());
   expect(loads.explorer).toHaveBeenCalledOnce();
-  expect(screen.getByRole("alert").textContent).toContain("Reload page");
+  expect(screen.getByRole("alert").textContent).toContain("重新加载页面");
   // Collapse Files pane again.
   fireEvent.click(screen.getByRole("button", { name: /^文件/, expanded: true }));
   expect(loads.board).not.toHaveBeenCalled();
 
-  const boardBtn = () => document.querySelector('.ws-board-btn[aria-label="Objectives of repo"]')!;
+  const boardBtn = () => document.querySelector('.ws-board-btn[aria-label="repo 的目标"]')!;
   fireEvent.click(boardBtn());
-  expect(screen.getByRole("status").textContent).toContain("Loading objectives");
-  expect(screen.getByRole("button", { name: "Close" })).toBe(document.activeElement);
-  screen.getByRole("button", { name: "Close" }).blur();
+  expect(screen.getByRole("status").textContent).toContain("正在加载目标看板");
+  expect(screen.getByRole("button", { name: "关闭" })).toBe(document.activeElement);
+  screen.getByRole("button", { name: "关闭" }).blur();
   fireEvent.keyDown(document.body, { key: "Escape" });
   expect(screen.queryByRole("dialog")).toBeNull();
   fireEvent.click(boardBtn());
   await act(() => vi.dynamicImportSettled());
   expect(loads.board).toHaveBeenCalledOnce();
-  expect(screen.getByRole("alert").textContent).toContain("Reload page");
-  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(screen.getByRole("alert").textContent).toContain("重新加载页面");
+  fireEvent.click(screen.getByRole("button", { name: "关闭" }));
   expect(screen.queryByRole("dialog")).toBeNull();
 
   expect(caught).toHaveBeenCalledTimes(2);

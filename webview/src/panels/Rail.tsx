@@ -16,7 +16,7 @@ export interface RailItem {
 // in the chat header on phones (the same items, two placements).
 export function Rail({ items, className }: { items: RailItem[]; className: string }) {
   return (
-    <nav className={className} aria-label="Panels">
+    <nav className={className} aria-label="面板">
       {items.map((i) => (
         <button
           key={i.id}

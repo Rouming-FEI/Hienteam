@@ -108,7 +108,7 @@ export function FileReader({
         ))}
       {view.kind === "text" && view.truncated && (
         <div className="file-note">
-          Showing the first {formatSize(utf8Length(view.content))} of {formatSize(view.size)}.
+          仅显示前 {formatSize(utf8Length(view.content))}，共 {formatSize(view.size)}。
         </div>
       )}
       {view.kind === "image" && (
@@ -127,9 +127,9 @@ export function FileReader({
       {view.kind === "audio" && <AudioPlayer src={rawUrl} name={fileName} size={view.size} />}
       {view.kind === "binary" && (
         <div className="file-note">
-          Binary file · {formatSize(view.size)} ·{" "}
+          二进制文件 · {formatSize(view.size)} ·{" "}
           <a href={rawUrl} target="_blank" rel="noopener noreferrer">
-            open raw
+            打开原始文件
           </a>
         </div>
       )}

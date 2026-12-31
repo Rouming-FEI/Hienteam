@@ -22,7 +22,7 @@ export function RootPicker({
         if (root) onSelect(root);
       }}
     >
-      {!selected && <option value="">Elsewhere</option>}
+      {!selected && <option value="">其他位置</option>}
       {roots.map((root) => (
         <option key={root.id} value={root.path}>
           {root.label}

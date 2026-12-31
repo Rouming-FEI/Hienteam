@@ -138,13 +138,13 @@ describe("asking about lines from files and diffs", () => {
     await waitFor(() => expect(container.querySelector(".code-text")).not.toBeNull());
     // The selection is listened to from an effect, run after the paint.
     await act(async () => {});
-    expect(queryByTitle("Ask about these lines in the chat")).toBeNull();
+    expect(queryByTitle("将选中行引用到聊天")).toBeNull();
 
     // From inside "int b;" to inside "int c;".
     const code = container.querySelector(".code-text")!;
     select(code, 9, code, 16);
-    const ask = getByTitle("Ask about these lines in the chat");
-    expect(ask.textContent).toBe("Ask · L2–3");
+    const ask = getByTitle("将选中行引用到聊天");
+    expect(ask.textContent).toBe("引用 · L2–3");
     fireEvent.click(ask);
     expect(asked).toEqual([
       { path: "/w/src/lex.cpp", lang: "cpp", from: 2, to: 3, text: "int b;\nint c;" },
@@ -152,18 +152,18 @@ describe("asking about lines from files and diffs", () => {
     expect(document.getSelection()!.isCollapsed).toBe(true);
 
     select(code, 0, code, 3);
-    expect(getByTitle("Ask about these lines in the chat").textContent).toBe("Ask · L1");
+    expect(getByTitle("将选中行引用到聊天").textContent).toBe("引用 · L1");
     clear();
-    expect(queryByTitle("Ask about these lines in the chat")).toBeNull();
+    expect(queryByTitle("将选中行引用到聊天")).toBeNull();
 
     // A selection elsewhere on the page is not the file's.
     const outside = document.body.appendChild(document.createElement("p"));
     outside.textContent = "chat text";
     select(outside, 0, outside, 4);
-    expect(queryByTitle("Ask about these lines in the chat")).toBeNull();
+    expect(queryByTitle("将选中行引用到聊天")).toBeNull();
     // Nor is the whole page, selected with Ctrl+A.
     selectRaw(document.body, 0, document.body, document.body.childNodes.length);
-    expect(queryByTitle("Ask about these lines in the chat")).toBeNull();
+    expect(queryByTitle("将选中行引用到聊天")).toBeNull();
     outside.remove();
 
     // Over the code, not in the bar, where appearing would move the lines.
@@ -178,7 +178,7 @@ describe("asking about lines from files and diffs", () => {
     await waitFor(() => expect(container.querySelector(".explorer-file-row")).not.toBeNull());
     fireEvent.click(container.querySelector(".explorer-file-row")!);
     await waitFor(() => expect(container.querySelector(".code-text")).not.toBeNull());
-    fireEvent.click(getByTitle("Show changed files only"));
+    fireEvent.click(getByTitle("仅显示变更文件"));
     await waitFor(() => expect(container.querySelector(".changes-head")).not.toBeNull());
     fireEvent.click(container.querySelector(".explorer-file-row")!);
     await waitFor(() => expect(container.querySelector(".diff-row")).not.toBeNull());
@@ -187,7 +187,7 @@ describe("asking about lines from files and diffs", () => {
     const rows = [...container.querySelectorAll(".diff-row .diff-code")];
     // From the removed line into the added one.
     select(rows[2], 1, rows[3], 2);
-    fireEvent.click(getByTitle("Ask about these lines in the chat"));
+    fireEvent.click(getByTitle("将选中行引用到聊天"));
     expect(asked).toEqual([
       {
         path: "/w/src/lex.cpp",
@@ -202,19 +202,19 @@ describe("asking about lines from files and diffs", () => {
     // A triple-click ends at the start of the next row's code; a drag can
     // start past the end of a row. Neither row is picked.
     selectRaw(rows[1].firstChild!.firstChild ?? rows[1], 0, rows[2], 0);
-    fireEvent.click(getByTitle("Ask about these lines in the chat"));
+    fireEvent.click(getByTitle("将选中行引用到聊天"));
     expect(asked.at(-1)).toMatchObject({ from: 1, to: 1, text: " int a;" });
     const end = rows[1].textContent.length;
     select(rows[1], end, rows[3], 2);
-    fireEvent.click(getByTitle("Ask about these lines in the chat"));
+    fireEvent.click(getByTitle("将选中行引用到聊天"));
     expect(asked.at(-1)).toMatchObject({ from: 2, to: 2, text: "-int b;\n+int b2;" });
     // Ending in the gutter of a row leaves it out too.
     selectRaw(rows[1].firstChild!.firstChild ?? rows[1], 0, rows[4].previousSibling!, 0);
-    expect(getByTitle("Ask about these lines in the chat").textContent).toBe("Ask · L1–2");
+    expect(getByTitle("将选中行引用到聊天").textContent).toBe("引用 · L1–2");
 
     // Leaving the diff drops what was picked in it.
     select(rows[1], 0, rows[4], 3);
-    expect(getByTitle("Ask about these lines in the chat").textContent).toBe("Ask · L1–3");
+    expect(getByTitle("将选中行引用到聊天").textContent).toBe("引用 · L1–3");
     fireEvent.click(container.querySelector(".wb-tab-close")!);
     expect(container.querySelector(".diff-row")).toBeNull();
     fireEvent.click(container.querySelector(".explorer-file-row")!);

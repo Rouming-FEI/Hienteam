@@ -77,6 +77,7 @@ export interface CodeQuote extends PickedLines {
   lang: string | null;
   rootLabel?: string;
   crossWorktree?: boolean;
+  sourceRoot?: Pick<FileRootDescriptor, "path" | "workspaceIds">;
 }
 
 // Pluggable viewer interface shared with sibling markdown/HTML preview branch.

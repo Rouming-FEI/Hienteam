@@ -297,7 +297,7 @@ describe("the notes view", () => {
   it("lists the notes as a tree, the archive closed, and shows one in full", async () => {
     const { container } = board();
     fireEvent.click(screen.getByRole("button", { name: "笔记" }));
-    const tree = within(await screen.findByRole("tree", { name: "Notes" }));
+    const tree = within(await screen.findByRole("tree", { name: "笔记" }));
     await tree.findByRole("treeitem", { name: /docs-truth\.md/ });
     expect(tree.getByRole("treeitem", { name: /_archive/ }).getAttribute("aria-expanded")).toBe(
       "false",
@@ -357,7 +357,7 @@ describe("the notes view", () => {
     fireEvent.click(within(detail).getByText("notes/release/docs-truth.md"));
     const shown = await preview();
     expect(
-      within(shown).getByText("No VS Code window is connected: the file is shown here instead."),
+      within(shown).getByText("No VS Code window is connected，已改在看板中显示文件。"),
     ).toBeTruthy();
   });
 
@@ -381,14 +381,14 @@ describe("the notes view", () => {
     editor = "offline";
     fireEvent.click(within(objective(container)).getByText("sched/batch.cpp"));
     const code = await preview();
-    expect(within(code).getByText("Failed to fetch: the file is shown here instead.")).toBeTruthy();
+    expect(within(code).getByText("Failed to fetch，已改在看板中显示文件。")).toBeTruthy();
     // Found under src/, and shown as it is there, only its start: bytes, not characters.
     await waitFor(() =>
       expect(
         screen.getByRole("region", { name: "batch.cpp" }).querySelector(".bn-path")!.textContent,
       ).toBe("src/sched/batch.cpp"),
     );
-    await screen.findByText("Showing the first 2.9 KB of 2.9 MB.");
+    await screen.findByText("仅显示前 2.9 KB，共 2.9 MB。");
   });
 
   it("offers what a path not there may have meant", async () => {
@@ -396,7 +396,7 @@ describe("the notes view", () => {
     fireEvent.click(within(objective(container)).getByText("notes/release/docs-truth.md"));
     fireEvent.click(await within(await preview()).findByText("cli/format.md"));
     const missing = await screen.findByRole("region", { name: "format.md" });
-    const choices = await within(missing).findByLabelText("Did you mean");
+    const choices = await within(missing).findByLabelText("你要找的是不是以下文件？");
     fireEvent.click(within(choices).getByText("notes/rules/cli.md"));
     await screen.findByRole("heading", { name: "CLI rules" });
   });
@@ -408,7 +408,7 @@ describe("the notes view", () => {
     const shown = await preview();
     editor = "down";
     fireEvent.click(await within(shown).findByRole("button", { name: "VS Code" }));
-    await within(shown).findByText("VS Code could not open it: No VS Code window is connected.");
+    await within(shown).findByText("VS Code 无法打开文件：No VS Code window is connected");
   });
 
   it("links paths in the issues' notes but not in their rows", () => {
@@ -464,7 +464,7 @@ describe("the notes view", () => {
     fireEvent.click(await screen.findByRole("treeitem", { name: /ideas\.md/ }));
     await preview();
     fireEvent.keyDown(document.body, { key: "Escape" });
-    expect(screen.getByRole("tree", { name: "Notes" })).toBeTruthy();
+    expect(screen.getByRole("tree", { name: "笔记" })).toBeTruthy();
   });
 
   it("shows the file clicked last when VS Code answers out of order", async () => {
@@ -566,7 +566,7 @@ describe("the notes view", () => {
     detail.scrollTop = 500;
     fireEvent.click(within(detail).getByText("src/server/a.cpp:12"));
     await preview();
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.click(screen.getByRole("button", { name: "返回" }));
     expect(screen.getByRole("complementary", { name: "Docs truth" }).scrollTop).toBe(500);
   });
 

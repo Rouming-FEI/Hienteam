@@ -10,6 +10,7 @@ import { FileIcon } from "../panels/FileIcon";
 import { DiffView, type ChangedFile, type FileDiff } from "../panels/ChangesView";
 import type { PickedLines } from "../panels/selection";
 import { resolveBranchDiffMeta } from "./branchDiffCache";
+import { fileError } from "./fileError";
 import {
   EXTERNAL_ROOT_ID,
   type CodeQuote,
@@ -73,8 +74,8 @@ function DirectoryView({
           {!entry.dir && <span className="dir-entry-size">{formatSize(entry.size)}</span>}
         </button>
       ))}
-      {view.entries.length === 0 && <div className="file-note">Empty folder</div>}
-      {view.truncated && <div className="file-note">Only the first entries are listed.</div>}
+      {view.entries.length === 0 && <div className="file-note">空文件夹</div>}
+      {view.truncated && <div className="file-note">仅列出部分条目。</div>}
     </div>
   );
 }
@@ -346,7 +347,7 @@ export function DocumentHost({
       <button
         type="button"
         className="fp-btn fp-ask"
-        title="Ask about these lines in the chat"
+        title="将选中行引用到聊天"
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => {
           onAsk({
@@ -355,11 +356,12 @@ export function DocumentHost({
             lang,
             rootLabel: tab.document.rootLabel,
             crossWorktree: tab.document.crossWorktree,
+            sourceRoot: tab.document.crossWorktree ? tabRoot : undefined,
           });
           document.getSelection()?.removeAllRanges();
         }}
       >
-        Ask · L{picked.from}
+        引用 · L{picked.from}
         {picked.to > picked.from && `–${picked.to}`}
       </button>
     );
@@ -371,8 +373,10 @@ export function DocumentHost({
     return (
       <div className="wb-doc-host">
         <div className="wb-doc-body">
-          {"loading" in diffLoad && <div className="file-note">Loading…</div>}
-          {"error" in diffLoad && <div className="file-note file-error">{diffLoad.error}</div>}
+          {"loading" in diffLoad && <div className="file-note">正在加载…</div>}
+          {"error" in diffLoad && (
+            <div className="file-note file-error">{fileError(diffLoad.error)}</div>
+          )}
           {"diff" in diffLoad && (
             <DiffView
               diff={diffLoad.diff}
@@ -413,8 +417,10 @@ export function DocumentHost({
   return (
     <div className="wb-doc-host">
       <div className="wb-doc-body">
-        {"loading" in fileLoad && <div className="file-note">Loading…</div>}
-        {"error" in fileLoad && <div className="file-note file-error">{fileLoad.error}</div>}
+        {"loading" in fileLoad && <div className="file-note">正在加载…</div>}
+        {"error" in fileLoad && (
+          <div className="file-note file-error">{fileError(fileLoad.error)}</div>
+        )}
         {view?.kind === "dir" ? (
           <DirectoryView view={view} open={open} />
         ) : view && Override ? (
@@ -422,7 +428,7 @@ export function DocumentHost({
             <Override {...viewerProps} />
             {view.kind === "text" && view.truncated && (
               <div className="file-note">
-                Showing the first {formatSize(utf8Length(view.content))} of {formatSize(view.size)}.
+                仅显示前 {formatSize(utf8Length(view.content))}，共 {formatSize(view.size)}。
               </div>
             )}
           </>

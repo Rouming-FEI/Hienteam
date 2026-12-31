@@ -316,7 +316,7 @@ export function QuickOpen({
         className="quick-open-dialog"
         role="dialog"
         aria-modal="true"
-        aria-label="Quick Open"
+        aria-label="快速打开"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="quick-open-input-row">
@@ -329,18 +329,18 @@ export function QuickOpen({
             onKeyDown={handleKeyDown}
             placeholder={
               targetRoot
-                ? `Open file in ${fileBasename(targetRoot.path)}… (supports file.ts:117)`
-                : "Open file…"
+                ? `在 ${fileBasename(targetRoot.path)} 中打开文件…（支持 file.ts:117）`
+                : "打开文件…"
             }
             autoComplete="off"
             spellCheck={false}
           />
-          <kbd className="quick-open-kbd">⌘P</kbd>
+          <kbd className="quick-open-kbd">Ctrl/⌘+P</kbd>
         </div>
 
-        <div className="quick-open-list" ref={listRef} role="listbox" aria-label="Matching files">
-          {loading && <div className="file-note">Indexing files…</div>}
-          {!loading && matches.length === 0 && <div className="file-note">No matching files</div>}
+        <div className="quick-open-list" ref={listRef} role="listbox" aria-label="匹配的文件">
+          {loading && <div className="file-note">正在索引文件…</div>}
+          {!loading && matches.length === 0 && <div className="file-note">没有匹配的文件</div>}
           {!loading &&
             matches.map((item, idx) => (
               <button
@@ -363,9 +363,9 @@ export function QuickOpen({
         </div>
 
         <div className="quick-open-foot">
-          <span>↑↓ Navigate · Enter Open · Shift+Enter Pin · Esc Close</span>
-          {truncated && <span className="quick-open-warn">Index truncated</span>}
-          {fallbackMode && <span className="quick-open-warn">Loaded folders only</span>}
+          <span>↑↓ 选择 · Enter 打开 · Shift+Enter 固定 · Esc 关闭</span>
+          {truncated && <span className="quick-open-warn">索引不完整</span>}
+          {fallbackMode && <span className="quick-open-warn">仅限已加载的文件夹</span>}
         </div>
       </div>
     </div>

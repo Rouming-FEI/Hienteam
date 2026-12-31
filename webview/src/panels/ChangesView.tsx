@@ -227,8 +227,8 @@ export function DiffView({
   );
   // The number columns as wide as the largest number.
   const digits = String(rows.reduce((m, r) => Math.max(m, r.old ?? 0, r.new ?? 0), 0)).length;
-  if (diff.binary) return <div className="file-note">Binary file changed</div>;
-  if (rows.length === 0) return <div className="file-note">No changes in its text</div>;
+  if (diff.binary) return <div className="file-note">二进制文件已变更</div>;
+  if (rows.length === 0) return <div className="file-note">文本内容无变更</div>;
   return (
     <div className="diff-view">
       <div
@@ -250,7 +250,7 @@ export function DiffView({
                   <button
                     type="button"
                     className="diff-num diff-num-jump"
-                    title={`Open file at line ${r.new}`}
+                    title={`打开文件并跳到第 ${r.new} 行`}
                     onClick={() => onOpenLine(r.new!)}
                   >
                     {r.new}
@@ -267,7 +267,7 @@ export function DiffView({
           ),
         )}
       </div>
-      {diff.truncated && <div className="file-note">Only the first part of the diff is shown.</div>}
+      {diff.truncated && <div className="file-note">仅显示部分差异。</div>}
     </div>
   );
 }
