@@ -1,4 +1,4 @@
-import type { ResourceUsage } from "../../../shared/collaboration";
+import type { Measurement } from "./budget-usage";
 import type { HostSessionHandle } from "../session/host";
 import type { Message, Workspace } from "../workspace/workspace";
 import type { Activity } from "./activity";
@@ -10,7 +10,7 @@ type Sample = {
   pid: string;
   session: HostSessionHandle;
   before: HostSessionHandle["usage"];
-  row: ResourceUsage;
+  row: Measurement;
 };
 
 type Consultation = { objectiveId: string; taskId: string; role: string };
@@ -62,7 +62,7 @@ export class ResourceTracker {
       const recovery = panel === RECOVERY_ORIGIN;
       const consultant = panel && !recovery ? pending : undefined;
       const assignment = this.assignment(w, pid, consultant);
-      const row: ResourceUsage = {
+      const row: Measurement = {
         sessionId: w.id,
         agent: agent.info.name,
         role:
@@ -90,6 +90,7 @@ export class ResourceTracker {
         if (run?.roles[objective.id]) {
           row.plan = objective.area;
           row.planTitle = run.title;
+          if (run.reworkOf) row.rework = true;
           if (!consultant && task.id === "t1") row.role = run.roles[objective.id];
         }
       }
@@ -122,7 +123,9 @@ export class ResourceTracker {
     row.durationMs = Math.max(0, Date.now() - msg.timestamp);
     for (const event of msg.events ?? []) if (event.kind === "tool_use") row.tools++;
     try {
+      row.failures = msg.status === "error" ? 1 : 0;
       this.activity.recordUsage(pid, row);
+      if (this.teams.get(pid)?.budgets) this.registry.changed(pid);
     } catch (error) {
       console.error("[activity] Cannot save resource measurement", msg.id, error);
     }
