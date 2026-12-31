@@ -56,6 +56,8 @@ afterEach(() => {
 
 it("restores WAL history and attachments to a new location without copying credentials or the derived index", async () => {
   const { base, copy, restored } = setup();
+  const personal = ".agent-team/workflow-templates.json";
+  fs.writeFileSync(path.join(base, personal), '[{"title":"回归检查"}]');
   fs.writeFileSync(path.join(base, ".agent-team/cache/history-index.db"), "derived");
   await copyData("backup", base, copy);
   await copyData("restore", copy, restored);
@@ -64,6 +66,7 @@ it("restores WAL history and attachments to a new location without copying crede
     content: "start here",
   });
   expect(fs.readFileSync(path.join(restored, "uploads/image.png"), "utf8")).toBe("example");
+  expect(fs.readFileSync(path.join(restored, personal), "utf8")).toBe('[{"title":"回归检查"}]');
   expect(fs.existsSync(path.join(restored, ".agent-team/cache/history-index.db"))).toBe(false);
   expect(fs.existsSync(path.join(restored, "config.toml"))).toBe(false);
   await expect(copyData("restore", copy, base)).rejects.toThrow(/exist/i);

@@ -11,7 +11,7 @@ const manifest = "hienteam-backup.json";
 const history = ".agent-team/cache/history.db";
 const include: Record<string, string[]> = {
   "": [".agent-team", "uploads"],
-  ".agent-team": ["cache", "projects", "reviews", "team-templates.json"],
+  ".agent-team": ["cache", "projects", "reviews", "team-templates.json", "workflow-templates.json"],
   ".agent-team/cache": ["history.db", "index.json", "workspaces", "settings.json"],
 };
 
