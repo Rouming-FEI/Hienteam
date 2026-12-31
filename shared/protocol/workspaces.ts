@@ -70,6 +70,7 @@ export interface Workspace {
   projectLink?: ProjectLink;
   // A worker stopped on the user's reply (its task asked them something).
   awaitsUser?: boolean;
+  pendingQuestion?: { text: string; at: number };
   // Messages since any client last showed the session (the server counts).
   unread?: number;
 }

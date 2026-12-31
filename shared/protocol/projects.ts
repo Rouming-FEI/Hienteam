@@ -100,6 +100,14 @@ export interface BrokenIssueModule {
 export type IssueModules = Array<IssueModule | BrokenIssueModule>;
 
 export interface Project {
+  launch?: {
+    model: string;
+    effort?: string;
+    cursorReady: boolean;
+    disabled?: string[];
+    demo?: boolean;
+  };
+  missedDecisions?: { objectiveId: string; decisionId: string }[];
   timelineVersion?: number;
   team?: ProjectTeam;
   id: string;

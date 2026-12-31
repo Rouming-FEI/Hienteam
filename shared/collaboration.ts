@@ -1,3 +1,5 @@
+import type { ReleaseStatus } from "./release";
+
 export const memoryCategories = ["架构", "方案", "接口", "偏好", "问题", "决策"] as const;
 export interface MemoryItem {
   id: string;
@@ -61,6 +63,21 @@ export interface ResourceUsage {
   retries: number;
 }
 export interface ProjectMetrics {
+  cycles?: Record<
+    string,
+    {
+      execution: number | null;
+      dependency: number | null;
+      dispatch: number | null;
+      decision: number | null;
+      review: number | null;
+      merge: number | null;
+      recovery: number | null;
+      rework: number | null;
+      total: number | null;
+      firstPass: boolean | null;
+    }
+  >;
   tasks: TaskMetric[];
   usage: SessionUsage[];
   resources?: ResourceUsage[];
@@ -140,7 +157,21 @@ export interface ProjectEvent {
   sessionId?: string;
   agent?: string;
 }
+export interface RecyclePreview {
+  key: string;
+  version: string;
+  cwd: string;
+  source: string;
+  target: string;
+  sessions: string[];
+  blockers: string[];
+  files: string[];
+  count: number;
+}
 export interface CollaborationResult {
+  confirmed?: number;
+  releases?: ReleaseStatus[];
+  recycle?: RecyclePreview;
   timeline?: ProjectEvent[];
   items?: MemoryItem[];
   metrics?: ProjectMetrics;

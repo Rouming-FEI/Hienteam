@@ -101,6 +101,6 @@ export type ServerMessage =
     }
   | { type: "default_account"; account: string | null }
   | { type: "dirs"; prefix: string; dirs: string[] }
-  | { type: "search_results"; query: string; hits: SearchHit[] }
+  | { type: "search_results"; query: string; requestId?: number; hits: SearchHit[] }
   | { type: "error"; message: string }
   | { type: "pong" };

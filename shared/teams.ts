@@ -1,3 +1,5 @@
+import type { BudgetAlert, BudgetPolicy, BudgetUsage } from "./budget";
+
 export type ToolScope = "standard" | "read" | "isolated";
 export interface WorkerRole {
   name: string;
@@ -49,6 +51,8 @@ export interface TeamConfig {
   roles: WorkerRole[];
 }
 export interface PlanRun {
+  reworkOf?: string;
+  introduced?: Record<string, number>;
   title?: string;
   requirement?: string;
   state?: "paused" | "cancelled";
@@ -71,6 +75,9 @@ export interface TaskTree {
   head?: string;
 }
 export interface ProjectTeam {
+  budgets?: Record<string, BudgetPolicy>;
+  budgetAlerts?: BudgetAlert[];
+  budgetUsage?: Record<string, BudgetUsage>;
   recovery?: Record<string, Recovery>;
   assistance?: Record<string, Assistance>;
   quality?: import("./review").QualitySettings;

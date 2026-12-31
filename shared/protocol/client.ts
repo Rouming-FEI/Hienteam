@@ -50,7 +50,20 @@ export const clientMessage = z
     z.object({ type: z.literal("rename_project"), projectId, name: z.string() }),
     z.object({ type: z.literal("delete_project"), projectId }),
     z.object({ type: z.literal("list_dirs"), prefix: z.string() }),
-    z.object({ type: z.literal("search"), query: z.string() }),
+    z.object({
+      type: z.literal("search"),
+      query: z.string(),
+      requestId: z.number().int().positive().optional(),
+      filters: z
+        .object({
+          projectId: projectId.optional(),
+          workspaceId: workspaceId.optional(),
+          since: z.number().int().optional(),
+          until: z.number().int().optional(),
+          kind: z.enum(["user", "agent"]).optional(),
+        })
+        .optional(),
+    }),
     z.object({ type: z.literal("delete_workspace"), workspaceId }),
     z.object({
       type: z.literal("add_agent"),
@@ -105,3 +118,4 @@ export const clientMessage = z
 
 export type ClientMessage = z.infer<typeof clientMessage>;
 export type SendMessage = Extract<ClientMessage, { type: "send_message" }>;
+export type SearchFilters = NonNullable<Extract<ClientMessage, { type: "search" }>["filters"]>;
