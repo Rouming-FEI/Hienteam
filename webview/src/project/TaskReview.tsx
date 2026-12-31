@@ -3,6 +3,7 @@ import { isReviewRunning, type ReviewEvidence } from "../../../shared/review";
 import type { Objective, ObjectiveTask } from "../state/types";
 import { states, CheckLogs, DeliveryDetails, GateSummary } from "./DeliveryPreview";
 import { request } from "./usePlanDraft";
+import { IntakeTrace } from "./IntakeTrace";
 import type { CollaborationResult, MergePreview } from "../../../shared/collaboration";
 import { Icon } from "../panels/Icon";
 import type { SessionInfo } from "./boardShared";
@@ -55,7 +56,23 @@ export function TaskReview({
         {last.state === "done" ? "已验收" : "已退回修改"} · {last.text}
       </p>
     ) : null;
-  if (!task) return receipt;
+  const trace =
+    context.mode === "live" &&
+    objective.area.startsWith("plan-") &&
+    (task?.id === "t1" || (last?.id === "t1" && last.state === "doing")) ? (
+      <IntakeTrace
+        projectId={context.projectId}
+        area={objective.area}
+        stepId={objective.id.slice(objective.area.length + 1)}
+      />
+    ) : null;
+  if (!task)
+    return (
+      <>
+        {receipt}
+        {trace}
+      </>
+    );
   const worker = task.session ? sessions.get(task.session) : undefined;
   return (
     <section className="task-review-panel" aria-label="任务验收">
@@ -80,6 +97,7 @@ export function TaskReview({
       ) : (
         <h4>{task.text}</h4>
       )}
+      {trace}
       {context.mode !== "live" ? (
         <p role="status">
           {context.mode === "fixture"
@@ -289,6 +307,8 @@ function ReviewActions({
   }
   const tree = data?.tree;
   const blocked = pending || running || automatic || !!error;
+  const overall =
+    !data?.managed && data?.gate?.final && !data.gate.final.steps.some((s) => s.state === "待合并");
   return (
     <>
       {error && (
@@ -467,7 +487,7 @@ function ReviewActions({
           {data.pendingMerge && decision === null && (
             <section className="rv-merge">
               <strong>已验收 · 待合并</strong>
-              <p>仅合并到本地。完成后，自动调度会检查下游任务。</p>
+              <p>仅合并到本地并解锁依赖任务，不会自动验证或确认计划交付。</p>
               {preview && (
                 <>
                   <strong>
@@ -523,7 +543,7 @@ function ReviewActions({
                   }
                   onClick={() => setDecision("accept")}
                 >
-                  {data.gate?.final ? "验收整体需求" : "验收通过"}
+                  {overall ? "验收整体需求" : "验收通过"}
                 </button>
               )}
             </div>
@@ -551,7 +571,7 @@ function ReviewActions({
                 </label>
               ) : (
                 <p className={override ? "rv-warning" : ""}>
-                  {data.gate?.final && "请核对整体需求和各步骤的交付内容。"}
+                  {overall && "请核对整体需求和各步骤的交付内容。此操作不会确认计划交付。"}
                   {data.managed
                     ? override
                       ? "检查或审查未全部通过，确认手动验收并进入待合并？"

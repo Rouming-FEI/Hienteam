@@ -11,7 +11,7 @@ export function ProjectName({
   const [editing, setEditing] = useState(false);
   if (!editing) {
     return (
-      <button className="bp-name" title="Rename" onClick={() => setEditing(true)}>
+      <button className="bp-name" title="重命名项目" onClick={() => setEditing(true)}>
         {name}
       </button>
     );
@@ -19,7 +19,7 @@ export function ProjectName({
   return (
     <NameInput
       name={name}
-      label="Project name"
+      label="项目名称"
       className="bp-name-input"
       onDone={(renamed) => {
         setEditing(false);

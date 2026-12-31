@@ -1,5 +1,10 @@
 import { useState } from "react";
-import type { CollaborationResult, Patch, MergePreview } from "../../../shared/collaboration";
+import type {
+  CollaborationResult,
+  Patch,
+  MergePreview,
+  RecyclePreview,
+} from "../../../shared/collaboration";
 import type { WorkProps } from "./work";
 import type { Execute } from "./Collaboration";
 import { agentState } from "../workspace/agents";
@@ -118,11 +123,17 @@ export function GitCollaboration({ data, execute, busy, team }: Props) {
   const [text, edit] = useState("");
   const [notice, report] = useState("");
   const [merged, confirm] = useState("");
-  const [cleanup, ask] = useState("");
-  async function recycle(key: string) {
-    const result = await execute({ op: "recycle", key });
+  const [cleanup, ask] = useState<RecyclePreview>();
+  async function preflight(key: string) {
+    ask(undefined);
+    confirm("");
+    const result = await execute({ op: "recyclePreview", key });
+    if (result?.recycle?.key === key) ask(result.recycle);
+  }
+  async function recycle({ key, version }: RecyclePreview) {
+    ask(undefined);
+    const result = await execute({ op: "recycle", key, version });
     if (result?.message) {
-      ask("");
       confirm(result.message);
       await execute({ op: "git" });
     }
@@ -277,7 +288,7 @@ export function GitCollaboration({ data, execute, busy, team }: Props) {
                   type="button"
                   className="home-button"
                   disabled={busy}
-                  onClick={() => ask(a.key)}
+                  onClick={() => void preflight(a.key)}
                 >
                   回收工作树
                 </button>
@@ -294,25 +305,58 @@ export function GitCollaboration({ data, execute, busy, team }: Props) {
                 )
               )}
             </div>
-            {cleanup === a.key && (
-              <div className="co-row">
-                <p>将归档关联会话并移除本地工作目录，保留分支和验收记录。</p>
-                <button
-                  className="home-button"
-                  type="button"
-                  disabled={busy}
-                  onClick={() => ask("")}
-                >
-                  取消
-                </button>
-                <button
-                  className="home-button"
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void recycle(a.key)}
-                >
-                  确认回收
-                </button>
+            {cleanup?.key === a.key && (
+              <div className="co-preview">
+                <strong>
+                  回收前检查 · {cleanup.source} → {cleanup.target}
+                </strong>
+                <p className="co-path">{cleanup.cwd}</p>
+                <p>关联会话：{cleanup.sessions.join("、") || "无"}</p>
+                {cleanup.blockers.map((text, index) => (
+                  <p key={index} className="co-warning">
+                    {text}
+                  </p>
+                ))}
+                {cleanup.count > 0 && (
+                  <>
+                    <p>!! 忽略文件，?? 未跟踪文件，其余为 Git 改动。不会自动清理。</p>
+                    <pre>{cleanup.files.join("\n")}</pre>
+                    {cleanup.count > cleanup.files.length && (
+                      <p>仅显示前 {cleanup.files.length} 项。</p>
+                    )}
+                  </>
+                )}
+                {!cleanup.blockers.length && (
+                  <p>检查通过。将归档关联会话并移除本地工作目录，保留分支和验收记录。</p>
+                )}
+                <div className="co-row">
+                  <button
+                    className="home-button"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => ask(undefined)}
+                  >
+                    取消
+                  </button>
+                  <button
+                    className="home-button"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void preflight(a.key)}
+                  >
+                    重新检查
+                  </button>
+                  {!cleanup.blockers.length && (
+                    <button
+                      className="home-button"
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void recycle(cleanup)}
+                    >
+                      确认回收
+                    </button>
+                  )}
+                </div>
               </div>
             )}
             {preview?.key === a.key && (

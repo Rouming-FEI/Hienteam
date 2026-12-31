@@ -114,7 +114,7 @@ function page(p: Project = project, modules: IssueModules = issues) {
   const rows = () =>
     [...utils.container.querySelectorAll(".bi-row .bp-id")].map((e) => e.textContent);
   const toIssues = () => fireEvent.click(screen.getByRole("button", { name: /^问题/ }));
-  const nav = () => within(screen.getByRole("navigation", { name: "Issue filters" }));
+  const nav = () => within(screen.getByRole("navigation", { name: "问题筛选" }));
   return { ...utils, ...props, rows, toIssues, nav };
 }
 
@@ -180,8 +180,8 @@ describe("the issues view", () => {
     const { toIssues, container } = page();
     toIssues();
     fireEvent.click(container.querySelector('[data-issue="09-23#12"]')!);
-    const detail = within(screen.getByRole("complementary", { name: "Issue 09-23#12" }));
-    expect(detail.getByText("R · Reproduced by a script")).toBeTruthy();
+    const detail = within(screen.getByRole("complementary", { name: "问题 09-23#12" }));
+    expect(detail.getByText("R · 已通过脚本复现")).toBeTruthy();
     expect(detail.getByText("记录于 2 天前 · a75797dc1")).toBeTruthy();
     expect(container.querySelector(".bi-where")!.textContent).toBe(
       "宿主选择与依赖图（hosting.cpp、dependency_graph.cpp） › Host chains",
@@ -208,7 +208,7 @@ describe("the issues view", () => {
     const { toIssues, container } = page(dropped);
     toIssues();
     fireEvent.click(container.querySelector('[data-issue="09-23#12"]')!);
-    const detail = within(screen.getByRole("complementary", { name: "Issue 09-23#12" }));
+    const detail = within(screen.getByRole("complementary", { name: "问题 09-23#12" }));
     expect(detail.getByRole("button", { name: "Hosts" }).title).toBe("one host");
   });
 
@@ -248,7 +248,7 @@ describe("issues on the objectives' side", () => {
     expect(detail.getByText("问题 · 2 个未解决")).toBeTruthy();
     expect(detail.getByText("已接受 1 个问题，暂不修复。")).toBeTruthy();
     fireEvent.click(detail.getByRole("button", { name: /^h3r2#1/ }));
-    expect(screen.getByRole("complementary", { name: "Issue h3r2#1" })).toBeTruthy();
+    expect(screen.getByRole("complementary", { name: "问题 h3r2#1" })).toBeTruthy();
   });
 
   it("links the issue ids named in an objective's text, not in code nor in a longer id", () => {
@@ -260,7 +260,7 @@ describe("issues on the objectives' side", () => {
     expect(links).toEqual(["10-06#1", "10-06#1"]);
     expect(detail.querySelector(".bp-md code")!.textContent).toBe("10-06#1");
     fireEvent.click(detail.querySelector(".issue-ref")!);
-    expect(screen.getByRole("complementary", { name: "Issue 10-06#1" })).toBeTruthy();
+    expect(screen.getByRole("complementary", { name: "问题 10-06#1" })).toBeTruthy();
   });
 
   it("shows an issue the filter hides when it is opened from an objective", () => {
@@ -321,7 +321,7 @@ describe("issue view edge cases from review", () => {
     onDelete: vi.fn(),
   };
   const rows = () => [...document.querySelectorAll(".bi-row .bp-id")].map((e) => e.textContent);
-  const nav = () => within(screen.getByRole("navigation", { name: "Issue filters" }));
+  const nav = () => within(screen.getByRole("navigation", { name: "问题筛选" }));
 
   it("leaves the issue opened from an objective in view, not scrolled back to the top", () => {
     const calls: string[] = [];
@@ -378,7 +378,7 @@ describe("issue view edge cases from review", () => {
       "All paths go through one table.",
     );
     fireEvent.click(container.querySelector('[data-issue="a"]')!);
-    expect(screen.getByRole("complementary", { name: "Issue a" }).textContent).toContain("More.");
+    expect(screen.getByRole("complementary", { name: "问题 a" }).textContent).toContain("More.");
   });
 
   it("counts on each filter the rows it gives", () => {
@@ -409,7 +409,9 @@ describe("issue view edge cases from review", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: /^问题/ }));
     expect(rows()).toEqual(["F7"]);
-    expect(container.querySelector(".bp-broken")!.textContent).toContain("F7");
+    expect(container.querySelector(".bp-broken")!.textContent).toContain(
+      "F7 在 one、two 中重复出现",
+    );
   });
 
   it("links the issues an issue's text names", () => {
@@ -420,9 +422,9 @@ describe("issue view edge cases from review", () => {
     fireEvent.click(screen.getByRole("button", { name: /^问题/ }));
     fireEvent.click(container.querySelector('[data-issue="a"]')!);
     fireEvent.click(
-      screen.getByRole("complementary", { name: "Issue a" }).querySelector(".issue-ref")!,
+      screen.getByRole("complementary", { name: "问题 a" }).querySelector(".issue-ref")!,
     );
-    expect(screen.getByRole("complementary", { name: "Issue b#1" })).toBeTruthy();
+    expect(screen.getByRole("complementary", { name: "问题 b#1" })).toBeTruthy();
   });
 
   it("brings an objective hidden by the board's filters back when an issue opens it", () => {
@@ -471,17 +473,15 @@ describe("the board's filters and badges", () => {
 
   it("draws every filter of both views as one chip, the issues' in one row of groups", () => {
     const { toIssues, nav, container } = page();
-    const status = screen.getByRole("group", { name: "Status" });
+    const status = screen.getByRole("group", { name: "目标状态" });
     expect(chips(status).every((c) => c.chip && c.counts === 1)).toBe(true);
     toIssues();
-    const groups = ["State", "Evidence", "Tags"].map((name) => nav().getByRole("group", { name }));
+    const groups = ["问题状态", "证据", "标签"].map((name) => nav().getByRole("group", { name }));
     for (const g of groups) {
       expect(chips(g).every((c) => c.chip && c.counts === 1)).toBe(true);
       expect(g.parentElement).toBe(container.querySelector(".bp-filters"));
     }
-    expect(within(groups[1]).getByRole("button", { name: /^R / }).title).toBe(
-      "Reproduced by a script",
-    );
+    expect(within(groups[1]).getByRole("button", { name: /^R / }).title).toBe("已通过脚本复现");
   });
 
   it("gives an issue's evidence, state and tags one kind of badge, in its row and in full", () => {

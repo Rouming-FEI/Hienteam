@@ -184,7 +184,10 @@ export function GateSummary({ gate, projectId }: { gate: ReviewGate; projectId: 
       {reason || "完整通过检查与审查后可自动验收。"}
       {final && (
         <div>
-          <strong>整体验收 · {final.title}</strong>
+          <strong>
+            {final.steps.some((step) => step.state === "待合并") ? "计划进度" : "需求核对"} ·{" "}
+            {final.title}
+          </strong>
           <p>{final.requirement}</p>
           <ol>
             {final.steps.map((step) => (

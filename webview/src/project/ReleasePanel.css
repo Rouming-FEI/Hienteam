@@ -1,0 +1,63 @@
+.release-panel {
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.release-panel > header,
+.release-row {
+  max-width: var(--reading-width);
+  margin-inline: auto;
+}
+.release-row {
+  border-top: 1px solid var(--border);
+  margin-block-start: 18px;
+  padding-top: 16px;
+}
+.release-row > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+}
+.release-row h3 {
+  font-size: var(--fs-name);
+  color: var(--text-strong);
+}
+.release-row strong {
+  color: var(--info);
+  font-size: var(--fs-meta);
+}
+.release-row[data-state="failed"] strong,
+.release-panel p[role="alert"] {
+  color: var(--error);
+}
+.release-row:is([data-state="stale"], [data-state="interrupted"]) strong,
+.release-row .release-reason {
+  color: var(--warning);
+}
+.release-row:is([data-state="verified"], [data-state="delivered"]) strong {
+  color: var(--success);
+}
+.release-row code {
+  font-family: var(--font-mono);
+}
+.release-row .team-tools {
+  margin-top: 12px;
+}
+.release-row .rv-log pre,
+.co-preview pre {
+  font: var(--fs-meta) / 1.55 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 16em;
+  overflow: auto;
+  user-select: text;
+}
+@media (max-width: 540px) {
+  .release-row .team-tools {
+    gap: 8px;
+  }
+  .release-row .team-tools button {
+    min-height: 40px;
+  }
+}

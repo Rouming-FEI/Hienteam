@@ -13,10 +13,11 @@ import {
   type IssueFilter,
 } from "./issues";
 import { DetailSection, FilterChip } from "./parts";
+import { IntakeCapture } from "./IntakeCapture";
 
 // The project's issues on the board page: modules and filters on the left,
 // the issues by module and group in the middle, the selected one in full on
-// the right. Read-only, like the objectives.
+// the right. Issue changes remain on the board; captures go to the demand pool.
 
 export const ISSUE_STATES: IssueState[] = ["open", "decision", "accepted"];
 export const ISSUE_STATE_LABEL: Record<IssueState, string> = {
@@ -26,11 +27,11 @@ export const ISSUE_STATE_LABEL: Record<IssueState, string> = {
 };
 const EVIDENCE: Evidence[] = ["R", "V", "H", "S", "C"];
 const EVIDENCE_LABEL: Record<Evidence, string> = {
-  R: "Reproduced by a script",
-  V: "Confirmed by a probe",
-  H: "Read from the code only",
-  S: "Still there on an earlier re-test",
-  C: "Another agent's probe, not checked here",
+  R: "已通过脚本复现",
+  V: "已通过探测验证",
+  H: "仅依据代码判断",
+  S: "上次复测时问题仍存在",
+  C: "其他智能体已探测，尚未独立验证",
 };
 
 // A module's title up to its parenthesised scope: "Hosting (hosting.cpp)".
@@ -58,7 +59,7 @@ export function IssueNav({
   const inView = count({ ...filter, module: null });
   const tags = tagCounts(entries, filter);
   return (
-    <nav className="bp-nav" aria-label="Issue filters">
+    <nav className="bp-nav" aria-label="问题筛选">
       <div className="bp-areas">
         <button
           className={`bp-area${filter.module === null ? " active" : ""}`}
@@ -80,7 +81,7 @@ export function IssueNav({
         ))}
       </div>
       <div className="bp-filters">
-        <div className="bp-statuses" role="group" aria-label="State">
+        <div className="bp-statuses" role="group" aria-label="问题状态">
           {ISSUE_STATES.map((s) => (
             <FilterChip
               key={s}
@@ -91,7 +92,7 @@ export function IssueNav({
             />
           ))}
         </div>
-        <div className="bp-chips" role="group" aria-label="Evidence">
+        <div className="bp-chips" role="group" aria-label="证据">
           {EVIDENCE.map((ev) => (
             <FilterChip
               key={ev}
@@ -104,7 +105,7 @@ export function IssueNav({
           ))}
         </div>
         {tags.length > 0 && (
-          <div className="bp-chips" role="group" aria-label="Tags">
+          <div className="bp-chips" role="group" aria-label="标签">
             {tags.map(({ tag, count: n }) => (
               <FilterChip
                 key={tag}
@@ -234,11 +235,13 @@ function IssueRow({
 }
 
 export function IssueDetail({
+  projectId,
   entry: e,
   objectives,
   onSelectObjective,
   onClose,
 }: {
+  projectId?: string;
   entry: IssueEntry;
   objectives: Objective[];
   onSelectObjective: (id: string) => void;
@@ -252,15 +255,15 @@ export function IssueDetail({
   const byId = new Map(objectives.map((o) => [o.id, o]));
   const linked = linkedObjectives(e);
   return (
-    <aside ref={self} tabIndex={-1} className="bp-detail" aria-label={`Issue ${x.id}`}>
+    <aside ref={self} tabIndex={-1} className="bp-detail" aria-label={`问题 ${x.id}`}>
       <div className="bp-detail-head">
-        <button className="bp-back" aria-label="Back" onClick={onClose}>
+        <button className="bp-back" aria-label="返回" onClick={onClose}>
           ‹
         </button>
         <span className="bp-id">{x.id}</span>
         <button
           className="side-panel-btn bp-close bp-detail-close"
-          aria-label="Close details"
+          aria-label="关闭详情"
           onClick={onClose}
         >
           <Icon name="close" />
@@ -289,6 +292,13 @@ export function IssueDetail({
         {e.module.title}
         {e.group && <> › {e.group.title}</>}
       </p>
+      {projectId && (
+        <IntakeCapture
+          projectId={projectId}
+          source={{ kind: "issue", moduleId: e.module.id, issueId: x.id }}
+          text={x.text}
+        />
+      )}
       <div className="message-content bp-md">
         <MdBlock>{x.text}</MdBlock>
       </div>
@@ -326,7 +336,7 @@ export function IssueDetail({
                   </NoLinks>
                 </button>
               ) : (
-                <span key={id} className="bp-ref missing" title="Not an objective">
+                <span key={id} className="bp-ref missing" title="未找到该目标">
                   <span className="clip">{id}</span>
                 </span>
               );

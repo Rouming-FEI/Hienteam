@@ -15,7 +15,7 @@ import type { WorkItem, WorkProps } from "./work";
 const modes = [
   ["manual", "手动模式", "每项由你确认，可先自动测试和审查。"],
   ["supervised", "监督模式", "普通任务自动验收，高优先级和指定任务由你确认。"],
-  ["autonomous", "自主模式", "自动验收计划中间步骤，最后一项由你验收整体需求。独立任务仍需确认。"],
+  ["autonomous", "自主模式", "自动验收计划中间步骤，最后一项和独立任务仍由你确认。"],
 ] as const;
 type Draft = Settings & { review: ReviewPolicy };
 
@@ -134,7 +134,7 @@ export function QualitySettings({
       <header>
         <div>
           <h2>测试与验收</h2>
-          <p>配置当前项目的检查流程和验收权限。</p>
+          <p>任务验收与计划交付分开确认。整体验证仅手动启动，运行全部已配置的项目检查。</p>
         </div>
         <div className="team-tools">
           {notice && <span role="status">{notice}</span>}

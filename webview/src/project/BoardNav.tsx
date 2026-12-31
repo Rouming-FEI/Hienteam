@@ -29,7 +29,7 @@ export function BoardNav({
   onDelete: () => void;
 }) {
   return (
-    <nav className="bp-nav" aria-label="Filters">
+    <nav className="bp-nav" aria-label="目标筛选">
       <div className="bp-areas">
         <button
           className={`bp-area${filter.area === null ? " active" : ""}`}
@@ -50,7 +50,7 @@ export function BoardNav({
         ))}
       </div>
       <div className="bp-filters">
-        <div className="bp-statuses" role="group" aria-label="Status">
+        <div className="bp-statuses" role="group" aria-label="目标状态">
           {STATUSES.map((s) => (
             <FilterChip
               key={s}

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { CycleMetric } from "../../../shared/budget";
 import type { ProjectMetrics, ResourceUsage, TaskMetric } from "../../../shared/collaboration";
 import { lanes } from "./work";
 
@@ -178,6 +179,64 @@ function Resources({ rows, role }: { rows: ResourceUsage[]; role: string }) {
   );
 }
 
+const durations = {
+  total: "总周期",
+  execution: "执行中",
+  dependency: "等待依赖",
+  dispatch: "等待派发",
+  decision: "等待决策",
+  review: "等待验收",
+  merge: "等待合并",
+  recovery: "恢复回复",
+  rework: "返工执行",
+};
+
+function Cycles({ tasks, cycles }: { tasks: TaskMetric[]; cycles: ProjectMetrics["cycles"] }) {
+  const samples: CycleMetric[] = [];
+  let accepted = 0;
+  let reviewed = 0;
+  let passed = 0;
+  for (const task of tasks) {
+    if (!task.accepted) continue;
+    accepted++;
+    const cycle = cycles?.[task.key];
+    if (!cycle) continue;
+    samples.push(cycle);
+    if (cycle.firstPass === null) continue;
+    reviewed++;
+    if (cycle.firstPass) passed++;
+  }
+  return (
+    <section className="co-block" aria-label="交付周期">
+      <div className="co-row">
+        <h3>交付周期</h3>
+        <span>首次交付成功 {reviewed ? `${passed} / ${reviewed}` : "—"}</span>
+      </div>
+      <p>
+        从任务创建到验收或合并。依赖与派发统计首次开工前的等待，决策按目标计算。
+        恢复只计已结束的恢复回复，返工和等待可能与执行重叠，各项不可相加。
+      </p>
+      <StatsTable
+        columns={["阶段", "平均耗时", "已记录 / 已验收"]}
+        rows={(Object.keys(durations) as (keyof typeof durations)[]).map((key) => {
+          let total = 0;
+          let n = 0;
+          for (const sample of samples) {
+            const ms = sample[key];
+            if (ms === null) continue;
+            total += ms;
+            n++;
+          }
+          return {
+            key,
+            values: [durations[key], time(n ? total / n : null), `${n} / ${accepted}`],
+          };
+        })}
+      />
+    </section>
+  );
+}
+
 export function Efficiency({ metrics }: { metrics: ProjectMetrics }) {
   const [role, choose] = useState("");
   const roles = new Set(metrics.tasks.map((task) => task.role));
@@ -236,6 +295,7 @@ export function Efficiency({ metrics }: { metrics: ProjectMetrics }) {
           平均执行耗时<strong>{average}</strong>
         </div>
       </div>
+      {done > 0 && <Cycles tasks={tasks} cycles={metrics.cycles} />}
       {metrics.resources && <Resources rows={metrics.resources} role={role} />}
       <section className="co-block">
         <div className="co-row">

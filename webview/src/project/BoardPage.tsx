@@ -49,9 +49,11 @@ export const BoardPage = memo(function BoardPage({
   issues = NO_MODULES,
   sessions,
   initialObjectiveId = null,
+  initialIssueId,
   initialTaskId,
   initialDecisionId,
   reviewMode,
+  reviewQueue,
   onClose,
   onOpenSession,
   onAskLead,
@@ -63,9 +65,11 @@ export const BoardPage = memo(function BoardPage({
   issues?: IssueModules;
   sessions: Map<string, SessionInfo>;
   initialObjectiveId?: string | null;
+  initialIssueId?: string;
   initialTaskId?: string;
   initialDecisionId?: string;
   reviewMode?: "live" | "fixture" | "offline";
+  reviewQueue?: { active: boolean; toggle: (value: boolean) => void; left: number };
   onClose: () => void;
   onOpenSession: (workspaceId: string) => void;
   onAskLead: ((objectiveId: string) => void) | null;
@@ -74,7 +78,9 @@ export const BoardPage = memo(function BoardPage({
   onArchive?: (archived: boolean) => void;
   onDelete: () => void;
 }) {
-  const [mode, setMode] = useState<"objectives" | "issues" | "notes">("objectives");
+  const [mode, setMode] = useState<"objectives" | "issues" | "notes">(
+    initialIssueId ? "issues" : "objectives",
+  );
   const [noteFile, setNoteFile] = useState<BoardFile | null>(null);
   // Where the open file was opened from: closing it goes back there.
   const [fileFrom, setFileFrom] = useState<"objectives" | "issues" | null>(null);
@@ -99,11 +105,19 @@ export const BoardPage = memo(function BoardPage({
     archive: Boolean(initialObj?.archived),
   }));
   const [selected, setSelected] = useState<string | null>(() => initialObj?.id ?? null);
-  const [issueFilter, setIssueFilter] = useState<IssueFilter>(DEFAULT_ISSUE_FILTER);
-  const [selectedIssue, setSelectedIssue] = useState<string | null>(null);
+  const [issueFilter, setIssueFilter] = useState<IssueFilter>(() =>
+    initialIssueId
+      ? { ...DEFAULT_ISSUE_FILTER, states: ["open", "decision", "accepted"] }
+      : DEFAULT_ISSUE_FILTER,
+  );
+  const [selectedIssue, setSelectedIssue] = useState<string | null>(initialIssueId ?? null);
   useEffect(() => {
     opening.current++;
   }, [mode, selected, selectedIssue, noteFile]);
+  useEffect(() => {
+    if (reviewQueue?.active && (selected !== initialObjectiveId || mode !== "objectives"))
+      reviewQueue.toggle(false);
+  }, [reviewQueue, selected, initialObjectiveId, mode]);
   const pageRef = useRef<HTMLDivElement>(null);
   const mainRef = useRef<HTMLElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -209,7 +223,7 @@ export const BoardPage = memo(function BoardPage({
       if (!editor) return showFile(ref);
       void openInEditor(project.id, parseFileRef(ref) ?? { path: ref }).then((why) => {
         if (why === null || n !== opening.current) return;
-        showFile(ref, why && `${why}: the file is shown here instead.`);
+        showFile(ref, why && `${why}，已改在看板中显示文件。`);
       });
     },
     [editor, project.id, showFile],
@@ -338,7 +352,7 @@ export const BoardPage = memo(function BoardPage({
         className={`board-page${detail ? " has-detail" : ""}`}
         role="dialog"
         aria-modal="true"
-        aria-label={`${project.name} objectives`}
+        aria-label={`${project.name} 项目看板`}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
       >
@@ -347,7 +361,7 @@ export const BoardPage = memo(function BoardPage({
             <Icon name="cube" />
             <ProjectName name={project.name} onRename={onRename} />
           </div>
-          <div className="bp-views bp-modes" role="group" aria-label="Show">
+          <div className="bp-views bp-modes" role="group" aria-label="看板内容">
             <button aria-pressed={mode === "objectives"} onClick={() => choose("objectives")}>
               项目目标
             </button>
@@ -380,7 +394,7 @@ export const BoardPage = memo(function BoardPage({
             />
           )}
           {mode === "objectives" && (
-            <div className="bp-views" role="group" aria-label="View">
+            <div className="bp-views" role="group" aria-label="目标视图">
               <button aria-pressed={view === "list"} onClick={() => setView("list")}>
                 列表
               </button>
@@ -389,7 +403,20 @@ export const BoardPage = memo(function BoardPage({
               </button>
             </div>
           )}
-          <button className="side-panel-btn bp-close" aria-label="Close" onClick={onClose}>
+          {reviewQueue &&
+            (reviewQueue.left > 1 || reviewQueue.active) &&
+            selected === initialObjectiveId &&
+            mode === "objectives" && (
+              <button
+                className="review-queue"
+                aria-pressed={reviewQueue.active}
+                title="处理完当前任务后，自动打开跨项目待办中的下一项，不会自动批准。"
+                onClick={() => reviewQueue.toggle(!reviewQueue.active)}
+              >
+                {reviewQueue.active ? "退出连续验收" : "连续验收"} · {reviewQueue.left}
+              </button>
+            )}
+          <button className="side-panel-btn bp-close" aria-label="关闭看板" onClick={onClose}>
             <Icon name="close" />
           </button>
         </header>
@@ -421,14 +448,13 @@ export const BoardPage = memo(function BoardPage({
             <main className="bp-main" ref={mainRef}>
               {brokenModules.map((b) => (
                 <div key={b.id} className="bp-broken">
-                  <strong>{b.id}.toml</strong> cannot be read: {b.error}
+                  <strong>{b.id}.toml</strong> 读取失败：{b.error}
                 </div>
               ))}
               {duplicates.map((d) => (
                 <div key={d.id} className="bp-broken">
-                  <strong>{d.id}</strong> is in {d.modules.join(" and ")}
-                  {d.modules.length === 1 ? " twice" : ""}: only the first is shown, and the agents
-                  cannot change it until one is renamed.
+                  <strong>{d.id}</strong> 在 {d.modules.join("、")} 中重复出现。
+                  仅显示第一条，请先修改重复的编号， 再让智能体编辑该问题。
                 </div>
               ))}
               {entries.length === 0 ? (
@@ -454,6 +480,9 @@ export const BoardPage = memo(function BoardPage({
               links(
                 <IssueDetail
                   key={currentIssue.issue.id}
+                  projectId={
+                    reviewMode === "live" && project.archivedAt == null ? project.id : undefined
+                  }
                   entry={currentIssue}
                   objectives={objectives}
                   onSelectObjective={openObjective}
@@ -483,8 +512,12 @@ export const BoardPage = memo(function BoardPage({
             <main className="bp-main" ref={mainRef}>
               {!filter.archive &&
                 broken.map((b) => (
-                  <div key={b.id} className="bp-broken">
-                    <strong>{b.id}.toml</strong> cannot be read: {b.error}
+                  <div
+                    key={b.id}
+                    className="bp-broken"
+                    role={b.id === initialObjectiveId ? "alert" : undefined}
+                  >
+                    <strong>{b.id}.toml</strong> 读取失败：{b.error}
                   </div>
                 ))}
               {objectives.length === 0 ? (

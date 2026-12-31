@@ -6,6 +6,7 @@ import {
 } from "../../../shared/teams";
 import type { WorkProps, WorkItem } from "./work";
 import type { ModelOption } from "../state/useServer";
+import { HandoffHistory } from "./HandoffHistory";
 
 export function CoordinationFields({
   config,
@@ -125,10 +126,19 @@ function history(team: ProjectTeam | undefined, { objective, task }: WorkItem) {
   return { recovery, help, at: Math.max(recovery?.at ?? 0, help?.at ?? 0) };
 }
 const labels = { working: "协助中", answered: "已答复", failed: "协助中断" };
-export function TaskCoordination({ settings, item }: { settings?: ProjectTeam; item: WorkItem }) {
+export function TaskCoordination({
+  settings,
+  item,
+  projectId,
+}: {
+  settings?: ProjectTeam;
+  item: WorkItem;
+  projectId?: string;
+}) {
   const entry = history(settings, item);
-  if (!entry) return null;
-  const { help, recovery } = entry;
+  const { help, recovery } = entry ?? {};
+  if (!entry && (!projectId || (!item.task.session && !item.objective.sessions.length)))
+    return null;
   return (
     <div className="task-automation">
       {recovery && <span>{recovery.message}</span>}
@@ -148,6 +158,14 @@ export function TaskCoordination({ settings, item }: { settings?: ProjectTeam; i
             </>
           )}
         </details>
+      )}
+      {projectId && (
+        <HandoffHistory
+          projectId={projectId}
+          objectiveId={item.objective.id}
+          taskId={item.task.id}
+          revision={`${item.objective.updatedAt}:${entry?.at}:${help?.state}`}
+        />
       )}
     </div>
   );

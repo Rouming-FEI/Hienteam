@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { DecisionPanel } from "./DecisionPanel";
+import { HandoffHistory } from "./HandoffHistory";
 import { TaskReview, type ReviewContext } from "./TaskReview";
 import type { Objective } from "../state/useServer";
 import { InlineMd, MdBlock, NoLinks } from "../chat/markdown";
@@ -7,6 +8,7 @@ import { formatRelative } from "../format";
 import { Icon } from "../panels/Icon";
 import { progress, type Relations } from "./board";
 import { isOpen, issueSummary, type IssueEntry } from "./issues";
+import { lanes } from "./work";
 import { DetailSection } from "./parts";
 import { priorityLabel, STATUS_LABEL, TASK_MARK, type SessionInfo } from "./boardShared";
 
@@ -55,12 +57,12 @@ export function ObjectiveDetail({
     const target = byId.get(id);
     if (!target) {
       return (
-        <span key={id} className="bp-ref missing" title="Not an objective">
+        <span key={id} className="bp-ref missing" title="未找到该目标">
           <span className="clip">{id}</span>
         </span>
       );
     }
-    const note = target.archived ? " (archived)" : "";
+    const note = target.archived ? "（已归档）" : "";
     return (
       <button
         key={id}
@@ -98,7 +100,7 @@ export function ObjectiveDetail({
   return (
     <aside ref={self} tabIndex={-1} className="bp-detail" aria-label={o.title}>
       <div className="bp-detail-head">
-        <button className="bp-back" aria-label="Back" onClick={onClose}>
+        <button className="bp-back" aria-label="返回" onClick={onClose}>
           ‹
         </button>
         <span className="bp-id">{o.id}</span>
@@ -109,7 +111,7 @@ export function ObjectiveDetail({
         )}
         <button
           className="side-panel-btn bp-close bp-detail-close"
-          aria-label="Close details"
+          aria-label="关闭详情"
           onClick={onClose}
         >
           <Icon name="close" />
@@ -187,7 +189,10 @@ export function ObjectiveDetail({
             <ul className="bp-tasks">
               {o.tasks.map((t) => (
                 <li key={t.id} className={`task-${t.state}`}>
-                  <span className="bp-task-mark" title={t.state}>
+                  <span
+                    className="bp-task-mark"
+                    title={t.state === "dropped" ? "已放弃" : lanes[t.state]}
+                  >
                     {TASK_MARK[t.state]}
                   </span>
                   <span className="bp-task-text">
@@ -201,6 +206,9 @@ export function ObjectiveDetail({
             <p className="bp-none">暂无任务</p>
           )}
         </DetailSection>
+      )}
+      {review?.mode === "live" && (
+        <HandoffHistory projectId={review.projectId} objectiveId={o.id} revision={o.updatedAt} />
       )}
 
       {open.length > 0 && (

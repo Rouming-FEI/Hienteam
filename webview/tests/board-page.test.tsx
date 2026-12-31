@@ -147,7 +147,7 @@ describe("BoardPage", () => {
       )!;
     const identity = within(card("Declaration identity") as HTMLElement);
     expect(identity.getByText("进行中")).toBeTruthy();
-    expect(identity.getByTitle("1 of 2 tasks done")).toBeTruthy();
+    expect(identity.getByTitle("已完成 1/2 个任务")).toBeTruthy();
     expect(identity.getByText("高优先级")).toBeTruthy();
     expect(
       within(card("Multi-token name ranges") as HTMLElement).getByText("待决策 1"),
@@ -286,11 +286,11 @@ describe("BoardPage", () => {
 describe("BoardPage header", () => {
   it("renames on Enter, keeps the name on Escape and ignores an IME Enter", () => {
     const { getByTitle, getByLabelText, onRename, onClose } = page();
-    fireEvent.click(getByTitle("Rename"));
-    fireEvent.keyDown(getByLabelText("Project name"), { key: "Escape" });
+    fireEvent.click(getByTitle("重命名项目"));
+    fireEvent.keyDown(getByLabelText("项目名称"), { key: "Escape" });
     expect(onClose).not.toHaveBeenCalled();
-    fireEvent.click(getByTitle("Rename"));
-    const input = getByLabelText("Project name");
+    fireEvent.click(getByTitle("重命名项目"));
+    const input = getByLabelText("项目名称");
     fireEvent.change(input, { target: { value: "新名字" } });
     fireEvent.keyDown(input, { key: "Enter", isComposing: true });
     expect(onRename).not.toHaveBeenCalled();

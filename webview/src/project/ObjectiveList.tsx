@@ -100,7 +100,7 @@ function ObjectiveCard({
       {o.reason && o.status !== "active" && <span className="bp-card-reason">{o.reason}</span>}
       <span className="bp-card-foot">
         {total > 0 && (
-          <span className="bp-progress" title={`${done} of ${total} tasks done`}>
+          <span className="bp-progress" title={`已完成 ${done}/${total} 个任务`}>
             <span className="bp-bar">
               <span style={{ width: `${(done / total) * 100}%` }} />
             </span>

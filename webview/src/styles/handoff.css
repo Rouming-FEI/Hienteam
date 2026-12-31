@@ -1,0 +1,46 @@
+.handoff-history {
+  min-width: 0;
+  max-width: 100%;
+  color: var(--text-primary);
+  font-size: var(--fs-meta);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.bp-detail .handoff-history {
+  margin-block: 14px;
+}
+.handoff-history details {
+  border-block-start: 1px solid var(--divider);
+  margin-block-start: 6px;
+}
+.handoff-history summary {
+  padding-block: 7px;
+  cursor: pointer;
+  color: var(--text-strong);
+}
+.handoff-history summary:focus-visible {
+  outline: 2px solid var(--control-focus);
+  outline-offset: 1px;
+}
+.handoff-history time,
+.handoff-history p,
+.handoff-history .handoff-unknown {
+  color: var(--text-secondary);
+}
+.handoff-history time {
+  display: block;
+  font-size: var(--fs-tag);
+}
+.handoff-history dl {
+  border-inline-start: 2px solid var(--accent-edge);
+  margin-block: 8px 12px;
+  padding-inline-start: 10px;
+}
+.handoff-history dt {
+  margin-block-start: 7px;
+  color: var(--text-muted);
+  font-size: var(--fs-tag);
+}
+.handoff-history dd {
+  white-space: pre-wrap;
+}

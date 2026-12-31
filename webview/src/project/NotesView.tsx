@@ -164,7 +164,7 @@ function NotesTree({
           const listing: Listing =
             res.ok && body.kind === "dir"
               ? { entries: body.entries }
-              : { error: body.error ?? "Not a folder", missing: res.status === 404 };
+              : { error: body.error ?? "这不是文件夹", missing: res.status === 404 };
           setListings((m) => new Map(m).set(dir, listing));
           // A folder's subfolders open with it, the archive aside.
           if (dir === "notes" && "entries" in listing) {
@@ -207,16 +207,16 @@ function NotesTree({
 
   const branch = (dir: string, depth: number): ReactNode => {
     const listing = listings.get(dir);
-    if (!listing) return depth === 0 ? <div className="bn-note">Loading…</div> : null;
+    if (!listing) return depth === 0 ? <div className="bn-note">加载中…</div> : null;
     if ("error" in listing) {
       return (
         <div className="bn-note">
-          {depth === 0 && listing.missing ? "No notes yet." : listing.error}
+          {depth === 0 && listing.missing ? "暂无笔记。" : listing.error}
         </div>
       );
     }
     if (depth === 0 && listing.entries.length === 0) {
-      return <div className="bn-note">No notes yet.</div>;
+      return <div className="bn-note">暂无笔记。</div>;
     }
     return listing.entries.map((e) => {
       const path = `${dir}/${e.name}`;
@@ -249,7 +249,7 @@ function NotesTree({
   };
 
   return (
-    <div className="bn-tree" role="tree" aria-label="Notes">
+    <div className="bn-tree" role="tree" aria-label="笔记">
       {branch("notes", 0)}
     </div>
   );
@@ -358,7 +358,7 @@ export function FilePreview({
   return (
     <section className="bn-preview" aria-label={name}>
       <div className="bn-bar">
-        <button className="bp-back bn-back" aria-label="Back" onClick={onClose}>
+        <button className="bp-back bn-back" aria-label="返回" onClick={onClose}>
           ‹
         </button>
         <span className="bn-path" title={view?.path ?? file.path}>
@@ -367,8 +367,8 @@ export function FilePreview({
         {isMarkdown && mode === "preview" && headings.length > 0 && (
           <button
             className={`fp-btn fp-icon-btn${outlineOpen ? " is-active" : ""}`}
-            title="Outline"
-            aria-label="Outline"
+            title="大纲"
+            aria-label="大纲"
             aria-pressed={outlineOpen}
             onClick={() => setOutlineOpen((v) => !v)}
           >
@@ -381,18 +381,18 @@ export function FilePreview({
             aria-pressed={htmlMode === "interactive"}
             title={
               htmlMode === "interactive"
-                ? "JavaScript active in sandbox — click to disable"
-                : "Run JavaScript in sandbox"
+                ? "沙盒中已启用 JavaScript，点击停用"
+                : "在沙盒中运行 JavaScript"
             }
             onClick={() => setHtmlMode((m) => (m === "interactive" ? "static" : "interactive"))}
           >
-            {htmlMode === "interactive" ? "JS On" : "Run JS"}
+            {htmlMode === "interactive" ? "JS 已启用" : "运行 JS"}
           </button>
         )}
         {isHtml && mode === "preview" && (
           <select
             className="fp-viewport"
-            aria-label="Viewport width"
+            aria-label="视口宽度"
             value={viewport}
             onChange={(e) => setViewport(e.target.value as HtmlViewportPreset)}
           >
@@ -409,8 +409,8 @@ export function FilePreview({
             href={htmlPreviewUrl}
             target="_blank"
             rel="noopener noreferrer"
-            title="Open sandboxed preview in new tab"
-            aria-label="Open preview in new tab"
+            title="在新标签页中打开沙盒预览"
+            aria-label="在新标签页中打开预览"
           >
             <Icon name="external" />
           </a>
@@ -420,14 +420,14 @@ export function FilePreview({
             className="fp-btn"
             onClick={() => setMode((m) => (m === "source" ? "preview" : "source"))}
           >
-            {mode === "source" ? "Preview" : "Source"}
+            {mode === "source" ? "预览" : "源码"}
           </button>
         )}
         {view && view.kind !== "dir" && (
           <button
             className="fp-btn fp-icon-btn"
-            title="Refresh"
-            aria-label="Refresh"
+            title="刷新"
+            aria-label="刷新"
             onClick={() => setRevision((r) => r + 1)}
           >
             <Icon name="reload" />
@@ -438,30 +438,28 @@ export function FilePreview({
             className="fp-btn"
             onClick={() =>
               void openInEditor(project, file).then((why) =>
-                setFailed(
-                  why === null ? null : `VS Code could not open it: ${why || "not a file"}.`,
-                ),
+                setFailed(why === null ? null : `VS Code 无法打开文件：${why || "所选项不是文件"}`),
               )
             }
-            title="Open it in VS Code"
+            title="在 VS Code 中打开"
           >
             VS Code
           </button>
         )}
-        <button className="side-panel-btn bn-close" aria-label="Close the file" onClick={onClose}>
+        <button className="side-panel-btn bn-close" aria-label="关闭文件" onClick={onClose}>
           <Icon name="close" />
         </button>
       </div>
       {notice && <div className="bn-notice">{notice}</div>}
       <div className="bn-body">
         {!result ? (
-          <div className="file-note">Loading…</div>
+          <div className="file-note">加载中…</div>
         ) : "error" in result ? (
           <>
             <div className="file-note file-error">{result.error}</div>
             {result.candidates && (
-              <div className="dir-view" aria-label="Did you mean">
-                <div className="file-note">Did you mean</div>
+              <div className="dir-view" aria-label="你要找的是不是以下文件？">
+                <div className="file-note">你要找的是不是以下文件？</div>
                 {result.candidates.map((c) => (
                   <button key={c} className="dir-entry" onClick={() => onRef(c)}>
                     <FileIcon name={c.split("/").pop() ?? c} dir={false} />
@@ -508,7 +506,7 @@ export function FilePreview({
           </ProsePathContext.Provider>
         ) : null}
         {view?.kind === "dir" && view.truncated && (
-          <div className="file-note">Only the first entries are listed.</div>
+          <div className="file-note">仅显示部分条目。</div>
         )}
       </div>
     </section>
@@ -535,7 +533,7 @@ export function NotesView({
   const editor = useMemo(() => inVSCode(), []);
   return (
     <div className={`bp-body bn-page${file ? " has-file" : ""}`}>
-      <nav className="bp-nav bn-nav" aria-label="Notes">
+      <nav className="bp-nav bn-nav" aria-label="笔记">
         <NotesTree project={project} selected={file?.path ?? null} onSelect={onOpen} />
       </nav>
       <main className="bp-main bn-main">
@@ -552,7 +550,7 @@ export function NotesView({
           />
         ) : (
           <div className="bp-empty">
-            The lead&apos;s notes: rules, ideas, what each objective found out. Pick one to read it.
+            负责人在这里记录项目规则、想法和各项目标的研究结果。选择一篇笔记即可阅读。
           </div>
         )}
       </main>
