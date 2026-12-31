@@ -43,7 +43,7 @@ export function ImagePreview({
         <button
           type="button"
           className="media-image-trigger"
-          aria-label={alt ? `Preview ${alt}` : "Preview image"}
+          aria-label={alt ? `预览 ${alt}` : "预览图片"}
           onClick={() => setLightboxOpen(true)}
         >
           <img
@@ -65,11 +65,11 @@ export function ImagePreview({
                 className="media-meta-btn"
                 onClick={() => setForceOriginal(true)}
               >
-                Load original
+                加载原图
               </button>
             )}
             <button type="button" className="media-meta-btn" onClick={() => setLightboxOpen(true)}>
-              Zoom
+              放大
             </button>
           </span>
         )}
@@ -108,9 +108,9 @@ export function VideoPlayer({
     <span className={compact ? "file-video is-compact" : "file-video"} data-media-path={src}>
       {failed ? (
         <span className="file-note">
-          This video format cannot be played in this browser ·{" "}
+          当前浏览器无法播放此视频格式 ·{" "}
           <a href={src} target="_blank" rel="noopener noreferrer">
-            open raw
+            打开原文件
           </a>
         </span>
       ) : (
@@ -128,7 +128,7 @@ export function VideoPlayer({
         <span className="media-meta-bar">
           <span className="media-meta-info">{size !== undefined ? formatSize(size) : name}</span>
           <a className="media-meta-btn" href={src} target="_blank" rel="noopener noreferrer">
-            Open raw
+            打开原文件
           </a>
         </span>
       )}
@@ -149,9 +149,9 @@ export function AudioPlayer({ src, name, size }: { src: string; name: string; si
       </span>
       {failed ? (
         <span className="file-note">
-          This audio format cannot be played in this browser ·{" "}
+          当前浏览器无法播放此音频格式 ·{" "}
           <a href={src} target="_blank" rel="noopener noreferrer">
-            open raw
+            打开原文件
           </a>
         </span>
       ) : (

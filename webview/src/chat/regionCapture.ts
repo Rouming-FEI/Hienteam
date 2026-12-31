@@ -299,7 +299,7 @@ function surfaceLabelOf(el: Element | null): string {
   if (!el) return "页面区域";
   if (el.closest(".input-area, .input-row, .voice-bar")) return "输入栏";
   if (el.closest(".board-page")) return "看板";
-  if (el.closest(".diff-view, .explorer-tree[aria-label='Changed files']")) return "变更 Diff";
+  if (el.closest(".diff-view, .explorer-tree[aria-label='变更文件']")) return "变更 Diff";
   if (el.closest(".sidebar-files-pane, .dir-view")) return "文件面板";
   if (el.closest(".workbench-editor")) return "代码面板";
   if (el.closest(".sidebar")) return "会话栏";

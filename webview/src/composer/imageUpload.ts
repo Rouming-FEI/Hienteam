@@ -16,7 +16,7 @@ function compressToBlob(file: File, src: string, maxDim = 1600, quality = 0.85):
         canvas.toBlob(
           (blob) => {
             if (blob) resolve(blob);
-            else reject(new Error("toBlob returned null"));
+            else reject(new Error("无法生成图片文件"));
           },
           "image/jpeg",
           quality,
@@ -26,7 +26,7 @@ function compressToBlob(file: File, src: string, maxDim = 1600, quality = 0.85):
       }
     };
     img.onerror = () => {
-      reject(new Error(`Failed to load image: ${file.name}`));
+      reject(new Error(`无法加载图片：${file.name}`));
     };
     img.src = src;
   });
@@ -62,7 +62,7 @@ export async function uploadImage(file: File, options?: { preserveLossless?: boo
     credentials: "include",
     body: blob,
   });
-  if (!res.ok) throw new Error(`Upload failed: ${res.status}`);
+  if (!res.ok) throw new Error(`上传失败：${res.status}`);
 
   const { url } = (await res.json()) as { url: string };
   return { name: file.name, url };

@@ -8,6 +8,7 @@ import {
 import {
   buildSnippetSrcdoc,
   detectHtmlFeatures,
+  HTML_VIEWPORT_LABELS,
   HTML_VIEWPORT_WIDTHS,
   sandboxAttrFor,
   type HtmlPreviewMode,
@@ -37,7 +38,7 @@ export function HtmlPreview({
   hideBanner = false,
   viewport = "responsive",
   compact = false,
-  title = "HTML preview",
+  title = "HTML 预览",
   onPreviewUrl,
 }: {
   input: HtmlPreviewInput;
@@ -193,15 +194,13 @@ export function HtmlPreview({
         <div className="html-preview-banner">
           <div className="html-preview-banner-text">
             {mode === "interactive" ? (
-              <span className="html-preview-status is-active">JavaScript active (sandboxed)</span>
+              <span className="html-preview-status is-active">沙盒中已启用 JavaScript</span>
             ) : hasScripts ? (
-              <span className="html-preview-status">Scripts disabled</span>
+              <span className="html-preview-status">已停用脚本</span>
             ) : null}
-            {hasExternalRefs && (
-              <span className="html-preview-note">External resources blocked</span>
-            )}
+            {hasExternalRefs && <span className="html-preview-note">已阻止外部资源</span>}
             {grant?.truncated && (
-              <span className="html-preview-note">Some folder assets omitted by limit</span>
+              <span className="html-preview-note">部分文件夹资源超出限制，未加载</span>
             )}
           </div>
           <div className="html-preview-banner-actions">
@@ -211,7 +210,7 @@ export function HtmlPreview({
                 className="html-preview-action"
                 onClick={() => setMode("interactive")}
               >
-                Run JavaScript
+                运行 JS
               </button>
             )}
             {mode === "interactive" && (
@@ -220,7 +219,7 @@ export function HtmlPreview({
                 className="html-preview-action is-stop"
                 onClick={() => setMode("static")}
               >
-                Stop
+                停用 JS
               </button>
             )}
           </div>
@@ -230,15 +229,15 @@ export function HtmlPreview({
       {targetWidth && (
         <div className="html-preview-meta">
           <span>
-            {viewport[0].toUpperCase() + viewport.slice(1)} · {targetWidth}px
+            {HTML_VIEWPORT_LABELS[viewport]}
             {scale < 1 ? ` · ${Math.round(scale * 100)}%` : ""}
           </span>
         </div>
       )}
 
       <div className="html-preview-stage" ref={stageRef}>
-        {loading && <div className="file-note">Loading preview…</div>}
-        {error && <div className="file-note file-error">{error}</div>}
+        {loading && <div className="file-note">正在加载预览…</div>}
+        {error && <div className="file-note file-error">预览失败：{error}</div>}
         {!loading && !error && (grant || srcdoc !== undefined) && (
           <div
             className={`html-preview-frame-shell${targetWidth ? " is-sized" : ""}`}

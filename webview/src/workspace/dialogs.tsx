@@ -25,7 +25,7 @@ export function useOverlayDismiss(onClose: () => void, blocked = false) {
 export function ConfirmDialog({
   title,
   body,
-  confirmLabel = "Confirm",
+  confirmLabel = "确认",
   danger = false,
   onConfirm,
   onClose,
@@ -192,7 +192,7 @@ export function AddAgentDialog({
               {...effortOf(models, model)}
               value={effort}
               onChange={setEffort}
-              label="Reasoning effort"
+              label="推理强度"
               fresh
             />
           </label>
@@ -202,7 +202,7 @@ export function AddAgentDialog({
           <label className="dialog-field">
             <span>账号</span>
             <select value={account} onChange={(e) => setAccount(e.target.value)}>
-              <option value="">local (default)</option>
+              <option value="">本地（默认）</option>
               {accounts.map((a) => (
                 <option key={a} value={a}>
                   {a}

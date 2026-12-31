@@ -53,10 +53,10 @@ describe("the panel's actions in a reply", () => {
         a.querySelector(".banner-first-line, .action-error")?.textContent,
       ].join(" | ");
     expect(actions.map(line)).toEqual([
-      "start_session | New session | fix lexer | Fix the lexer overflow.",
-      "message_session | Message | fix lexer | please rebase",
-      "message_session | Message | ws-9 | No session ws-9 in this project",
-      "finish_task | Task finished |  | Lexer fixed, tests green.",
+      "start_session | 新建会话 | fix lexer | Fix the lexer overflow.",
+      "message_session | 发送消息 | fix lexer | please rebase",
+      "message_session | 发送消息 | ws-9 | No session ws-9 in this project",
+      "finish_task | 任务完成 |  | Lexer fixed, tests green.",
     ]);
     expect(actions[2].className).toContain("banner-failed");
     expect(actions[3].className).toContain("banner-pending");

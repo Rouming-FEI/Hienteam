@@ -117,7 +117,7 @@ describe("workspace editor video, audio, image preview & lightbox", () => {
     expect(video.getAttribute("preload")).toBe("metadata");
 
     fireEvent.error(video);
-    expect(getByText(/cannot be played in this browser/i)).toBeTruthy();
+    expect(getByText(/当前浏览器无法播放此视频格式/)).toBeTruthy();
   });
 
   it("renders an inline audio player", async () => {
@@ -127,6 +127,13 @@ describe("workspace editor video, audio, image preview & lightbox", () => {
     const audio = container.querySelector("audio")!;
     expect(audio.getAttribute("src")).toBe("api/file/raw?ws=w1&path=%2Fw%2Fclip.mp3");
     expect(audio.getAttribute("preload")).toBe("metadata");
+    fireEvent.error(audio);
+    expect(container.querySelector(".file-audio")?.textContent).toContain(
+      "当前浏览器无法播放此音频格式",
+    );
+    expect(container.querySelector(".file-audio a")?.getAttribute("href")).toBe(
+      "api/file/raw?ws=w1&path=%2Fw%2Fclip.mp3",
+    );
   });
 
   it("loads a WebP preview for large images, toggles original, and opens the zoom lightbox", async () => {
@@ -147,13 +154,13 @@ describe("workspace editor video, audio, image preview & lightbox", () => {
     );
 
     // Zoom controls & original switch inside lightbox
-    fireEvent.click(dialog.querySelector('[aria-label="Zoom in"]')!);
+    fireEvent.click(dialog.querySelector('[aria-label="放大"]')!);
     expect(dialog.querySelector(".media-lb-pct")!.textContent).toBe("125%");
     fireEvent.click(dialog.querySelector(".media-lb-pct")!);
     expect(dialog.querySelector(".media-lb-pct")!.textContent).toBe("100%");
 
     const origBtn = [...dialog.querySelectorAll("button")].find((b) =>
-      b.textContent?.startsWith("Original"),
+      b.textContent?.startsWith("原图"),
     )!;
     fireEvent.click(origBtn);
     expect(dialog.querySelector("img")!.getAttribute("src")).toBe(
@@ -165,7 +172,7 @@ describe("workspace editor video, audio, image preview & lightbox", () => {
     expect(document.body.querySelector(".media-lightbox")).toBeNull();
 
     // Load original inline
-    fireEvent.click(getByText("Load original"));
+    fireEvent.click(getByText("加载原图"));
     expect(container.querySelector(".file-image img")!.getAttribute("src")).toBe(
       "api/file/raw?ws=w1&path=%2Fw%2Fbig.png",
     );
@@ -266,9 +273,9 @@ describe("workspace editor video, audio, image preview & lightbox", () => {
     const textEl = svgWrap.querySelector("text")!;
     mockGeometry(svgStage, svgWrap, { baseW: 358, baseH: 300 });
 
-    fireEvent.click(document.body.querySelector('[aria-label="Zoom in"]')!); // 125%
-    fireEvent.click(document.body.querySelector('[aria-label="Zoom in"]')!); // 156.3%
-    fireEvent.click(document.body.querySelector('[aria-label="Zoom in"]')!); // ~195%
+    fireEvent.click(document.body.querySelector('[aria-label="放大"]')!); // 125%
+    fireEvent.click(document.body.querySelector('[aria-label="放大"]')!); // 156.3%
+    fireEvent.click(document.body.querySelector('[aria-label="放大"]')!); // ~195%
 
     // Dispatch successive touch events on the exact SVG <text> node: must stay connected & pan continuously!
     act(() => {
@@ -396,7 +403,7 @@ describe("workspace editor video, audio, image preview & lightbox", () => {
     expect(dialog.querySelector(".media-lb-pct")!.textContent).toBe("100%");
 
     // 8. Deliberate 80% button zoom survives touch tap (no unintended rebound to 100%).
-    fireEvent.click(dialog.querySelector('[aria-label="Zoom out"]')!);
+    fireEvent.click(dialog.querySelector('[aria-label="缩小"]')!);
     expect(dialog.querySelector(".media-lb-pct")!.textContent).toBe("80%");
     act(() => {
       sendTouch(img, "touchstart", [mkTouch(img, 40, 195, 381)]);
@@ -576,14 +583,14 @@ describe("Mermaid diagram rendering", () => {
     );
 
     // Toggle to source and back
-    fireEvent.click(getByText("Source"));
+    fireEvent.click(getByText("源码"));
     expect(container.querySelector(".mermaid-source code")!.textContent).toContain("A --> B");
     expect(container.querySelector(".mermaid-diagram")).toBeNull();
-    fireEvent.click(getByText("Diagram"));
+    fireEvent.click(getByText("图表"));
     expect(container.querySelector(".mermaid-diagram svg")).not.toBeNull();
 
     // Expand to lightbox with isolated SVG id and explicit viewBox-fitted size
-    fireEvent.click(getByText("Expand"));
+    fireEvent.click(getByText("放大"));
     const dialog = document.body.querySelector(".media-lightbox")!;
     expect(dialog).not.toBeNull();
     const lbSvgWrap = dialog.querySelector(".media-lightbox-svg") as HTMLElement;
@@ -610,7 +617,7 @@ describe("Mermaid diagram rendering", () => {
     const { container, rerender } = render(
       <StreamingMdBlock>{"```mermaid\ngraph TD\n  A -->"}</StreamingMdBlock>,
     );
-    expect(container.querySelector(".mermaid-status")!.textContent).toContain("streaming");
+    expect(container.querySelector(".mermaid-status")!.textContent).toContain("生成中");
     expect(container.querySelector(".mermaid-source code")!.textContent).toContain("A -->");
     await new Promise((r) => setTimeout(r, 120));
     expect(mermaidMock.render).not.toHaveBeenCalled();

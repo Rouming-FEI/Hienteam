@@ -319,7 +319,7 @@ describe("html in agent markdown", () => {
       "<details><summary>Tight</summary><p>body *x*</p></details>",
     );
     expect(html("<details open>\n\nno summary\n\n</details>")).toBe(
-      '<details open=""><summary>Details</summary><p>no summary</p></details>',
+      '<details open=""><summary>详情</summary><p>no summary</p></details>',
     );
     // Still streaming: the fold holds everything so far.
     expect(html("<details><summary>S</summary>\n\nfirst")).toBe(

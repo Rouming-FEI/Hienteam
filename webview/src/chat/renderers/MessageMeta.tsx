@@ -34,24 +34,24 @@ export function MessageStatus({ msg }: { msg: Message }) {
   return (
     <div className="message-status">
       {msg.effort && (
-        <span className="status-chip" title="Reasoning effort">
-          effort {msg.effort}
+        <span className="status-chip" title="推理强度">
+          推理强度 {msg.effort}
         </span>
       )}
       {msg.fast && (
-        <span className="status-chip fast-chip" title="Fast mode">
-          ⚡ fast
+        <span className="status-chip fast-chip" title="快速模式">
+          ⚡ 快速
         </span>
       )}
       {ctx && pct != null && (
         <span
           className={`status-chip ctx-chip${tone}`}
-          title={`Context: ${ctx.tokens.toLocaleString()} / ${ctx.window.toLocaleString()} tokens`}
+          title={`上下文：${ctx.tokens.toLocaleString()} / ${ctx.window.toLocaleString()} tokens`}
         >
           <span className="ctx-bar">
             <span className="ctx-bar-fill" style={{ width: `${pct}%` }} />
           </span>
-          ctx {formatTokens(ctx.tokens)} / {formatTokens(ctx.window)} · {pct}%
+          上下文 {formatTokens(ctx.tokens)} / {formatTokens(ctx.window)} · {pct}%
         </span>
       )}
     </div>
@@ -113,16 +113,26 @@ export function WaitingIndicator({
   }, []);
   const waited = Math.max(0, now - since);
   if (!immediate && waited < WAIT_SHOWN_AFTER_MS) return null;
-  return (
-    <div className="working-indicator">Waiting for the model · {Math.floor(waited / 1000)}s</div>
-  );
+  return <div className="working-indicator">等待模型响应 · {Math.floor(waited / 1000)}s</div>;
 }
 
 // The server leads an agent's notices with its avatar ("avatars/Alice.jpg
 // **Alice** joined the team"): an image, not text to show.
 export function systemAvatar(content: string): [string | null, string] {
   const m = /^(avatars\/[^\s]+\.(?:jpe?g|png|webp|gif)) (.*)$/is.exec(content);
-  return m ? [m[1], m[2]] : [null, content];
+  const text = m ? m[2] : content;
+  const notice = /^((?:\S+ )?\*\*.+\*\*) (joined the team|left the team|context cleared)$/.exec(
+    text,
+  );
+  const avatar = m?.[1] ?? null;
+  if (!notice) return [avatar, text];
+  const action =
+    notice[2] === "joined the team"
+      ? "加入了团队"
+      : notice[2] === "left the team"
+        ? "离开了团队"
+        : "的上下文已清空";
+  return [avatar, `${notice[1]} ${action}`];
 }
 
 export interface MessageSegment {

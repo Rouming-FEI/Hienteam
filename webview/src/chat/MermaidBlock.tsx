@@ -85,14 +85,14 @@ export function MermaidBlock({ code, streaming = false }: { code: string; stream
       <div className="mermaid-bar">
         <span className="mermaid-label">
           mermaid
-          {streaming && <span className="mermaid-status"> · streaming…</span>}
+          {streaming && <span className="mermaid-status"> · 生成中…</span>}
           {!streaming && state.kind === "loading" && (
-            <span className="mermaid-status"> · rendering…</span>
+            <span className="mermaid-status"> · 渲染中…</span>
           )}
           {!streaming && state.kind === "error" && (
             <span className="mermaid-status is-error" title={state.message}>
               {" "}
-              · syntax error
+              · 语法错误
             </span>
           )}
         </span>
@@ -104,10 +104,10 @@ export function MermaidBlock({ code, streaming = false }: { code: string; stream
                 className="mermaid-btn"
                 onClick={() => setShowSource((v) => !v)}
               >
-                {showSource ? "Diagram" : "Source"}
+                {showSource ? "图表" : "源码"}
               </button>
               <button type="button" className="mermaid-btn" onClick={() => setExpanded(true)}>
-                Expand
+                放大
               </button>
             </>
           )}
@@ -122,7 +122,7 @@ export function MermaidBlock({ code, streaming = false }: { code: string; stream
               });
             }}
           >
-            {copied ? "Copied" : "Copy"}
+            {copied ? "已复制" : "复制"}
           </button>
         </div>
       </div>
@@ -132,7 +132,7 @@ export function MermaidBlock({ code, streaming = false }: { code: string; stream
           className="mermaid-diagram"
           role="button"
           tabIndex={0}
-          aria-label="Expand Mermaid diagram"
+          aria-label="放大 Mermaid 图表"
           onClick={() => setExpanded(true)}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
@@ -154,7 +154,7 @@ export function MermaidBlock({ code, streaming = false }: { code: string; stream
 
       {expanded && hasSvg && (
         <MediaLightbox
-          item={{ kind: "svg", svg: state.svg, title: "Mermaid diagram" }}
+          item={{ kind: "svg", svg: state.svg, title: "Mermaid 图表" }}
           onClose={() => setExpanded(false)}
         />
       )}

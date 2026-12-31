@@ -23,9 +23,9 @@ export function HtmlCodeBlock({
   const jsOn = jsMode === "interactive";
 
   const label = streaming
-    ? `${lang.toLowerCase()} · streaming…`
+    ? `${lang.toLowerCase()} · 生成中…`
     : showingPreview && features.hasExternalRefs
-      ? `${lang.toLowerCase()} · external links blocked`
+      ? `${lang.toLowerCase()} · 已阻止外部链接`
       : lang.toLowerCase();
 
   return (
@@ -42,24 +42,20 @@ export function HtmlCodeBlock({
                 type="button"
                 className={`code-card-btn code-card-js${jsOn ? " is-on" : ""}`}
                 aria-pressed={jsOn}
-                title={
-                  jsOn
-                    ? "JavaScript active in sandbox — click to disable"
-                    : "Run JavaScript in sandbox"
-                }
+                title={jsOn ? "沙盒中已启用 JavaScript，点击停用" : "在沙盒中运行 JavaScript"}
                 onClick={() => setJsMode((m) => (m === "interactive" ? "static" : "interactive"))}
               >
-                {jsOn ? "JS On" : "Run JS"}
+                {jsOn ? "JS 已启用" : "运行 JS"}
               </button>
             )}
-            <div className="code-card-seg" role="group" aria-label="HTML view mode">
+            <div className="code-card-seg" role="group" aria-label="HTML 查看模式">
               <button
                 type="button"
                 className={`code-card-btn${showingPreview ? " active" : ""}`}
                 aria-pressed={showingPreview}
                 onClick={() => setMode("preview")}
               >
-                Preview
+                预览
               </button>
               <button
                 type="button"
@@ -67,7 +63,7 @@ export function HtmlCodeBlock({
                 aria-pressed={!showingPreview}
                 onClick={() => setMode("source")}
               >
-                Source
+                源码
               </button>
             </div>
           </>
@@ -81,7 +77,7 @@ export function HtmlCodeBlock({
           onModeChange={setJsMode}
           hideBanner
           compact
-          title="HTML snippet preview"
+          title="HTML 片段预览"
         />
       ) : (
         <pre

@@ -153,15 +153,9 @@ export function AgentPopover({
   return (
     <div className="agent-popover-layer">
       <div className="agent-popover-scrim" aria-hidden="true" onClick={onClose} />
-      <div
-        ref={popRef}
-        role="dialog"
-        aria-label="Session agents"
-        className="agent-popover"
-        style={pos}
-      >
+      <div ref={popRef} role="dialog" aria-label="会话 Agent" className="agent-popover" style={pos}>
         {w.agents.length > 1 && (
-          <div className="ap-tabs" role="tablist" aria-label="Filter agents">
+          <div className="ap-tabs" role="tablist" aria-label="筛选 Agent">
             <button
               type="button"
               role="tab"
@@ -211,7 +205,7 @@ export function AgentPopover({
                   {showTasks && (
                     <div className="ap-bg-section">
                       <div className="ap-bg-head">
-                        <span>{bgCount > 0 ? `Background · ${count}` : "Scheduled"}</span>
+                        <span>{bgCount > 0 ? `后台任务 · ${count}` : "定时任务"}</span>
                       </div>
                       <AgentTasks session={w} agent={a} actions={actions} />
                     </div>
@@ -235,10 +229,10 @@ export function AgentPopover({
                 <button
                   type="button"
                   className="panel-btn danger"
-                  title="Stop the turn, every background task and the wake-ups of this session"
+                  title="停止此会话的当前轮次、所有后台任务和定时唤醒"
                   onClick={() => actions.onStopAll(w.id)}
                 >
-                  Stop everything
+                  全部停止
                 </button>
               )}
               {state === "working" && (
@@ -247,7 +241,7 @@ export function AgentPopover({
                   className="panel-btn danger"
                   onClick={() => actions.onStop(w.id)}
                 >
-                  Stop
+                  停止
                 </button>
               )}
             </span>
@@ -270,12 +264,12 @@ function ContextChip({ ctx }: { ctx?: ContextUsage | null }) {
   return (
     <span
       className={`ap-status-chip ctx-chip${tone}`}
-      title={`Context: ${ctx.tokens.toLocaleString()} / ${ctx.window.toLocaleString()} tokens`}
+      title={`上下文：${ctx.tokens.toLocaleString()} / ${ctx.window.toLocaleString()} tokens`}
     >
       <span className="ctx-bar">
         <span className="ctx-bar-fill" style={{ width: `${pct}%` }} />
       </span>
-      ctx {formatTokens(ctx.tokens)} / {formatTokens(ctx.window)} · {pct}%
+      上下文 {formatTokens(ctx.tokens)} / {formatTokens(ctx.window)} · {pct}%
     </span>
   );
 }
@@ -322,8 +316,8 @@ function AgentRow({
             {canSwitchModel ? (
               <select
                 className={`ap-model mb-${backend}`}
-                aria-label={`${a.name}'s model`}
-                title="Switch model; the conversation carries over"
+                aria-label={`${a.name} 的模型`}
+                title="切换模型并保留对话"
                 value={a.model}
                 onChange={(e) => onModel(e.target.value)}
               >
@@ -343,50 +337,42 @@ function AgentRow({
             <div className="ap-agent-actions">
               <button
                 type="button"
-                title="Clear context"
-                aria-label={`Clear ${a.name}'s context`}
+                title="清空上下文"
+                aria-label={`清空 ${a.name} 的上下文`}
                 onClick={onClear}
               >
                 <Icon name="clear" />
               </button>
-              <button
-                type="button"
-                title="Remove"
-                aria-label={`Remove ${a.name}`}
-                onClick={onRemove}
-              >
+              <button type="button" title="移除" aria-label={`移除 ${a.name}`} onClick={onRemove}>
                 <Icon name="close" />
               </button>
             </div>
           )}
         </div>
         {hasState && (
-          <div className="ap-agent-state">{archived ? "archived" : stateLabel(a, connected)}</div>
+          <div className="ap-agent-state">{archived ? "已归档" : stateLabel(a, connected)}</div>
         )}
         {a.goal && <div className="ap-goal">🎯 {a.goal}</div>}
         {hasStatus && (
           <div className="ap-agent-status">
             {canSwitchEffort ? (
-              <label
-                className="ap-status-chip ap-effort-chip"
-                title={`${a.name}'s reasoning effort`}
-              >
-                <span className="ap-chip-k">effort</span>
+              <label className="ap-status-chip ap-effort-chip" title={`${a.name} 的推理强度`}>
+                <span className="ap-chip-k">推理强度</span>
                 <EffortSelect
                   className="ap-effort-select ap-effort"
                   levels={a.effortLevels!}
                   fallback={effortOf(models, a.model).fallback}
                   value={a.effort ?? ""}
                   onChange={(level) => level && onEffort(level)}
-                  label={`${a.name}'s reasoning effort`}
+                  label={`${a.name} 的推理强度`}
                 />
               </label>
             ) : (
-              staticEffort && <span className="ap-status-chip">effort {staticEffort}</span>
+              staticEffort && <span className="ap-status-chip">推理强度 {staticEffort}</span>
             )}
             {a.fast && (
-              <span className="ap-status-chip fast-chip" title="Fast mode">
-                ⚡ fast
+              <span className="ap-status-chip fast-chip" title="快速模式">
+                ⚡ 快速
               </span>
             )}
             {a.account && <span className="ap-status-chip">@{a.account}</span>}

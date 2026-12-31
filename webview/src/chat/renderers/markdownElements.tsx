@@ -62,7 +62,7 @@ export function CopyButton({ text }: { text: () => string }) {
         });
       }}
     >
-      {copied ? "Copied" : "Copy"}
+      {copied ? "已复制" : "复制"}
     </button>
   );
 }
@@ -219,12 +219,7 @@ function issueOf(href: string | undefined): string | null {
 function IssueLink({ id, children }: { id: string; children: ReactNode }) {
   const refs = useContext(IssueRefContext);
   return (
-    <button
-      type="button"
-      className="issue-ref"
-      title={`Issue ${id}`}
-      onClick={() => refs?.open(id)}
-    >
+    <button type="button" className="issue-ref" title={`问题 ${id}`} onClick={() => refs?.open(id)}>
       {children}
     </button>
   );
@@ -358,8 +353,8 @@ function makeHeading(Tag: "h1" | "h2" | "h3" | "h4" | "h5" | "h6") {
         <button
           type="button"
           className="md-heading-anchor"
-          aria-label="Copy link to section"
-          title="Copy section link"
+          aria-label="复制本节链接"
+          title="复制本节链接"
           onClick={(e) => {
             e.preventDefault();
             docNav.onCopyHeadingRef?.(slug);

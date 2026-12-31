@@ -248,9 +248,7 @@ describe("keyboard-less mobile voice input", () => {
       fireEvent.click(document.querySelector(".voice-btn-done")!);
     });
     expect(streams[0].tracks[0].stop).toHaveBeenCalledTimes(1);
-    expect(document.querySelector(".voice-bar-transcribing")?.textContent).toContain(
-      "Transcribing…",
-    );
+    expect(document.querySelector(".voice-bar-transcribing")?.textContent).toContain("正在转写…");
     expect(fetchMock).toHaveBeenCalledWith(
       "api/transcribe?ws=w1",
       expect.objectContaining({ method: "POST", credentials: "include" }),
@@ -405,7 +403,7 @@ describe("keyboard-less mobile voice input", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(document.querySelector(".voice-error-bar")?.textContent).toContain("too large");
+    expect(document.querySelector(".voice-error-bar")?.textContent).toContain("录音过大");
   });
 
   function switchWorkspace(sock: FakeSocket) {

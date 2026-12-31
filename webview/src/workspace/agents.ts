@@ -39,8 +39,8 @@ export function pillLabel(a: AgentInfo, connected: boolean): string {
 // Full label for the message header: includes the activity text.
 export function stateLabel(a: AgentInfo, connected: boolean): string {
   const s = agentState(a);
-  if (s === "working") return a.activity ?? "working";
-  if (s === "waiting") return a.activity ?? "waiting on background work";
-  if (s === "sleeping") return a.activity ?? "sleeping";
-  return connected ? "online" : "offline";
+  if (s === "working") return a.activity ?? runLabels.working;
+  if (s === "waiting") return a.activity ?? "等待后台任务";
+  if (s === "sleeping") return a.activity ?? runLabels.sleeping;
+  return connected ? "在线" : "离线";
 }

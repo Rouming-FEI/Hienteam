@@ -120,7 +120,7 @@ describe("copying a selection from a reply", () => {
     expect(md).toContain("## Done");
     expect(md).toMatch(/^[-*] +item one$/m);
     expect(md).toContain("```bash\ncd /tmp/foo_bar && ls *.cpp\necho [x]\n```");
-    expect(md).not.toContain("Copy");
+    expect(md).not.toContain("复制");
   });
 
   it("copies a code block selected whole as its code", () => {
@@ -347,7 +347,7 @@ describe("Copy buttons", () => {
     expect(container.querySelector("pre .copy-btn")).toBeNull();
     await click(button);
     expect(texts).toEqual(["ls foo_bar/"]);
-    expect(button.textContent).toBe("Copied");
+    expect(button.textContent).toBe("已复制");
     expect(document.querySelector("textarea")).toBeNull();
   });
 
@@ -368,7 +368,7 @@ describe("Copy buttons", () => {
     const { container } = render(<MdBlock>{"```\nx\n```"}</MdBlock>);
     const button = container.querySelector(".copy-btn")!;
     await click(button);
-    expect(button.textContent).toBe("Copy");
+    expect(button.textContent).toBe("复制");
   });
 
   it("puts the focus back where it was", async () => {
@@ -402,7 +402,7 @@ describe("Copy buttons", () => {
     const [read, grep] = container.querySelectorAll(".event-summary-line .copy-btn");
     await click(read);
     expect(writeText).toHaveBeenLastCalledWith("/home/u/a_b.ts");
-    expect(read.textContent).toBe("Copied");
+    expect(read.textContent).toBe("已复制");
     await click(grep);
     expect(writeText).toHaveBeenLastCalledWith("foo_bar in src/");
   });
@@ -442,7 +442,7 @@ describe("Copy buttons", () => {
         }}
       />,
     );
-    fireEvent.click(getByText(/^Result/));
+    fireEvent.click(getByText(/^结果/));
     await click(container.querySelector(".event-result .copy-btn")!);
     expect(writeText).toHaveBeenCalledWith("a_b.ts\nc.ts");
   });
@@ -453,7 +453,7 @@ describe("Copy buttons", () => {
     const { container, getByText } = render(
       <EventItem ev={{ kind: "tool_result", content: "a_b.ts\r\n" }} />,
     );
-    fireEvent.click(getByText(/^Result ·/));
+    fireEvent.click(getByText(/^结果 ·/));
     await click(container.querySelector(".event-result .copy-btn")!);
     expect(writeText).toHaveBeenCalledWith("a_b.ts");
   });

@@ -56,7 +56,7 @@ export function CodeCard({
               });
             }}
           >
-            {copied ? "Copied" : "Copy"}
+            {copied ? "已复制" : "复制"}
           </button>
         </div>
       </div>

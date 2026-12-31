@@ -155,7 +155,7 @@ it("polls only when visible, coalesces refreshes, and checks the switcher immedi
   view.rerender(<TestShell popoverOpen />);
   await tick();
   expect(fetch).toHaveBeenCalledTimes(2);
-  expect(screen.getByText("Changes use live workspace data.")).toBeTruthy();
+  expect(screen.getByText("此处的更改会影响实际工作区数据。")).toBeTruthy();
   expect(screen.getByText(/feat\/demo/)).toBeTruthy();
   fireEvent(window, new Event("pageshow"));
   await tick();
@@ -171,16 +171,16 @@ it("dismisses one production build and protects manual reload after a failed laz
   const alert = vi.spyOn(window, "alert").mockImplementation(() => {});
   render(<TestShell pendingWork={{ current: pending }} />);
   await tick();
-  fireEvent.click(screen.getByText("Reload"));
+  fireEvent.click(screen.getByText("重新加载"));
   expect(confirm).toHaveBeenCalledOnce();
-  fireEvent.click(screen.getByLabelText("Dismiss update"));
+  fireEvent.click(screen.getByLabelText("忽略本次更新"));
   await tick(4000);
-  expect(screen.queryByText("Reload")).toBeNull();
+  expect(screen.queryByText("重新加载")).toBeNull();
   vi.mocked(fetch).mockResolvedValueOnce(prodInfo("c"));
   await tick(4000);
-  fireEvent.click(screen.getByLabelText("Dismiss update"));
+  fireEvent.click(screen.getByLabelText("忽略本次更新"));
   fireEvent(window, new Event("vite:preloadError"));
-  fireEvent.click(screen.getByText("Reload"));
+  fireEvent.click(screen.getByText("重新加载"));
   expect(alert).toHaveBeenCalledOnce();
 });
 
@@ -225,7 +225,7 @@ it("keeps a reconnect update when an earlier poll resolves late", async () => {
   );
   first.resolve(prodInfo("a"));
   await tick();
-  expect(screen.getByText("Reload")).toBeTruthy();
+  expect(screen.getByText("重新加载")).toBeTruthy();
 });
 
 describe("preview idle auto-reload policy", () => {
@@ -250,7 +250,7 @@ describe("preview idle auto-reload policy", () => {
     await tick(3000);
     expect(reload).not.toHaveBeenCalled();
     // Amber dot appears in header split control so user can manually reload.
-    expect(screen.getByLabelText("Update ready")).toBeTruthy();
+    expect(screen.getByLabelText("更新已就绪")).toBeTruthy();
   });
 
   it("defers auto-reload during pending work, highlighter pick/box/paint, scroll-up, overlay, or recent interaction", async () => {
@@ -261,7 +261,7 @@ describe("preview idle auto-reload policy", () => {
     const view = render(<TestShell pendingWork={pending} reloadFn={reload} popoverOpen />);
     await tick(2500);
     expect(reload).not.toHaveBeenCalled();
-    expect(screen.getByText("Waiting for your draft.")).toBeTruthy();
+    expect(screen.getByText("请先处理未发送的草稿。")).toBeTruthy();
 
     // Clear draft, but pickMode is active -> still deferred!
     pending.current = () => null;
@@ -275,7 +275,7 @@ describe("preview idle auto-reload policy", () => {
     );
     await tick(2500);
     expect(reload).not.toHaveBeenCalled();
-    expect(screen.getByText("Waiting while annotating.")).toBeTruthy();
+    expect(screen.getByText("标注期间暂停自动更新。")).toBeTruthy();
 
     // Box armed -> still deferred!
     view.rerender(
@@ -326,12 +326,12 @@ describe("preview idle auto-reload policy", () => {
     const view = render(<TestShell popoverOpen={false} reloadFn={reload} />);
     await tick(3000);
     expect(reload).not.toHaveBeenCalled();
-    expect(screen.queryByLabelText("Update ready")).toBeNull();
+    expect(screen.queryByLabelText("更新已就绪")).toBeNull();
 
     vi.mocked(fetch).mockImplementation(() => Promise.resolve(previewInfo("b")));
     await tick(4000);
     expect(reload).not.toHaveBeenCalled();
-    expect(screen.getByLabelText("Update ready")).toBeTruthy();
+    expect(screen.getByLabelText("更新已就绪")).toBeTruthy();
     view.unmount();
   });
 
@@ -377,7 +377,7 @@ describe("preview idle auto-reload policy", () => {
     );
     stalePoll.resolve(new Response("gone", { status: 404 }));
     await tick(200);
-    expect(screen.queryByText("Preview removed")).toBeNull();
+    expect(screen.queryByText("预览已移除")).toBeNull();
 
     // Production match retains current metadata (branch) and suppresses auto-reload.
     vi.mocked(fetch).mockImplementation(() =>
@@ -401,7 +401,7 @@ describe("preview idle auto-reload policy", () => {
     );
     await tick(4000);
     expect(reload).not.toHaveBeenCalled();
-    expect(screen.getByText("Latest build matches production.")).toBeTruthy();
+    expect(screen.getByText("最新版本与正式版一致。")).toBeTruthy();
     expect(screen.getByText(/feat\/demo/)).toBeTruthy();
   });
 
@@ -409,12 +409,12 @@ describe("preview idle auto-reload policy", () => {
     vi.mocked(fetch).mockResolvedValueOnce(new Response("not found", { status: 404 }));
     const view = render(<TestShell popoverOpen />);
     await tick();
-    expect(screen.getByText("Preview removed")).toBeTruthy();
+    expect(screen.getByText("预览已移除")).toBeTruthy();
 
     vi.mocked(fetch).mockResolvedValueOnce(previewInfo("a", "a"));
     view.rerender(<TestShell build={{ loaded: "a", current: "a", initSeq: 0 }} popoverOpen />);
     await tick(4000);
-    expect(screen.getByText("Latest build matches production.")).toBeTruthy();
+    expect(screen.getByText("最新版本与正式版一致。")).toBeTruthy();
   });
 });
 
@@ -453,7 +453,7 @@ describe("previewDisplayMeta naming priority", () => {
       ),
     ).toEqual({
       title: "feat/demo",
-      detail: "agent-team · 2 sessions",
+      detail: "agent-team · 2 个会话",
     });
     expect(previewDisplayMeta({ ...preview, workspaceIds: [] }, [], projects)).toEqual({
       title: "feat/demo",

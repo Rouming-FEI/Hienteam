@@ -14,18 +14,18 @@ export function HistoryHint({
   if (!loaded) {
     return (
       <div className="history-hint history-loading">
-        <span className="spinner" /> Loading conversation…
+        <span className="spinner" /> 正在加载会话…
       </div>
     );
   }
   if (loading) {
     return (
       <div className="history-hint history-loading">
-        <span className="spinner" /> Loading older messages…
+        <span className="spinner" /> 正在加载更早的消息…
       </div>
     );
   }
-  if (hasMore) return <div className="history-hint">Scroll up for older messages</div>;
-  if (count > 0) return <div className="history-hint history-start">Beginning of conversation</div>;
+  if (hasMore) return <div className="history-hint">向上滚动查看更早的消息</div>;
+  if (count > 0) return <div className="history-hint history-start">已到会话开头</div>;
   return null;
 }

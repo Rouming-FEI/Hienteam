@@ -38,8 +38,8 @@ export function previewDisplayMeta(
       title: meaningfulBranch || preview.label,
       detail:
         projectNames.length === 1
-          ? `${projectNames[0]} · ${matched.length} sessions`
-          : `${matched.length} sessions`,
+          ? `${projectNames[0]} · ${matched.length} 个会话`
+          : `${matched.length} 个会话`,
     };
   }
   if (meaningfulBranch) {
@@ -84,7 +84,7 @@ export function PreviewHeaderControl({
 }) {
   if (!builds.isPreview) return null;
   const branch = shortBranchLabel(builds.currentPreview);
-  const fullBranch = builds.currentPreview?.branch || builds.currentPreview?.label || "Preview";
+  const fullBranch = builds.currentPreview?.branch || builds.currentPreview?.label || "预览版";
 
   return (
     <button
@@ -94,19 +94,19 @@ export function PreviewHeaderControl({
       data-compaction={compaction}
       aria-expanded={switcherOpen}
       aria-haspopup="dialog"
-      aria-label={`Preview ${fullBranch}, switch UI build`}
-      title={`Preview · ${fullBranch}`}
+      aria-label={`预览 ${fullBranch}，切换界面版本`}
+      title={`预览 · ${fullBranch}`}
       onClick={onOpenSwitcher}
     >
       <Icon name="preview" className="preview-chip-icon" />
       <span className="preview-chip-text">
-        <span className="preview-chip-kind">Preview</span>
+        <span className="preview-chip-kind">预览</span>
         {compaction === "full" && branch && (
           <span className="preview-chip-branch clip"> · {branch}</span>
         )}
       </span>
       {builds.pendingPreviewIndicator && (
-        <span className="preview-chip-dot" aria-label="Update ready" />
+        <span className="preview-chip-dot" aria-label="更新已就绪" />
       )}
       <Icon name="chevronDown" className="preview-chip-chevron" />
     </button>
@@ -138,13 +138,13 @@ export function PreviewsList({
       {builds.failure && (
         <div className="previews-banner is-error" role="alert">
           <div className="previews-banner-copy">
-            <strong>{builds.failure}</strong>
+            <strong>{builds.statusError || "刷新失败"}</strong>
             <span>
               {builds.failure === "Preview removed"
-                ? "This preview build is no longer published."
+                ? "此预览版已下线。"
                 : builds.failure === "Sign in"
-                  ? "Authentication expired. Reload to sign in."
-                  : "Could not check UI builds."}
+                  ? "登录已过期，请重新加载并登录。"
+                  : "无法检查界面版本。"}
             </span>
           </div>
           {builds.failure === "Preview removed" ? (
@@ -153,7 +153,7 @@ export function PreviewsList({
               className="previews-banner-btn"
               onClick={() => builds.navigate("production")}
             >
-              Production
+              正式版
             </button>
           ) : (
             <button
@@ -163,7 +163,7 @@ export function PreviewsList({
                 builds.failure === "Sign in" ? builds.navigate() : void builds.refresh()
               }
             >
-              {builds.failure === "Sign in" ? "Sign in" : "Retry"}
+              {builds.failure === "Sign in" ? "登录" : "重试"}
             </button>
           )}
         </div>
@@ -172,14 +172,14 @@ export function PreviewsList({
       {!builds.failure && builds.matchesProduction && (
         <div className="previews-banner is-info" role="status">
           <div className="previews-banner-copy">
-            <span>Latest build matches production.</span>
+            <span>最新版本与正式版一致。</span>
           </div>
           <button
             type="button"
             className="previews-banner-btn"
             onClick={() => builds.navigate("production")}
           >
-            Production
+            正式版
           </button>
         </div>
       )}
@@ -188,11 +188,11 @@ export function PreviewsList({
         <div className="previews-banner is-update" role="status">
           <span className="previews-banner-dot" aria-hidden="true" />
           <div className="previews-banner-copy">
-            <strong>Update ready</strong>
-            <span>{builds.deferReason ?? "A newer build is ready to load."}</span>
+            <strong>更新已就绪</strong>
+            <span>{builds.deferReason ?? "可重新加载以使用新版本。"}</span>
           </div>
           <button type="button" className="previews-banner-btn" onClick={() => builds.navigate()}>
-            Reload now
+            立即重新加载
           </button>
         </div>
       )}
@@ -212,7 +212,7 @@ export function PreviewsList({
               {!builds.isPreview ? <Icon name="check" /> : <span className="preview-target-dot" />}
             </span>
             <span className="preview-target-body">
-              <span className="preview-target-title clip">Production</span>
+              <span className="preview-target-title clip">正式版</span>
             </span>
           </button>
         </div>
@@ -250,7 +250,7 @@ export function PreviewsList({
         })}
       </div>
 
-      <div className="previews-footnote">Changes use live workspace data.</div>
+      <div className="previews-footnote">此处的更改会影响实际工作区数据。</div>
     </div>
   );
 }

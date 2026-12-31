@@ -12,9 +12,9 @@ import { Icon } from "../panels/Icon";
 const PHONE = "(max-width: 768px), (max-height: 500px)";
 
 const surfaces = {
-  status: { title: "系统状态", label: "System status", width: 304, height: 500 },
-  previews: { title: "界面预览", label: "UI Previews", width: 304, height: 420 },
-  inbox: { title: "待办中心", label: "待办中心", width: 416, height: 600 },
+  status: { title: "系统状态", width: 304, height: 500 },
+  previews: { title: "界面预览", width: 304, height: 420 },
+  inbox: { title: "待办中心", width: 416, height: 600 },
 };
 export type StatusPopoverMode = keyof typeof surfaces;
 export type StatusPopoverPlacement = "sidebar" | "header";
@@ -187,7 +187,7 @@ export function StatusPopover({
         tabIndex={-1}
         role="dialog"
         aria-modal={isPhone ? "true" : undefined}
-        aria-label={surfaces[mode].label}
+        aria-label={surfaces[mode].title}
         className={`status-popover${mode === "previews" ? " is-previews" : ""}`}
         style={pos}
       >
@@ -199,8 +199,8 @@ export function StatusPopover({
               <button
                 type="button"
                 className="status-popover-icon-btn"
-                aria-label="Refresh previews"
-                title="Refresh"
+                aria-label="刷新预览列表"
+                title="刷新"
                 onClick={onRefreshPreviews}
               >
                 <Icon name="reload" />
@@ -209,8 +209,8 @@ export function StatusPopover({
             <button
               type="button"
               className="status-popover-icon-btn"
-              aria-label="Close"
-              title="Close"
+              aria-label="关闭"
+              title="关闭"
               onClick={onClose}
             >
               <Icon name="close" />

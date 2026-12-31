@@ -26,32 +26,32 @@ export function VoiceBar({
       <div className="voice-bar voice-bar-transcribing" role="status" aria-live="polite">
         <span className="voice-spinner" aria-hidden="true" />
         <span className="voice-status">
-          {voice.finishMode === "send" ? "Transcribing & sending…" : "Transcribing…"}
+          {voice.finishMode === "send" ? "正在转写并发送…" : "正在转写…"}
         </span>
         <span className="voice-spacer" />
         <button
           type="button"
           className="voice-btn voice-btn-cancel"
           onClick={voice.cancel}
-          title="Cancel transcription"
+          title="取消转写"
         >
-          Cancel
+          取消
         </button>
       </div>
     );
   }
 
   return (
-    <div className="voice-bar voice-bar-recording" role="region" aria-label="Voice recording">
+    <div className="voice-bar voice-bar-recording" role="region" aria-label="语音录制">
       <button
         type="button"
         className="voice-btn voice-btn-cancel"
         onClick={voice.cancel}
-        title="Cancel recording"
-        aria-label="Cancel recording"
+        title="取消录音"
+        aria-label="取消录音"
       >
         <Icon name="close" />
-        <span className="voice-btn-label">Cancel</span>
+        <span className="voice-btn-label">取消</span>
       </button>
       <div className="voice-live">
         <span className="voice-dot" aria-hidden="true" />
@@ -85,21 +85,21 @@ export function VoiceBar({
           type="button"
           className="voice-btn voice-btn-done"
           onClick={() => voice.finish("draft")}
-          title="Transcribe into draft without opening keyboard"
-          aria-label="Done"
+          title="转写到草稿，不弹出键盘"
+          aria-label="完成"
         >
           <Icon name="check" />
-          <span className="voice-btn-label">Done</span>
+          <span className="voice-btn-label">完成</span>
         </button>
         <button
           type="button"
           className="voice-btn voice-btn-send"
           onClick={() => voice.finish("send")}
-          title={targetBusy ? "Transcribe and queue message" : "Transcribe and send immediately"}
-          aria-label={targetBusy ? "Queue" : "Send"}
+          title={targetBusy ? "转写后加入队列" : "转写后立即发送"}
+          aria-label={targetBusy ? "加入队列" : "发送"}
         >
           <Icon name="up" />
-          <span className="voice-btn-label">{targetBusy ? "Queue" : "Send"}</span>
+          <span className="voice-btn-label">{targetBusy ? "加入队列" : "发送"}</span>
         </button>
       </div>
     </div>
@@ -113,14 +113,14 @@ export function VoiceErrorBanner({ voice }: { voice: VoiceRecorderController }) 
       <span className="voice-error-text">{voice.error}</span>
       {voice.canRetry && (
         <button type="button" className="voice-error-retry" onClick={voice.retry}>
-          Retry
+          重试
         </button>
       )}
       <button
         type="button"
         className="voice-error-close"
         onClick={voice.dismissError}
-        aria-label="Dismiss voice error"
+        aria-label="关闭语音错误提示"
       >
         ✕
       </button>

@@ -56,7 +56,7 @@ const dialog = (list = models) => {
       onAdd={onAdd}
     />,
   );
-  const trigger = () => utils.getByRole("button", { name: "Model" });
+  const trigger = () => utils.getByRole("button", { name: "模型" });
   const openMenu = () => {
     if (trigger().getAttribute("aria-expanded") !== "true") fireEvent.click(trigger());
   };
@@ -77,7 +77,7 @@ const dialog = (list = models) => {
     }
     fireEvent.click(opt()!);
   };
-  const effort = () => utils.queryByLabelText("Reasoning effort") as HTMLSelectElement | null;
+  const effort = () => utils.queryByLabelText("推理强度") as HTMLSelectElement | null;
   const levels = () => [...effort()!.options].map((o) => o.textContent);
   return { ...utils, onAdd, onClose, trigger, openMenu, toggleGroup, pickModel, effort, levels };
 };
@@ -134,10 +134,10 @@ describe("adding an agent", () => {
 
   it("offers the effort levels of the model chosen, its default first", () => {
     const d = dialog();
-    expect(d.levels()).toEqual(["default (high)", "low", "medium", "high"]);
+    expect(d.levels()).toEqual(["默认（high）", "low", "medium", "high"]);
     d.pickModel("gpt-6.3-astra");
     expect(d.levels()).toEqual([
-      "default (medium)",
+      "默认（medium）",
       "low",
       "medium",
       "high",
@@ -147,9 +147,9 @@ describe("adding an agent", () => {
       "persistent",
     ]);
     d.pickModel("claude-opus-5-5");
-    expect(d.levels()).toEqual(["default", "low", "medium", "high", "xhigh", "max"]);
+    expect(d.levels()).toEqual(["默认", "low", "medium", "high", "xhigh", "max"]);
     d.pickModel("cursor/gemini-4-argon");
-    expect(d.levels()).toEqual(["default (medium)", "low", "medium", "high"]);
+    expect(d.levels()).toEqual(["默认（medium）", "low", "medium", "high"]);
     d.pickModel("cursor/composer-2.5");
     expect(d.effort()).toBeNull();
   });
@@ -161,7 +161,7 @@ describe("adding an agent", () => {
     expect(d.effort()!.value).toBe("high");
     d.pickModel("gpt-6.3-astra");
     expect(d.levels()).toEqual([
-      "default (medium)",
+      "默认（medium）",
       "low",
       "medium",
       "high",

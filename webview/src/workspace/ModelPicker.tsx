@@ -178,7 +178,7 @@ export function ModelPicker({
         ref={triggerRef}
         type="button"
         className={`model-picker-trigger${open ? " open" : ""}`}
-        aria-label="Model"
+        aria-label="模型"
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => onOpenChange(!open)}
@@ -209,7 +209,7 @@ export function ModelPicker({
           ref={menuRef}
           className="model-picker-menu"
           role="listbox"
-          aria-label="Models"
+          aria-label="模型列表"
           style={menuStyle}
           onFocus={() => {
             menuFocusedRef.current = true;

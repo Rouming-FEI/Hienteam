@@ -160,14 +160,14 @@ function remarkDetails() {
           const details: MdNode = {
             type: "details",
             data: { hName: "details", hProperties: m[1] ? { open: true } : {} },
-            children: [summary("Details")],
+            children: [summary("详情")],
           };
           into.push(details);
           outer.push(into);
           into = untitled = details.children!;
           continue;
         } else if (into === untitled && into.length === 1) {
-          into[0] = summary(m[2].trim() || "Details");
+          into[0] = summary(m[2].trim() || "详情");
         } else {
           into.push(...prose(m[0]));
         }
@@ -195,11 +195,11 @@ function remarkDetails() {
 }
 
 const ALERT_LABELS: Record<string, string> = {
-  note: "Note",
-  tip: "Tip",
-  important: "Important",
-  warning: "Warning",
-  caution: "Caution",
+  note: "说明",
+  tip: "提示",
+  important: "重要",
+  warning: "警告",
+  caution: "注意",
 };
 const ALERT_MARKER = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(?:\r?\n|$)/i;
 

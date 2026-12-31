@@ -108,7 +108,7 @@ function viewportBox(): { width: number; height: number } {
 // Full-screen interactive viewer for images and rendered Mermaid diagrams:
 // direct rAF-coalesced touch/pointer manipulation, focal-point pinch + pan,
 // seamless 2->1 finger handoff, incremental wall clamping, drag-safe double-tap,
-// swipe-down dismiss, and on-demand "Original" image loading.
+// swipe-down dismiss, and on-demand "原图" image loading.
 export function MediaLightbox({ item, onClose }: { item: LightboxItem; onClose: () => void }) {
   const [displayPct, setDisplayPct] = useState(100);
   const [isZoomed, setIsZoomed] = useState(false);
@@ -817,17 +817,17 @@ export function MediaLightbox({ item, onClose }: { item: LightboxItem; onClose: 
       className="media-lightbox"
       role="dialog"
       aria-modal="true"
-      aria-label={title || "Media preview"}
+      aria-label={title || "媒体预览"}
     >
       <div className="media-lightbox-bar">
         <span className="media-lightbox-title clip" title={title}>
-          {title || "Preview"}
+          {title || "预览"}
         </span>
         <button
           type="button"
           className="media-lb-close"
-          aria-label="Close preview"
-          title="Close"
+          aria-label="关闭预览"
+          title="关闭"
           onClick={onClose}
         >
           <Icon name="close" />
@@ -887,13 +887,13 @@ export function MediaLightbox({ item, onClose }: { item: LightboxItem; onClose: 
         </div>
       </div>
       <div className="media-lightbox-dock-wrap">
-        <div className="media-lightbox-dock" role="toolbar" aria-label="Preview controls">
+        <div className="media-lightbox-dock" role="toolbar" aria-label="预览控制">
           <div className="media-lb-zoom">
             <button
               type="button"
               className="media-lb-icon-btn"
-              aria-label="Zoom out"
-              title="Zoom out"
+              aria-label="缩小"
+              title="缩小"
               onClick={() => zoomBy(0.8)}
             >
               <Icon name="minus" />
@@ -901,8 +901,8 @@ export function MediaLightbox({ item, onClose }: { item: LightboxItem; onClose: 
             <button
               type="button"
               className="media-lb-pct"
-              aria-label="Reset zoom"
-              title="Reset zoom"
+              aria-label="重置缩放"
+              title="重置缩放"
               onClick={() => resetView(true)}
             >
               {displayPct}%
@@ -910,8 +910,8 @@ export function MediaLightbox({ item, onClose }: { item: LightboxItem; onClose: 
             <button
               type="button"
               className="media-lb-icon-btn"
-              aria-label="Zoom in"
-              title="Zoom in"
+              aria-label="放大"
+              title="放大"
               onClick={() => zoomBy(1.25)}
             >
               <Icon name="plus" />
@@ -927,16 +927,16 @@ export function MediaLightbox({ item, onClose }: { item: LightboxItem; onClose: 
             >
               {showOriginal ? (
                 originalLoaded ? (
-                  "Original"
+                  "原图"
                 ) : (
-                  "Loading…"
+                  "加载中…"
                 )
               ) : item.kind === "image" && item.size ? (
                 <>
-                  Original<span className="media-lb-size"> · {formatSize(item.size)}</span>
+                  原图<span className="media-lb-size"> · {formatSize(item.size)}</span>
                 </>
               ) : (
-                "Original"
+                "原图"
               )}
             </button>
           )}
@@ -946,10 +946,10 @@ export function MediaLightbox({ item, onClose }: { item: LightboxItem; onClose: 
               href={rawHref}
               target="_blank"
               rel="noopener noreferrer"
-              title="Open raw"
+              title="打开原文件"
             >
               <Icon name="external" />
-              <span>Raw</span>
+              <span>原文件</span>
             </a>
           )}
         </div>

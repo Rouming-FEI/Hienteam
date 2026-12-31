@@ -182,7 +182,7 @@ describe("the transcript", () => {
     const resumed = agentCard({ usage, durationMs: 27_800 });
     expect(time(resumed)).toBe("27.8s");
     fireEvent.click(resumed.querySelector(".subagent-header")!);
-    expect(resumed.querySelector(".subagent-usage")!.textContent).toBe("14k tokens · 3 tools");
+    expect(resumed.querySelector(".subagent-usage")!.textContent).toBe("14k tokens · 3 次工具调用");
     expect(time(agentCard({ usage }))).toBe("43.6s");
     expect(time(agentCard({ usage, status: "running" }))).toBeNull();
   });

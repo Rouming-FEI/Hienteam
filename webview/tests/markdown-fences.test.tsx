@@ -185,11 +185,11 @@ describe("MarkdownCodeBlock and HtmlCodeBlock cards", () => {
     expect(copied).toContain("````markdown");
     expect(copied).toContain("```bash");
 
-    fireEvent.click(getByRole("button", { name: "Source" }));
+    fireEvent.click(getByRole("button", { name: "源码" }));
     expect(card.querySelector(":scope > pre")).not.toBeNull();
     expect(card.querySelector(".md-card-preview")).toBeNull();
 
-    fireEvent.click(getByRole("button", { name: "Preview" }));
+    fireEvent.click(getByRole("button", { name: "预览" }));
     expect(card.querySelector(".md-card-preview")).not.toBeNull();
   });
 
@@ -214,16 +214,16 @@ describe("MarkdownCodeBlock and HtmlCodeBlock cards", () => {
 
     // No separate banner row inside the card; JS toggle lives directly in the card header.
     expect(card.querySelector(".html-preview-banner")).toBeNull();
-    fireEvent.click(getByRole("button", { name: "Run JS" }));
+    fireEvent.click(getByRole("button", { name: "运行 JS" }));
     const activeIframe = card.querySelector("iframe")!;
     expect(activeIframe.getAttribute("sandbox")).toBe("allow-scripts");
     expect(activeIframe.getAttribute("sandbox")).not.toContain("allow-same-origin");
     expect(activeIframe.getAttribute("srcdoc")).toContain("script-src 'unsafe-inline'");
 
-    fireEvent.click(getByRole("button", { name: "JS On" }));
+    fireEvent.click(getByRole("button", { name: "JS 已启用" }));
     expect(card.querySelector("iframe")!.getAttribute("sandbox")).toBe("");
 
-    fireEvent.click(getByRole("button", { name: "Source" }));
+    fireEvent.click(getByRole("button", { name: "源码" }));
     expect(card.querySelector("iframe")).toBeNull();
     expect(card.querySelector("pre.code-card-source")).not.toBeNull();
   });

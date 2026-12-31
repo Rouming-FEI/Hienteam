@@ -35,14 +35,14 @@ export function MarkdownCodeBlock({
       className="markdown-code-card"
       actions={
         canPreview ? (
-          <div className="code-card-seg" role="group" aria-label="Markdown view mode">
+          <div className="code-card-seg" role="group" aria-label="Markdown 查看模式">
             <button
               type="button"
               className={`code-card-btn${showingPreview ? " active" : ""}`}
               aria-pressed={showingPreview}
               onClick={() => setMode("preview")}
             >
-              Preview
+              预览
             </button>
             <button
               type="button"
@@ -50,7 +50,7 @@ export function MarkdownCodeBlock({
               aria-pressed={!showingPreview}
               onClick={() => setMode("source")}
             >
-              Source
+              源码
             </button>
           </div>
         ) : undefined

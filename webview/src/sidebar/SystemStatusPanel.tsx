@@ -12,6 +12,10 @@ export function footerDensityFor(width: number): FooterDensity {
   return "normal";
 }
 
+function percentage(text: string) {
+  return text.replace(/ left$/, "");
+}
+
 export function SystemStatusPanel({
   status,
   connected = true,
@@ -48,15 +52,29 @@ export function SystemStatusPanel({
   const model = buildStatusModel(status, { connected, accounts, defaultAccount, now });
   const { summary } = model;
   const showPreview = previewCount > 0 && Boolean(onOpenPreviews);
-  const fullLabel = summary.label;
+  const stateLabel = {
+    offline: "已离线",
+    connecting: "正在连接…",
+    stale: "额度数据已过期",
+    quota: "",
+    unavailable: "",
+  }[summary.kind];
+  const fullLabel = stateLabel || summary.label;
   const providerDisplay =
-    density === "compact"
+    stateLabel ||
+    (density === "compact"
       ? summary.compactLabel
       : density === "narrow"
         ? summary.shortProviderLabel
-        : summary.providerLabel;
+        : summary.providerLabel);
   const showWindow = density !== "compact" && summary.windowLabel !== null;
-  const displaySecondary = density === "compact" ? summary.compactSecondary : summary.secondary;
+  const secondary = summary.kind === "offline" ? "上次已知状态" : summary.secondary;
+  const displaySecondary =
+    density !== "compact"
+      ? secondary
+      : summary.kind === "offline"
+        ? "已离线"
+        : summary.compactSecondary;
 
   return (
     <div className="sidebar-footer" data-density={density}>
@@ -68,8 +86,8 @@ export function SystemStatusPanel({
         aria-haspopup="dialog"
         aria-label={
           summary.pctText
-            ? `System status: ${fullLabel} ${summary.pctText}, ${summary.secondary}`
-            : `System status: ${fullLabel}, ${summary.secondary}`
+            ? `系统状态：${fullLabel} 剩余 ${percentage(summary.pctText)}，${secondary}`
+            : `系统状态：${fullLabel}，${secondary}`
         }
         onClick={onOpenStatus}
       >
@@ -82,8 +100,8 @@ export function SystemStatusPanel({
             <span className="status-footer-pct" data-severity={summary.severity}>
               {summary.pctText.endsWith(" left") ? (
                 <>
-                  <span className="status-footer-pct-num">{summary.pctText.slice(0, -5)}</span>
-                  <span className="status-footer-pct-unit"> left</span>
+                  <span className="status-footer-pct-unit">剩余 </span>
+                  <span className="status-footer-pct-num">{percentage(summary.pctText)}</span>
                 </>
               ) : (
                 summary.pctText
@@ -103,8 +121,8 @@ export function SystemStatusPanel({
           className={`status-footer-preview${previewActive ? " is-active" : ""}${previewsOpen ? " is-open" : ""}`}
           aria-expanded={previewsOpen}
           aria-haspopup="dialog"
-          aria-label={`UI Previews (${previewCount})`}
-          title={`UI Previews (${previewCount})`}
+          aria-label={`界面预览 (${previewCount})`}
+          title={`界面预览 (${previewCount})`}
           onClick={onOpenPreviews}
         >
           <Icon name="preview" />
@@ -171,11 +189,11 @@ export function StatusDetails({
                   <span className="status-group-identity">
                     <span className="status-group-name clip">{group.displayName}</span>
                     {group.metaTag && <span className="status-group-tag">{group.metaTag}</span>}
-                    {group.isDefault && <span className="status-group-badge">Default</span>}
+                    {group.isDefault && <span className="status-group-badge">默认</span>}
                   </span>
                   {group.stale ? (
                     <span className="status-group-age is-stale">
-                      {group.ageText ? `Stale · ${group.ageText}` : "Stale"}
+                      {group.ageText ? `已过期 · ${group.ageText}` : "已过期"}
                     </span>
                   ) : (
                     group.ageText && <span className="status-group-age">{group.ageText}</span>
@@ -192,13 +210,13 @@ export function StatusDetails({
                         <span
                           className="status-window-bar"
                           role="progressbar"
-                          aria-label={`${group.displayName} ${win.id} remaining`}
+                          aria-label={`${group.displayName} ${win.id} 剩余额度`}
                           aria-valuemin={0}
                           aria-valuemax={100}
                           aria-valuenow={
                             win.remaining === null ? undefined : Math.round(win.remaining * 100)
                           }
-                          aria-valuetext={win.pctText}
+                          aria-valuetext={percentage(win.pctText)}
                         >
                           <span
                             className="status-window-fill"
@@ -210,18 +228,18 @@ export function StatusDetails({
                           className="status-window-pct"
                           data-severity={group.stale ? "stale" : win.severity}
                         >
-                          {win.pctText}
+                          {percentage(win.pctText)}
                         </span>
                       </div>
                       <div className="status-window-sub">
-                        {win.exhausted ? (
-                          <>
-                            <span className="status-window-exhausted">Exhausted</span>
-                            <span> · {win.resetDisplay}</span>
-                          </>
-                        ) : (
-                          win.resetDisplay
+                        {win.exhausted && (
+                          <span className="status-window-exhausted">已用尽 · </span>
                         )}
+                        {win.expired
+                          ? "等待刷新"
+                          : win.resetText === "—"
+                            ? "重置时间未知"
+                            : `${win.resetText} 后重置`}
                       </div>
                     </div>
                   ))}
@@ -237,7 +255,7 @@ export function StatusDetails({
           <div className="status-account-section">
             <div className="status-account-row">
               <label className="status-account-label" htmlFor="status-default-account">
-                Default account
+                默认账号
               </label>
               <select
                 id="status-default-account"
@@ -246,7 +264,7 @@ export function StatusDetails({
                 disabled={!connected}
                 onChange={(e) => onSetDefault(e.target.value || null)}
               >
-                <option value="">local</option>
+                <option value="">本机账号</option>
                 {accounts.map((a) => (
                   <option key={a} value={a}>
                     {a}
@@ -254,7 +272,7 @@ export function StatusDetails({
                 ))}
               </select>
             </div>
-            <div className="status-account-hint">For agents without a pinned account.</div>
+            <div className="status-account-hint">未指定账号的智能体将使用此账号。</div>
           </div>
         )}
         <div className="status-host-strip">

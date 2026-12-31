@@ -12,7 +12,7 @@ export const ORIGIN_GLYPH: Record<MessageOrigin["role"], string> = {
 
 export function originLabel(from: MessageOrigin): string {
   if (from.role === "lead") return "Lead";
-  if (from.role === "panel") return `Panel · ${from.name}`;
+  if (from.role === "panel") return `面板 · ${from.name}`;
   return from.role === "peer" ? `${from.name} · lead` : from.name;
 }
 

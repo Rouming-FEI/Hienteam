@@ -4,10 +4,10 @@ import { MdBlock } from "../markdown";
 import { SessionLinkContext, bannerFirstLine, bannerFolds } from "./shared";
 
 const BANNER_LABEL: Record<string, string> = {
-  wakeup: "Woke up",
-  schedule: "Scheduled",
-  skill: "Skill",
-  error: "Error",
+  wakeup: "已唤醒",
+  schedule: "已安排",
+  skill: "技能",
+  error: "错误",
 };
 
 // Inline status line: compaction, CLI notices, API retries. Rendered as a
@@ -68,7 +68,7 @@ export const BannerItem = memo(function BannerItem({
             setOpen((v) => !v);
           }}
         >
-          {open ? "less" : "more"}
+          {open ? "收起" : "展开"}
         </button>
       )}
     </div>
@@ -76,13 +76,13 @@ export const BannerItem = memo(function BannerItem({
 });
 
 const ACTION_LABEL: Record<string, string> = {
-  start_session: "New session",
-  message_session: "Message",
-  message_project: "Message to project",
-  stop_session: "Stopped",
-  archive_session: "Archived",
-  report_progress: "Progress to lead",
-  finish_task: "Task finished",
+  start_session: "新建会话",
+  message_session: "发送消息",
+  message_project: "向项目发送消息",
+  stop_session: "已停止",
+  archive_session: "已归档",
+  report_progress: "向 Lead 汇报进度",
+  finish_task: "任务完成",
 };
 
 // A panel call as the panel renders it (claude.ts formatPanelTool): the
@@ -144,7 +144,7 @@ export const PanelActionItem = memo(function PanelActionItem({
           (session && links.open ? (
             <button
               className="action-target"
-              title="Open that session"
+              title="打开该会话"
               onClick={() => links.open!(session)}
             >
               {target}
@@ -172,7 +172,7 @@ export const PanelActionItem = memo(function PanelActionItem({
             setOpen((v) => !v);
           }}
         >
-          {open ? "less" : "more"}
+          {open ? "收起" : "展开"}
         </button>
       )}
     </div>

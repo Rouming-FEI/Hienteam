@@ -170,11 +170,11 @@ describe("StatusPopover", () => {
     const onSetDefault = vi.fn();
     render(<Harness previewCount={2} onSetDefault={onSetDefault} />);
 
-    const trigger = screen.getByRole("button", { name: /System status/i });
+    const trigger = screen.getByRole("button", { name: /系统状态/i });
     trigger.focus();
     fireEvent.click(trigger);
 
-    const dialog = screen.getByRole("dialog", { name: "System status" });
+    const dialog = screen.getByRole("dialog", { name: "系统状态" });
     expect(dialog).toBeTruthy();
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.queryByTestId("previews-body")).toBeNull();
@@ -183,7 +183,7 @@ describe("StatusPopover", () => {
     expect(within(dialog).getByText("12 / 32 GB")).toBeTruthy();
     expect(within(dialog).getByText("16 核 · 运行 3d 2h")).toBeTruthy();
 
-    const select = screen.getByLabelText<HTMLSelectElement>("Default account");
+    const select = screen.getByLabelText<HTMLSelectElement>("默认账号");
     expect(select.value).toBe("");
     fireEvent.change(select, { target: { value: "work" } });
     expect(onSetDefault).toHaveBeenLastCalledWith("work");
@@ -198,13 +198,13 @@ describe("StatusPopover", () => {
   it("opens Previews-only popover from footer badge without Status tabs and dismisses on outside pointerdown", () => {
     render(<Harness previewCount={2} accounts={[]} />);
 
-    const previewBtn = screen.getByRole("button", { name: "UI Previews (2)" });
+    const previewBtn = screen.getByRole("button", { name: "界面预览 (2)" });
     fireEvent.click(previewBtn);
 
-    expect(screen.getByRole("dialog", { name: "UI Previews" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "界面预览" })).toBeTruthy();
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.getByTestId("previews-body")).toBeTruthy();
-    expect(screen.queryByLabelText("Default account")).toBeNull();
+    expect(screen.queryByLabelText("默认账号")).toBeNull();
 
     fireEvent.pointerDown(screen.getByTestId("outside"));
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -212,8 +212,8 @@ describe("StatusPopover", () => {
 
   it("disables the default account selector while disconnected", () => {
     render(<Harness connected={false} />);
-    fireEvent.click(screen.getByRole("button", { name: /System status/i }));
-    const select = screen.getByLabelText<HTMLSelectElement>("Default account");
+    fireEvent.click(screen.getByRole("button", { name: /系统状态/i }));
+    const select = screen.getByLabelText<HTMLSelectElement>("默认账号");
     expect(select.disabled).toBe(true);
   });
 
@@ -222,8 +222,8 @@ describe("StatusPopover", () => {
     window.addEventListener("keydown", windowEscape);
     try {
       render(<Harness />);
-      fireEvent.click(screen.getByRole("button", { name: /System status/i }));
-      expect(screen.getByRole("dialog", { name: "System status" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: /系统状态/i }));
+      expect(screen.getByRole("dialog", { name: "系统状态" })).toBeTruthy();
       fireEvent.keyDown(document, { key: "Escape" });
       expect(screen.queryByRole("dialog")).toBeNull();
       expect(windowEscape).not.toHaveBeenCalled();

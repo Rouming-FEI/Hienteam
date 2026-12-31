@@ -75,12 +75,12 @@ export function appendTranscriptToDraft(existing: string, transcript: string): s
 }
 
 export function voiceSupportError(): string | null {
-  if (typeof window === "undefined") return "Voice input is unavailable.";
+  if (typeof window === "undefined") return "语音输入不可用。";
   if (window.isSecureContext === false) {
-    return "Voice input requires an HTTPS connection.";
+    return "语音输入需要 HTTPS 连接。";
   }
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-    return "Voice recording is not supported in this browser.";
+    return "当前浏览器不支持录音。";
   }
   return null;
 }
@@ -88,17 +88,17 @@ export function voiceSupportError(): string | null {
 function describeMicError(err: unknown): string {
   const name = err instanceof Error ? err.name : "";
   if (name === "NotAllowedError" || name === "PermissionDeniedError") {
-    return "Microphone permission was denied.";
+    return "麦克风权限已被拒绝。";
   }
   if (name === "NotFoundError" || name === "DevicesNotFoundError") {
-    return "No microphone was found.";
+    return "未找到麦克风。";
   }
   if (name === "NotReadableError") {
-    return "Microphone is busy in another app.";
+    return "麦克风正被其他应用占用。";
   }
   return err instanceof Error && err.message
-    ? `Could not access microphone: ${err.message}`
-    : "Could not access microphone.";
+    ? `无法访问麦克风：${err.message}`
+    : "无法访问麦克风。";
 }
 
 interface FailedClip {
@@ -243,8 +243,8 @@ export function useVoiceRecorder({
           typeof body?.error === "string" && body.error
             ? body.error
             : res.status === 413
-              ? "Recording is too large to upload."
-              : `Transcription failed (${res.status})`;
+              ? "录音过大，无法上传。"
+              : `转写失败 (${res.status})`;
         setFailedClip(clip);
         setError(msg);
         setPhase("idle");
@@ -253,7 +253,7 @@ export function useVoiceRecorder({
       const text = typeof body?.text === "string" ? body.text.trim() : "";
       setPhase("idle");
       if (!text) {
-        onNoticeRef.current?.("No speech detected.");
+        onNoticeRef.current?.("未检测到语音。");
         return;
       }
       onTranscriptRef.current(text, clip.workspaceId, clip.mode);
@@ -264,11 +264,7 @@ export function useVoiceRecorder({
         return;
       }
       setFailedClip(clip);
-      setError(
-        e instanceof Error && e.message
-          ? `Transcription failed: ${e.message}`
-          : "Transcription failed.",
-      );
+      setError(e instanceof Error && e.message ? `转写失败：${e.message}` : "转写失败。");
       setPhase("idle");
     } finally {
       if (pending.current?.controller === controller) pending.current = null;
@@ -342,7 +338,7 @@ export function useVoiceRecorder({
           if (!current()) return;
           release();
           setPhase("idle");
-          setError("Recording stopped unexpectedly.");
+          setError("录音意外中止。");
         };
         const stopped = () => {
           if (!current()) return;
@@ -350,7 +346,7 @@ export function useVoiceRecorder({
           const blob = new Blob(chunks, { type: recorder.mimeType || preferred || "audio/webm" });
           if (blob.size === 0) {
             setPhase("idle");
-            onNoticeRef.current?.("No audio recorded.");
+            onNoticeRef.current?.("未录到声音。");
             return;
           }
           void transcribeClip({ blob, workspaceId, mode }, myRun);

@@ -19,12 +19,12 @@ export function ReportSwitch({
       aria-pressed={reports}
       title={
         reports
-          ? "Reports to the project's lead, which may send it work. Click to stop: it keeps reading the board and history"
-          : "Your own session: the lead neither hears from it nor sends it work. Click to report to the lead"
+          ? "向项目 Lead 汇报并接受任务。点击停止汇报，仍可查看看板和历史记录。"
+          : "独立会话，不向 Lead 汇报，也不接收其任务。点击开启汇报。"
       }
       onClick={() => onSet(!reports)}
     >
-      {reports ? "Reports to lead" : "Not reporting"}
+      {reports ? "向 Lead 汇报" : "不汇报"}
     </button>
   );
 }

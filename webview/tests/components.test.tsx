@@ -17,7 +17,7 @@ describe("SubAgentItem", () => {
       <SubAgentItem ev={sa({ status: "running" })} onCancel={onCancel} />,
     );
 
-    fireEvent.click(getByTitle("Cancel this subagent"));
+    fireEvent.click(getByTitle("取消此子 Agent"));
     expect(onCancel).toHaveBeenCalledWith("task-1");
     // Clicking cancel must not toggle the details open.
     expect(container.querySelector(".subagent-details")).toBeNull();
@@ -191,7 +191,7 @@ describe("MessageItem", () => {
         onCancelSubagent={onCancelSubagent}
       />,
     );
-    fireEvent.click(getByTitle("Cancel this subagent"));
+    fireEvent.click(getByTitle("取消此子 Agent"));
     expect(onCancelSubagent).toHaveBeenCalledWith("a1", "task-1");
   });
 });
@@ -368,9 +368,9 @@ describe("MessageItem queued state", () => {
     const { container, getByTitle, getByText } = render(
       <MessageItem msg={queuedMsg} agents={agents} onCancelQueued={onCancelQueued} />,
     );
-    expect(getByText("queued")).toBeTruthy();
+    expect(getByText("已排队")).toBeTruthy();
     expect(container.querySelector(".message")!.className).toContain("message-queued");
-    fireEvent.click(getByTitle("Remove from queue"));
+    fireEvent.click(getByTitle("从队列移除"));
     expect(onCancelQueued).toHaveBeenCalledWith("mq");
   });
 
@@ -382,8 +382,8 @@ describe("MessageItem queued state", () => {
         onCancelQueued={vi.fn()}
       />,
     );
-    expect(container.querySelector(".queued-badge")!.textContent).toBe("queued");
-    expect(queryByTitle("Remove from queue")).toBeNull();
+    expect(container.querySelector(".queued-badge")!.textContent).toBe("已排队");
+    expect(queryByTitle("从队列移除")).toBeNull();
   });
 
   it("renders normally once the message leaves the queue", () => {
@@ -510,15 +510,24 @@ describe("system messages", () => {
     expect(container.querySelector(".system-avatar")!.getAttribute("src")).toBe(
       "avatars/Alice.jpg",
     );
-    expect(container.textContent).toBe("Alice joined the team");
+    expect(container.textContent).toBe("Alice 加入了团队");
   });
 
-  it("leave an emoji avatar, and other text, as written", () => {
+  it("keeps the emoji when localizing a context reset", () => {
     const { container } = render(
       <MessageItem msg={system("🤖 **Bot** context cleared")} agents={[]} />,
     );
     expect(container.querySelector(".system-avatar")).toBeNull();
-    expect(container.textContent).toBe("🤖 Bot context cleared");
+    expect(container.textContent).toBe("🤖 Bot 的上下文已清空");
+  });
+
+  it("localizes departures without translating unrelated system text", () => {
+    const { container, rerender } = render(
+      <MessageItem msg={system("**Dev A** left the team")} agents={[]} />,
+    );
+    expect(container.textContent).toBe("Dev A 离开了团队");
+    rerender(<MessageItem msg={system("Note: a user left the team")} agents={[]} />);
+    expect(container.textContent).toBe("Note: a user left the team");
   });
 });
 

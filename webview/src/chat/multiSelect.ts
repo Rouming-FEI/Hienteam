@@ -101,7 +101,7 @@ export function textPickKey(messageId: string, start: number, end: number): stri
 
 export function messageAuthorOf(msg: Message, agents: AgentInfo[]): string {
   if (msg.kind === "user") {
-    return msg.from ? originLabel(msg.from) : "You";
+    return msg.from ? originLabel(msg.from) : "你";
   }
   const agent = agents.find((a) => a.id === msg.agentId);
   return agent?.name ?? "Agent";
@@ -215,7 +215,7 @@ export function extractBlockContent(
       ""
     ).trim();
     const markdown = fencedCode(src, "mermaid");
-    const preview = truncatePreview(`Mermaid: ${firstNonEmptyLine(src) || "diagram"}`);
+    const preview = truncatePreview(`Mermaid: ${firstNonEmptyLine(src) || "图表"}`);
     return { markdown, preview };
   }
 

@@ -5,6 +5,7 @@ import { copySelectionAsMarkdown } from "./clipboard";
 import { MdBlock, StreamingMdBlock } from "./markdown";
 import { ImagePreview } from "../media/MediaView";
 import { AgentAvatar, Avatar } from "../workspace/avatar";
+import { IntakeCapture } from "../project/IntakeCapture";
 import { formatDuration, shortModel } from "../format";
 import { backendOfModel } from "../workspace/ModelPicker";
 import { EventItem, LiveThinking } from "./renderers/EventDetails";
@@ -67,7 +68,7 @@ export class MessageBoundary extends Component<
   }
   render(): ReactNode {
     if (this.state.failed) {
-      return <div className="message-render-error">This message could not be rendered.</div>;
+      return <div className="message-render-error">无法显示此消息。</div>;
     }
     return this.props.children;
   }
@@ -75,6 +76,8 @@ export class MessageBoundary extends Component<
 
 export const MessageItem = memo(function MessageItem({
   msg,
+  workspaceId,
+  projectId,
   agents,
   compact,
   highlight,
@@ -88,6 +91,8 @@ export const MessageItem = memo(function MessageItem({
   onOpenAgent,
 }: {
   msg: Message;
+  workspaceId?: string;
+  projectId?: string;
   agents: AgentInfo[];
   compact?: boolean;
   highlight?: boolean;
@@ -181,7 +186,7 @@ export const MessageItem = memo(function MessageItem({
 
   const quoteButton =
     !pickMode && !isUser && onQuote && segments.length > 0 ? (
-      <button className="btn-quote" title="Quote this message" onClick={() => onQuote(msg)}>
+      <button className="btn-quote" title="引用此消息" onClick={() => onQuote(msg)}>
         ↩
       </button>
     ) : null;
@@ -192,15 +197,15 @@ export const MessageItem = memo(function MessageItem({
     <div className="avatar-user avatar-from">{ORIGIN_GLYPH[from.role]}</div>
   ) : isUser ? (
     <div className="avatar-user avatar-user-img">
-      <img src="avatars/ykiko.jpg" alt="You" />
+      <img src="avatars/ykiko.jpg" alt="你" />
     </div>
   ) : agent ? (
     onOpenAgent ? (
       <button
         type="button"
         className="message-avatar-btn"
-        title={`Inspect ${agent.name}`}
-        aria-label={`Inspect ${agent.name}`}
+        title={`查看 ${agent.name}`}
+        aria-label={`查看 ${agent.name}`}
         onClick={(e) => onOpenAgent(agent.id, e.currentTarget)}
       >
         <AgentAvatar agent={agent} size={32} />
@@ -229,24 +234,24 @@ export const MessageItem = memo(function MessageItem({
                       {from ? (
                         <button
                           className="message-author from-author"
-                          title="Open that session"
+                          title="打开该会话"
                           onClick={() => onOpenWorkspace?.(from.workspaceId)}
                         >
                           {originLabel(from)}
                         </button>
                       ) : (
-                        <span className="message-author user-author">You</span>
+                        <span className="message-author user-author">你</span>
                       )}
                       {msg.status === "queued" && (
                         <span
                           className="queued-badge"
-                          title={msg.steering ? "Sent into the running turn" : undefined}
+                          title={msg.steering ? "已发送到当前轮次" : undefined}
                         >
-                          queued
+                          已排队
                           {onCancelQueued && !msg.steering && (
                             <button
                               className="queued-cancel"
-                              title="Remove from queue"
+                              title="从队列移除"
                               onClick={() => onCancelQueued(msg.id)}
                             >
                               ✕
@@ -374,6 +379,20 @@ export const MessageItem = memo(function MessageItem({
                     ))}
                   </div>
                 )}
+            {projectId &&
+              workspaceId &&
+              !pickMode &&
+              !streaming &&
+              msg.status !== "queued" &&
+              body.trim() && (
+                <div className="message-intake">
+                  <IntakeCapture
+                    projectId={projectId}
+                    source={{ kind: "message", workspaceId, messageId: msg.id }}
+                    text={body}
+                  />
+                </div>
+              )}
             {streaming &&
               !thinkingLive &&
               !activity &&

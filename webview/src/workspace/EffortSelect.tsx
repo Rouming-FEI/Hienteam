@@ -38,9 +38,7 @@ export function EffortSelect({
       value={value}
       onChange={(e) => onChange(e.target.value)}
     >
-      {(fresh || !value) && (
-        <option value="">{fallback ? `default (${fallback})` : "default"}</option>
-      )}
+      {(fresh || !value) && <option value="">{fallback ? `默认（${fallback}）` : "默认"}</option>}
       {/* A level saved before the model's list lost it still shows as it is. */}
       {[...(value && !levels.includes(value) ? [value] : []), ...levels].map((l) => (
         <option key={l} value={l}>

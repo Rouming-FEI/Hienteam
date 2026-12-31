@@ -390,13 +390,10 @@ export function useUiBuilds({
       const ws = targetWsId !== undefined ? targetWsId : activeWsIdRef.current;
       const pending = pendingWorkRef.current.current();
       if (pending === "busy") {
-        window.alert("Finish or cancel the current recording, transcription, input or send first.");
+        window.alert("请先完成或取消当前录音、转写、输入或发送操作。");
         return false;
       }
-      if (
-        pending &&
-        !window.confirm("Discard unsent drafts, selections and recordings in all workspaces?")
-      ) {
+      if (pending && !window.confirm("确定要丢弃所有工作区中未发送的草稿、选区和录音吗？")) {
         return false;
       }
       if (id) {
@@ -461,7 +458,8 @@ export function useUiBuilds({
 
   const hasNewBuild = Boolean(build && latest && latest !== build.loaded);
   const updateAvailable = expired || (hasNewBuild && dismissed !== latest);
-  const statusError = failure === "Sign in" || failure === "Preview removed" ? failure : "";
+  const statusError =
+    failure === "Sign in" ? "请登录" : failure === "Preview removed" ? "预览已移除" : "";
 
   const wantsAutoReload = Boolean(
     !import.meta.env.DEV &&
@@ -482,42 +480,42 @@ export function useUiBuilds({
     if (failure) {
       return {
         canReload: false,
-        reason: failure === "Preview removed" ? "Preview was removed." : "Waiting for connection.",
+        reason: failure === "Preview removed" ? "预览已移除。" : "正在等待连接。",
         retryAfterMs: null,
       };
     }
     if (!freshAfterShow) {
-      return { canReload: false, reason: "Checking preview status…", retryAfterMs: null };
+      return { canReload: false, reason: "正在检查预览状态…", retryAfterMs: null };
     }
     const g = guardsRef.current;
     if (!g.connected) {
-      return { canReload: false, reason: "Waiting for connection.", retryAfterMs: null };
+      return { canReload: false, reason: "正在等待连接。", retryAfterMs: null };
     }
     if (document.visibilityState !== "visible") {
-      return { canReload: false, reason: "Waiting for visible tab.", retryAfterMs: null };
+      return { canReload: false, reason: "返回此标签页后再更新。", retryAfterMs: null };
     }
     if (typeof document.hasFocus === "function" && !document.hasFocus()) {
-      return { canReload: false, reason: "Waiting for window focus.", retryAfterMs: 1000 };
+      return { canReload: false, reason: "切回此窗口后再更新。", retryAfterMs: 1000 };
     }
     const pending = pendingWorkRef.current.current();
     if (pending === "busy") {
       return {
         canReload: false,
-        reason: "Waiting for recording, upload, or send.",
+        reason: "正在等待录音、上传或发送完成。",
         retryAfterMs: 500,
       };
     }
     if (pending === "draft") {
-      return { canReload: false, reason: "Waiting for your draft.", retryAfterMs: 500 };
+      return { canReload: false, reason: "请先处理未发送的草稿。", retryAfterMs: 500 };
     }
     if (g.pickMode || g.boxArmed || g.isPaintingRef.current) {
-      return { canReload: false, reason: "Waiting while annotating.", retryAfterMs: 500 };
+      return { canReload: false, reason: "标注期间暂停自动更新。", retryAfterMs: 500 };
     }
     if (composingRef.current || isEditableFocused()) {
-      return { canReload: false, reason: "Waiting while typing.", retryAfterMs: 500 };
+      return { canReload: false, reason: "输入期间暂停自动更新。", retryAfterMs: 500 };
     }
     if (activePointersRef.current.size > 0 || activeTouchesRef.current > 0) {
-      return { canReload: false, reason: "Waiting for pointer gesture.", retryAfterMs: 500 };
+      return { canReload: false, reason: "正在等待手势操作结束。", retryAfterMs: 500 };
     }
     if (
       g.hasOpenOverlay ||
@@ -525,12 +523,12 @@ export function useUiBuilds({
     ) {
       return {
         canReload: false,
-        reason: "Paused while a panel or dialog is open.",
+        reason: "面板或对话框打开时暂停自动更新。",
         retryAfterMs: 500,
       };
     }
     if (g.hasActiveSearch || g.hasActiveJump) {
-      return { canReload: false, reason: "Paused during history search.", retryAfterMs: 500 };
+      return { canReload: false, reason: "搜索历史记录时暂停自动更新。", retryAfterMs: 500 };
     }
     const scroller = g.messagesContainerRef.current;
     if (scroller && scroller.scrollHeight > scroller.clientHeight) {
@@ -538,7 +536,7 @@ export function useUiBuilds({
       if (dist > 24) {
         return {
           canReload: false,
-          reason: "Paused while reading earlier messages.",
+          reason: "查看早期消息时暂停自动更新。",
           retryAfterMs: 500,
         };
       }
@@ -549,7 +547,7 @@ export function useUiBuilds({
     if (stableLeft > 0) {
       return {
         canReload: false,
-        reason: "Waiting for build to settle…",
+        reason: "正在等待版本稳定…",
         retryAfterMs: stableLeft + 25,
       };
     }
@@ -558,7 +556,7 @@ export function useUiBuilds({
       if (idleLeft > 0) {
         return {
           canReload: false,
-          reason: "Waiting for a brief pause…",
+          reason: "操作暂停后将自动更新…",
           retryAfterMs: idleLeft + 25,
         };
       }
@@ -569,14 +567,14 @@ export function useUiBuilds({
     if (!available) {
       return {
         canReload: false,
-        reason: "Automatic reload unavailable — reload manually.",
+        reason: "无法自动重新加载，请手动重新加载。",
         retryAfterMs: null,
       };
     }
     if (record && record.attemptedBuildId === latest) {
       return {
         canReload: false,
-        reason: "Previous automatic reload did not apply — reload manually.",
+        reason: "上次自动更新未生效，请手动重新加载。",
         retryAfterMs: null,
       };
     }
@@ -603,7 +601,7 @@ export function useUiBuilds({
           attemptedAt: Date.now(),
         });
         if (!ok) {
-          setDeferReason("Automatic reload unavailable — reload manually.");
+          setDeferReason("无法自动重新加载，请手动重新加载。");
           return;
         }
         reloadingRef.current = true;

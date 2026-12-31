@@ -64,12 +64,12 @@ export const SubAgentItem = memo(function SubAgentItem({
   // Records from before it was measured: the CLI's time of a finished agent.
   const ran = sa.durationMs ?? (isRunning ? undefined : sa.usage?.durationMs);
   const usageStr = sa.usage
-    ? `${Math.round(sa.usage.totalTokens / 1000)}k tokens · ${sa.usage.toolUses} tools`
+    ? `${Math.round(sa.usage.totalTokens / 1000)}k tokens · ${sa.usage.toolUses} 次工具调用`
     : null;
 
   const headerParts: string[] = [];
   if (sa.description) headerParts.push(sa.description);
-  if (!sa.description && isRunning && sa.lastTool) headerParts.push(`using ${sa.lastTool}`);
+  if (!sa.description && isRunning && sa.lastTool) headerParts.push(`正在使用 ${sa.lastTool}`);
 
   return (
     <div className={`subagent-item subagent-${statusCls}`}>
@@ -82,18 +82,18 @@ export const SubAgentItem = memo(function SubAgentItem({
           <span className="subagent-counts">
             {allInner.length > 0
               ? [
-                  thinkingEvts.length > 0 ? `${thinkingEvts.length} thinking` : null,
-                  toolEvts.length > 0 ? `${toolEvts.length} tool(s)` : null,
-                  textEvts.length > 0 ? `${textEvts.length} text` : null,
-                  nestedAgents.length > 0 ? `${nestedAgents.length} subagent(s)` : null,
+                  thinkingEvts.length > 0 ? `${thinkingEvts.length} 次思考` : null,
+                  toolEvts.length > 0 ? `${toolEvts.length} 次工具调用` : null,
+                  textEvts.length > 0 ? `${textEvts.length} 段文本` : null,
+                  nestedAgents.length > 0 ? `${nestedAgents.length} 个子 Agent` : null,
                 ]
                   .filter(Boolean)
                   .join(" · ")
-              : `${totalCount} event(s)`}
+              : `${totalCount} 个事件`}
           </span>
         )}
         {ran != null && (
-          <span className="subagent-time" title="How long it ran">
+          <span className="subagent-time" title="运行时长">
             {formatRunTime(ran)}
           </span>
         )}
@@ -101,13 +101,13 @@ export const SubAgentItem = memo(function SubAgentItem({
         {isRunning && onCancel && (
           <button
             className="btn-cancel-subagent"
-            title="Cancel this subagent"
+            title="取消此子 Agent"
             onClick={(e) => {
               e.stopPropagation();
               onCancel(sa.taskId);
             }}
           >
-            Cancel
+            取消
           </button>
         )}
       </div>
@@ -119,7 +119,7 @@ export const SubAgentItem = memo(function SubAgentItem({
             </div>
           )}
           {(needsLoad || (!sa.prompt && sa.hasPrompt) || (!sa.summary && sa.summaryLength)) && (
-            <div className="subagent-loading">Loading…</div>
+            <div className="subagent-loading">加载中…</div>
           )}
           {allInner.length > 0 && (
             <div className="subagent-events">

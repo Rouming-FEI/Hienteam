@@ -49,11 +49,11 @@ describe("agent state helpers", () => {
   });
 
   it("labels each state, preferring the activity text", () => {
-    expect(stateLabel(a(), true)).toBe("online");
-    expect(stateLabel(a(), false)).toBe("offline");
-    expect(stateLabel(a({ state: "working" }), true)).toBe("working");
+    expect(stateLabel(a(), true)).toBe("在线");
+    expect(stateLabel(a(), false)).toBe("离线");
+    expect(stateLabel(a({ state: "working" }), true)).toBe("工作中");
     expect(stateLabel(a({ state: "working", activity: "Bash · 3s" }), true)).toBe("Bash · 3s");
-    expect(stateLabel(a({ state: "waiting" }), true)).toBe("waiting on background work");
+    expect(stateLabel(a({ state: "waiting" }), true)).toBe("等待后台任务");
     expect(stateLabel(a({ state: "sleeping", activity: "sleeping until 02:00" }), true)).toBe(
       "sleeping until 02:00",
     );

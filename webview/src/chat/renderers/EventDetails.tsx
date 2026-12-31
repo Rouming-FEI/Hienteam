@@ -7,17 +7,17 @@ import { BannerItem } from "./PanelActions";
 import { TurnRunningContext, chipClassFor, chipLabelFor, useElapsed } from "./shared";
 
 function thinkingLabel(ev: StreamEvent): string {
-  const head = ev.durationMs != null ? `Thought for ${formatDuration(ev.durationMs)}` : "Thinking";
+  const head = ev.durationMs != null ? `思考用时 ${formatDuration(ev.durationMs)}` : "思考中";
   if (!ev.tokens) return head;
   const tokens = ev.tokens < 1000 ? String(ev.tokens) : `${(ev.tokens / 1000).toFixed(1)}k`;
   return `${head} · ${tokens} tokens`;
 }
 
 const KIND_LABEL: Record<string, string> = {
-  thinking: "Thinking",
-  tool_result: "Result",
-  text: "Text",
-  error: "Error",
+  thinking: "思考中",
+  tool_result: "结果",
+  text: "文本",
+  error: "错误",
 };
 
 // A tool body under its row: the row already shows the first line.
@@ -27,7 +27,7 @@ function afterFirstLine(content: string): string {
 }
 
 function resultLabel(len: number): string {
-  return len > 1000 ? `${Math.round(len / 1000)}k chars` : `${len} chars`;
+  return len > 1000 ? `${Math.round(len / 1000)}k 字符` : `${len} 字符`;
 }
 
 // Insert <wbr> after "/" so WebKit breaks long file paths at directory
@@ -47,7 +47,7 @@ function formatWrappableSummary(text: string): ReactNode {
 }
 
 function formatSize(len: number): string {
-  return len > 1000 ? `${(len / 1000).toFixed(len < 10000 ? 1 : 0)}k chars` : `${len} chars`;
+  return len > 1000 ? `${(len / 1000).toFixed(len < 10000 ? 1 : 0)}k 字符` : `${len} 字符`;
 }
 
 export const EventItem = memo(function EventItem({
@@ -114,23 +114,23 @@ export const EventItem = memo(function EventItem({
       <div className="event-row">
         <span className={`event-chip ${chipClass}`}>{label}</span>
         {isToolUse && ev.durationMs != null && (
-          <span className="event-time" title="From the call to its result">
+          <span className="event-time" title="从调用到返回结果的用时">
             {formatRunTime(ev.durationMs)}
           </span>
         )}
         {running && ev.startedAt != null && (
-          <span className="event-time event-time-live" title="Running for">
+          <span className="event-time event-time-live" title="已运行">
             {formatDuration(runningSecs * 1000)}
           </span>
         )}
         {hasHiddenBody && (
           <button className="btn-inline" onClick={toggleBody}>
-            {bodyOpen ? "Hide" : "Details"}
+            {bodyOpen ? "收起" : "详情"}
           </button>
         )}
         {(isResult || hasResult) && (
           <button className="btn-inline btn-diff" onClick={toggleResult}>
-            {resultOpen ? "Hide result" : "Result"} · {resultLabel(resultLen)}
+            {resultOpen ? "收起结果" : "结果"} · {resultLabel(resultLen)}
           </button>
         )}
       </div>
@@ -145,7 +145,7 @@ export const EventItem = memo(function EventItem({
           className="event-content event-placeholder"
           onClick={isResult ? toggleResult : toggleBody}
         >
-          {formatSize(bodyMissing ? (ev.contentLength ?? 0) : bodyLen)} · tap to load
+          {formatSize(bodyMissing ? (ev.contentLength ?? 0) : bodyLen)} · 点击加载
         </div>
       )}
       {isResult ? (
@@ -189,7 +189,7 @@ export function LiveChip({ secs }: { secs: number }) {
   return (
     <span className="event-chip chip-thinking chip-live">
       <span className="streaming-dot" />
-      Thinking · {secs}s
+      思考中 · {secs}s
     </span>
   );
 }

@@ -14,13 +14,13 @@ function stepSummary(regular: StreamEvent[]): string {
   const errorCount = count("error");
   const resultCount = count("tool_result");
   const parts: string[] = [];
-  if (thinkingCount > 0) parts.push(`${thinkingCount} thinking`);
-  if (toolCount > 0) parts.push(`${toolCount} tool call${toolCount === 1 ? "" : "s"}`);
-  if (resultCount > 0) parts.push(`${resultCount} result${resultCount === 1 ? "" : "s"}`);
-  if (errorCount > 0) parts.push(`${errorCount} error${errorCount === 1 ? "" : "s"}`);
+  if (thinkingCount > 0) parts.push(`${thinkingCount} 次思考`);
+  if (toolCount > 0) parts.push(`${toolCount} 次工具调用`);
+  if (resultCount > 0) parts.push(`${resultCount} 个结果`);
+  if (errorCount > 0) parts.push(`${errorCount} 个错误`);
   const other = regular.length - thinkingCount - toolCount - resultCount - errorCount;
-  if (other > 0) parts.push(`${other} other`);
-  if (parts.length === 0) parts.push(`${regular.length} event${regular.length === 1 ? "" : "s"}`);
+  if (other > 0) parts.push(`${other} 个其他事件`);
+  if (parts.length === 0) parts.push(`${regular.length} 个事件`);
   return parts.join(" · ");
 }
 

@@ -181,7 +181,7 @@ function ComposerInput({
               <div className="quote-bar-content">
                 <span className="quote-bar-agent">
                   {qa ? <AgentAvatar agent={qa} size={16} /> : quotedMsg.from ? "◆" : "👤"}{" "}
-                  {qa?.name ?? (quotedMsg.from ? originLabel(quotedMsg.from) : "User")}
+                  {qa?.name ?? (quotedMsg.from ? originLabel(quotedMsg.from) : "你")}
                 </span>
                 <span className="quote-bar-preview">
                   {quotedMsg.content.slice(0, 100)}
@@ -191,7 +191,7 @@ function ComposerInput({
               <button
                 type="button"
                 className="quote-bar-close"
-                aria-label="Remove quote"
+                aria-label="取消引用"
                 onClick={() => handleQuote(null)}
               >
                 <Icon name="close" />
@@ -248,7 +248,7 @@ function ComposerInput({
               <button
                 type="button"
                 className="image-preview-remove"
-                aria-label={`Remove ${img.file.name}`}
+                aria-label={`移除 ${img.file.name}`}
                 onClick={() => removePendingImage(img.id)}
               >
                 &times;
@@ -361,8 +361,8 @@ function ComposerInput({
           className="composer-icon-btn btn-attach"
           onClick={() => fileInputRef.current?.click()}
           disabled={!hasAgents}
-          title="Attach image"
-          aria-label="Attach image"
+          title="添加图片"
+          aria-label="添加图片"
         >
           <Icon name="plus" />
         </button>
@@ -387,8 +387,8 @@ function ComposerInput({
             className="composer-icon-btn btn-voice"
             onClick={voice.start}
             disabled={!hasAgents || uploading}
-            title="Voice input (scroll chat freely while speaking)"
-            aria-label="Voice input"
+            title="语音输入（说话时可自由滚动对话）"
+            aria-label="语音输入"
           >
             <Icon name="mic" />
           </button>
@@ -397,8 +397,8 @@ function ComposerInput({
           <button
             type="button"
             className="btn-abort btn-abort-others"
-            title="Stop what every agent is doing now; background tasks keep going"
-            aria-label="Stop all agents"
+            title="停止所有 Agent 的当前轮次，后台任务继续运行"
+            aria-label="全部停止"
             onClick={() => interrupt(activeWs.id)}
           >
             <span className="btn-text">全部停止</span>
@@ -411,8 +411,8 @@ function ComposerInput({
           <button
             type="button"
             className="btn-abort"
-            title={`Stop ${targetAgent.name}'s turn; background tasks keep going`}
-            aria-label={`Stop ${targetAgent.name}`}
+            title={`停止 ${targetAgent.name} 的当前轮次，后台任务继续运行`}
+            aria-label={`停止 ${targetAgent.name}`}
             onClick={() => interrupt(activeWs.id, targetAgent.id)}
           >
             <Icon name="stop" />
@@ -433,19 +433,13 @@ function ComposerInput({
             sending
               ? "等待服务器确认"
               : targetBusy
-                ? `${targetAgent.name} is busy — message will run next`
+                ? `${targetAgent.name} 正忙，消息将在下一轮发送`
                 : targetAgent && activeWs.agents.length > 1
-                  ? `Send to ${targetAgent.name}`
-                  : "Send"
+                  ? `发送给 ${targetAgent.name}`
+                  : "发送"
           }
           aria-label={
-            uploading
-              ? "Uploading"
-              : sending
-                ? "Awaiting confirmation"
-                : targetBusy
-                  ? "Queue"
-                  : "Send"
+            uploading ? "上传中" : sending ? "等待服务器确认" : targetBusy ? "加入队列" : "发送"
           }
         >
           <span className="btn-text">

@@ -178,7 +178,7 @@ class Drafts {
           images = uploadedImages;
           snapshotPath = dumpedPath;
         } catch (e) {
-          alert("Image upload failed: " + (e instanceof Error ? e.message : String(e)));
+          alert("图片上传失败：" + (e instanceof Error ? e.message : String(e)));
           return false;
         } finally {
           if (this.entries.has(id)) this.update(id, { uploading: false });

@@ -10,10 +10,10 @@ export const HTML_VIEWPORT_WIDTHS: Record<HtmlViewportPreset, number | null> = {
 };
 
 export const HTML_VIEWPORT_LABELS: Record<HtmlViewportPreset, string> = {
-  responsive: "Responsive",
-  mobile: "Mobile · 375px",
-  tablet: "Tablet · 768px",
-  desktop: "Desktop · 1280px",
+  responsive: "自适应",
+  mobile: "手机 · 375px",
+  tablet: "平板 · 768px",
+  desktop: "桌面 · 1280px",
 };
 
 export function detectHtmlFeatures(source: string): {
