@@ -5,10 +5,12 @@ import * as fs from "fs";
 import * as path from "path";
 import { spawn } from "child_process";
 import { WebSocketServer, WebSocket } from "ws";
+import type { SearchFilters } from "../../../shared/protocol/client";
 import type { ServerMessage, SystemStatusMessage } from "../../../shared/protocol/server";
 import { WorkspacePersistence } from "./persistence";
 import { StreamLog } from "../workspace/stream-log";
-import { RuntimeMonitor } from "./health";
+import { RuntimeMonitor, cursorConfigured } from "./health";
+import { awaitingReply } from "../project/worker-scheduler";
 import {
   Workspace,
   WorkspaceCallbacks,
@@ -187,7 +189,7 @@ export class Server {
       removeAgent: (id, agentId) => this.removeAgent(id, agentId),
       abortAgent: (id, agentId) => this.abortAgent(id, agentId),
       setDefaultAccount: (ws, account) => this.setDefaultAccount(ws, account),
-      search: (query) => this.search(query),
+      search: (query, filters) => this.search(query, filters),
       restartServer: () => this.restartServer(),
     });
     if (!options.demo) {
@@ -699,6 +701,8 @@ export class Server {
         this.broadcastUI({ type: "default_account", account: null });
       }
       this.reapplyAccountEnv();
+      for (const project of this.projects.list())
+        this.broadcastUI({ type: "project_updated", project });
       void this.browser?.apply(this.config.browser).catch((e: unknown) => {
         console.error("[browser] reload failed:", e instanceof Error ? e.message : String(e));
       });
@@ -857,15 +861,24 @@ systemctl --user restart agent-team-server
   }
 
   // What was said, in every history.
-  private search(query: string): Promise<SearchHit[]> {
-    const sessions = [...this.workspaces.values()].map((w) => ({ id: w.id, name: w.name }));
-    return sidebarHits(this.history, query, sessions, 50);
+  private search(query: string, filters?: SearchFilters): Promise<SearchHit[]> {
+    const sessions = Array.from(this.workspaces.values(), (w) => ({
+      id: w.id,
+      name: w.name,
+      projectId: w.projectLink?.projectId,
+    }));
+    return sidebarHits(this.history, query, sessions, 50, filters);
   }
 
   // A workspace as the list shows it: no history.
   private listInfo(w: Workspace): WorkspaceInfo {
     const info = w.getInfo(false);
-    return this.projects.awaitsUser(w) ? { ...info, awaitsUser: true } : info;
+    if (!this.projects.awaitsUser(w)) return info;
+    const reply = awaitingReply(w);
+    info.awaitsUser = true;
+    if (reply)
+      info.pendingQuestion = { text: reply.content.trim().slice(0, 160), at: reply.timestamp };
+    return info;
   }
 
   private projectHost(): ProjectHost {
@@ -876,6 +889,10 @@ systemctl --user restart agent-team-server
       addAgent: (w, name, model, avatar, color, effort) =>
         this.addAgentTo(w, name, model, avatar, color, undefined, undefined, effort),
       projectDefaults: () => this.config.projects,
+      demo: this.options.demo,
+      cursorReady: () =>
+        !!this.options.demo ||
+        cursorConfigured(this.config.cursor?.api_key, process.env.CURSOR_API_KEY),
       removeWorkspace: (id) => this.removeWorkspace(id),
       archiveWorkspaces: (...members) => {
         if (members.some((w) => !w.isIdle)) return false;

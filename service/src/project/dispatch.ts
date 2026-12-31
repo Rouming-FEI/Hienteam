@@ -5,8 +5,13 @@ import type { ProjectStore } from "./store";
 import type { TeamStore } from "./teams";
 import { prepareTree } from "../repo/task-trees";
 import type { ExecutionPlan } from "../../../shared/execution-plan";
+import type { BudgetRules } from "../../../shared/budget";
+import type { Activity } from "./activity";
+import type { ProjectSessions } from "./project-sessions";
+import { BudgetBlocked, DispatchBudget } from "./budget";
 
 export class PlanDispatcher {
+  readonly budget: DispatchBudget;
   private preparing = new Map<string, Set<string>>();
   private queued = new Set<string>();
   private closed = false;
@@ -15,10 +20,16 @@ export class PlanDispatcher {
     private projects: ProjectStore,
     private registry: BoardRegistry,
     private launch: (pid: string, objective: Objective, role: WorkerRole, reuse: boolean) => void,
-  ) {}
+    activity: () => Activity,
+    sessions: ProjectSessions,
+    defaultModel: () => string,
+  ) {
+    this.budget = new DispatchBudget(teams, projects, registry, activity, sessions, defaultModel);
+  }
 
   close() {
     this.closed = true;
+    this.budget.close();
   }
 
   isPreparing(pid: string, area: string) {
@@ -33,9 +44,15 @@ export class PlanDispatcher {
     worktrees = false,
     target?: string,
     requirement?: string,
+    budget?: BudgetRules,
+    reworkOf?: string,
   ) {
     this.teams.update(pid, (team) => {
+      if (budget) (team.budgets ??= {})[area] = { version: 1, rules: budget };
+      const now = Date.now();
       team.runs[area] = {
+        reworkOf,
+        introduced: Object.fromEntries(plan.steps.map((t) => [area + "/" + t.id, now])),
         automatic,
         title: plan.title,
         requirement,
@@ -71,14 +88,24 @@ export class PlanDispatcher {
   }
 
   schedule(pid: string) {
+    if (this.closed) return;
+    if (!this.projects.get(pid)) this.budget.watching.delete(pid);
+    for (const other of this.budget.watching) if (other !== pid) this.enqueue(other, true);
+    this.enqueue(pid, false);
+  }
+
+  private enqueue(pid: string, refresh: boolean) {
     if (this.closed || this.queued.has(pid)) return;
     const team = this.teams.get(pid);
-    if (!team || team.paused || !Object.values(team.runs).some((r) => r.automatic)) return;
+    if (!team || (!refresh && (team.paused || !Object.values(team.runs).some((r) => r.automatic))))
+      return;
     this.queued.add(pid);
     // Coalesce the board writes of a report or decision before picking the next assignments.
     queueMicrotask(() => {
       try {
-        if (!this.closed) this.dispatch(pid);
+        if (this.closed || !this.projects.get(pid)) return;
+        if (refresh) this.registry.publish(pid);
+        this.dispatch(pid);
       } catch (err) {
         console.error("[dispatch] Cannot update plan", pid, err);
       } finally {
@@ -110,6 +137,7 @@ export class PlanDispatcher {
     if (
       !team ||
       !project ||
+      project.archivedAt != null ||
       !run?.code ||
       run.state ||
       !run.roles[o.id] ||
@@ -123,33 +151,37 @@ export class PlanDispatcher {
     const all = this.registry.objectives(pid);
     if (o.dependsOn.some((id) => !all.some((d) => d.id === id && d.status === "done")))
       throw Error("请等待前置任务交付。");
+    const profile = resolveRole({ roles: run.profiles }, run.roles[o.id]);
     if (!run.code.includes(o.id)) {
-      this.launch(pid, o, resolveRole({ roles: run.profiles }, run.roles[o.id]), true);
+      this.launch(pid, o, profile, true);
       return;
     }
     const jobs = this.preparing.get(pid) ?? new Set<string>();
     if (jobs.has(o.id)) return;
+    this.budget.preview(pid, o, profile);
     jobs.add(o.id);
     this.preparing.set(pid, jobs);
     const key = o.id + "/t1";
     const heads = o.dependsOn.flatMap((id) => team.trees?.[id + "/t1"]?.head ?? []);
     const prepare = async () => {
       const tree = await prepareTree(project.root, team.trees?.[key], run.target, heads);
-      if (this.projects.get(pid) !== project) return;
+      if (this.closed || this.projects.get(pid) !== project || project.archivedAt != null) return;
+      const latest = this.registry.objective(pid, o.id);
+      if (latest.updatedAt !== o.updatedAt || latest.status !== "active" || latest.archived) return;
+      const current = this.teams.get(pid)!;
+      const live = current.runs[o.area];
+      if (!live || live.state === "cancelled") return;
+      if (live.target && live.target !== tree.target) throw Error("请核对计划目标分支。");
+      if (latest.dependsOn.some((id) => this.registry.objective(pid, id).status !== "done")) return;
+      const deferred =
+        live.state === "paused" || live.automatic !== automatic || (automatic && current.paused);
       this.teams.update(pid, (state) => {
         (state.trees ??= {})[key] = tree;
         const live = state.runs[o.area];
         live.target ??= tree.target;
-        delete live.held[o.id];
+        if (!deferred) delete live.held[o.id];
       });
-      if (this.closed || project.archivedAt != null) return;
-      const current = this.teams.get(pid)!;
-      const live = current.runs[o.area];
-      if (live.state || live.automatic !== automatic || (automatic && current.paused)) return;
-      if (live.target !== tree.target) throw Error("请核对计划目标分支。");
-      const latest = this.registry.objective(pid, o.id);
-      if (latest.updatedAt !== o.updatedAt || latest.status !== "active" || latest.archived) return;
-      if (latest.dependsOn.some((id) => this.registry.objective(pid, id).status !== "done")) return;
+      if (deferred) return;
       if (
         automatic &&
         dispatchedCount(current, this.registry.objectives(pid)) >= current.config.concurrency
@@ -159,7 +191,13 @@ export class PlanDispatcher {
     };
     void prepare()
       .catch((err: unknown) => {
-        if (this.closed || !this.projects.get(pid)) return;
+        if (
+          err instanceof BudgetBlocked ||
+          this.closed ||
+          this.projects.get(pid) !== project ||
+          project.archivedAt != null
+        )
+          return;
         this.failed(
           pid,
           o,
@@ -171,13 +209,15 @@ export class PlanDispatcher {
       .finally(() => {
         jobs.delete(o.id);
         if (!jobs.size) this.preparing.delete(pid);
-        if (!this.closed) this.registry.changed(pid);
+        if (!this.closed && this.projects.get(pid) === project && project.archivedAt == null)
+          this.registry.changed(pid);
       })
       .catch(() => console.error("[dispatch] Could not update worktree assignment", o.id));
   }
 
   private failed(pid: string, o: Objective, reason: string) {
     const latest = this.registry.objective(pid, o.id);
+    if (latest.updatedAt !== o.updatedAt || latest.archived || latest.status !== "active") return;
     const task = latest.tasks.find((t) => t.id === "t1");
     if (task?.state !== "todo" || task.session) return;
     this.teams.update(pid, (t) => {
@@ -227,7 +267,8 @@ export class PlanDispatcher {
           if (run.code?.includes(id)) this.startStep(pid, o, true);
           else this.launch(pid, o, resolveRole({ roles: run.profiles }, name), true);
           available--;
-        } catch {
+        } catch (error) {
+          if (error instanceof BudgetBlocked) continue;
           this.failed(pid, o, "派发失败，请检查模型和工作目录。");
           this.registry.changed(pid);
         }

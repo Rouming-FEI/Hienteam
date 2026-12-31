@@ -6,16 +6,18 @@ import {
   type WorkerRole,
   type ProjectTeam,
 } from "../../../shared/teams";
-import { clean } from "../repo/review";
+import { HandoffJournal, type Transfer } from "./handoff";
+import { transferContext } from "./handoff-context";
+import { brief } from "./handoff-scope";
 import type { Workspace } from "../workspace/workspace";
 import type { ProjectHost } from "./project-host";
 import type { ProjectSessions } from "./project-sessions";
 import type { TeamStore } from "./teams";
 import type { ProjectStore } from "./store";
 import type { BoardRegistry } from "./board-registry";
-import type { Objective } from "./objectives";
+import type { Objective, Task } from "./objectives";
 import type { PanelToolset } from "./tools";
-import type { Timeline } from "./timeline";
+import type { Activity } from "./activity";
 import type { WorkerScheduler } from "./worker-scheduler";
 
 type Hooks = {
@@ -34,7 +36,6 @@ type Hooks = {
 const note = z.string().trim().min(1).max(1600);
 export const RECOVERY_ORIGIN = "任务恢复";
 const refusal = "Only the assigned Worker can request coordination.";
-const brief = (value: string) => clean(value).trim().slice(0, 1600);
 function owner(o: Objective) {
   return o.tasks.find((t) => t.id === "t1" && t.state === "doing")?.session;
 }
@@ -47,6 +48,7 @@ export class Coordination {
   private closed = false;
   private timer: ReturnType<typeof setInterval>;
   private helping = new Map<string, () => void>();
+  private journal: HandoffJournal;
   constructor(
     private host: ProjectHost,
     private sessions: ProjectSessions,
@@ -54,9 +56,10 @@ export class Coordination {
     private teams: TeamStore,
     private registry: BoardRegistry,
     private scheduler: WorkerScheduler,
-    private timeline: Timeline,
+    private activity: Activity,
     private hooks: Hooks,
   ) {
+    this.journal = new HandoffJournal(activity);
     this.timer = setInterval(() => this.scan(), 30000);
     this.timer.unref();
   }
@@ -64,6 +67,56 @@ export class Coordination {
     this.closed = true;
     clearInterval(this.timer);
     for (const cancel of this.helping.values()) cancel();
+  }
+
+  history(pid: string, oid: string, taskId?: string) {
+    this.registry.objective(pid, oid);
+    return this.journal.history(pid, oid, taskId);
+  }
+
+  private context(pid: string, o: Objective, task: Task, kind: Transfer["kind"], reason: string) {
+    return transferContext(
+      pid,
+      o,
+      task,
+      this.teams.get(pid),
+      this.activity,
+      this.registry,
+      this.host,
+      kind,
+      reason,
+    );
+  }
+
+  manual(pid: string, o: Objective, taskId: string, to: Workspace) {
+    const task = o.tasks.find((t) => t.id === taskId);
+    if (!task?.session || task.session === to.id) return;
+    const context = this.context(pid, o, task, "manual", "手动改派给其他 Worker");
+    return {
+      prompt: context.prompt(to.projectLink?.isolated === true),
+      commit: () => this.journal.append(pid, context.record, to.id),
+    };
+  }
+
+  private replace(
+    pid: string,
+    o: Objective,
+    profile: WorkerRole,
+    kind: Transfer["kind"],
+    reason: string,
+    cwd?: string,
+  ) {
+    const context = this.context(
+      pid,
+      o,
+      o.tasks.find((t) => t.id === "t1")!,
+      kind,
+      reason,
+    );
+    this.hooks.replace(pid, o, profile, context.prompt(profile.tools === "isolated"), cwd);
+    const session = owner(this.registry.objective(pid, o.id))!;
+    this.journal.append(pid, context.record, session);
+    return session;
   }
 
   private assignment(w: Workspace) {
@@ -165,13 +218,17 @@ export class Coordination {
       throw Error("当前任务正在协调中。");
     if (dispatchedCount(team, this.registry.objectives(pid)) >= team.config.concurrency)
       throw Error("项目并发已满，请稍后重试或向 Lead 汇报。");
-    const prompt = [
-      role.prompt,
-      "当前任务：" + o.title,
-      "仅提供分析建议，不修改文件、不接管任务。直接回复结论和验证方法。",
-      brief(question),
-    ].join("\n");
+    const context = this.context(
+      pid,
+      o,
+      o.tasks.find((t) => t.id === "t1")!,
+      "assistance",
+      question,
+    );
+    context.record.assistance = { role: brief(name), state: "working" };
+    const prompt = [role.prompt, context.prompt(false)].join("\n");
     const { reviewer: helper, abort } = this.hooks.consult(pid, o, w, role, prompt);
+    this.journal.append(pid, context.record, helper.id);
     const requestId = helper.messages.find((m) => m.from?.role === "panel")?.id;
     const job = {
       role: name,
@@ -227,6 +284,7 @@ export class Coordination {
       if (!helper.isQuiet) abort();
       if (!this.closed && this.store.get(pid)) {
         if (helper.isIdle && !helper.isArchived) this.host.archiveWorkspaces(helper);
+        this.journal.answer(pid, o.id, helper.id, success ? "answered" : "failed", answer);
         this.teams.update(pid, (t) => {
           const request = t.assistance?.[o.id];
           if (request?.helper === helper.id)
@@ -271,6 +329,9 @@ export class Coordination {
     const pending = agent.retryPending;
     const canSwitch =
       pending &&
+      last &&
+      !last.since &&
+      (last.input.from?.role === "lead" || last.input.from?.role === "panel") &&
       policy.reassign &&
       policy.fallbackModel &&
       policy.fallbackModel !== agent.info.model;
@@ -316,7 +377,18 @@ export class Coordination {
     const run = team.runs[o.area];
     const profile = team.workers[w.id] ?? resolveRole({ roles: run.profiles }, run.roles[o.id]);
     const action = turn.stopped === "restart" ? "恢复" : "重试";
-    const canRetry = !explicit && !pending && !record.previous && record.retries < policy.retries;
+    const contextLimit =
+      !explicit &&
+      !pending &&
+      /context[_ -](?:length[_ -]exceeded|window|limit)|maximum context length|prompt is too long|上下文.{0,10}(?:不足|已满|过长|超限)/i.test(
+        problem,
+      );
+    const canRetry =
+      !explicit &&
+      !pending &&
+      !(contextLimit && policy.reassign) &&
+      !record.previous &&
+      record.retries < policy.retries;
     try {
       if (canRetry) {
         this.hooks.checkTree(pid, o, w);
@@ -342,25 +414,19 @@ export class Coordination {
         return true;
       }
       if (policy.reassign && !record.previous) {
-        const progress = this.timeline
-          .read(pid)
-          .find((e) => e.kind === "report" && e.objectiveId === o.id && e.sessionId === w.id);
-        const help = team.assistance?.[o.id];
-        const handoff = [
-          "交接摘要 · " + w.name,
-          "交接原因：" + problem,
-          progress?.detail && "最近进展：" + progress.detail,
-          help?.session === w.id && help.state === "answered" && help.role + "建议：" + help.answer,
-          !explicit && reply?.content && "上次回复：" + brief(reply.content),
-          "请先检查现有改动与验证结果，保留原有工作，继续完成剩余步骤。",
-        ]
-          .filter(Boolean)
-          .join("\n");
+        const kind = pending
+          ? "quota"
+          : explicit
+            ? "requested"
+            : contextLimit
+              ? "context"
+              : last.stopped === "restart"
+                ? "restart"
+                : "failure";
         const replacement = pending
           ? { ...profile, model: policy.fallbackModel, effort: "" }
           : profile;
-        this.hooks.replace(pid, o, replacement, handoff, w.cwd);
-        const next = owner(this.registry.objective(pid, o.id))!;
+        const next = this.replace(pid, o, replacement, kind, problem, w.cwd);
         if (pending) w.dropLeadRetries();
         if (last) w.markAnswered(last.input.id);
         if (explicit) {
@@ -373,7 +439,7 @@ export class Coordination {
           previous: w.id,
           retries: record.retries,
           at: Date.now(),
-          handoff,
+          handoff: problem,
           message: pending
             ? "已切换备用模型 · " + policy.fallbackModel
             : "已改派给新的 " + profile.name,
@@ -399,19 +465,9 @@ export class Coordination {
     const prev = team.recovery?.[o.id];
     if (team.config.coordination?.reassign && !prev?.previous) {
       const profile = team.workers[id] ?? resolveRole({ roles: run.profiles }, run.roles[o.id]);
-      const recent = this.timeline
-        .read(pid)
-        .find((e) => e.kind === "report" && e.objectiveId === o.id && e.sessionId === id);
-      const handoff = [
-        "交接摘要 · 服务重启后原会话缺失。",
-        recent?.detail,
-        "先核对已有改动，继续剩余任务。",
-      ]
-        .filter(Boolean)
-        .join("\n");
       try {
-        this.hooks.replace(pid, o, profile, handoff);
-        const session = owner(this.registry.objective(pid, o.id))!;
+        const handoff = "服务重启后原会话缺失。";
+        const session = this.replace(pid, o, profile, "missing", handoff);
         this.save(pid, o, {
           session,
           previous: id,
@@ -462,6 +518,8 @@ export class Coordination {
             for (const [id, a] of interrupted)
               t.assistance![id] = { ...a, state: "failed", answer: "重启中断协助，请重新申请。" };
           });
+          for (const [id, a] of interrupted)
+            this.journal.answer(pid, id, a.helper, "failed", "重启中断协助，请重新申请。");
           this.registry.changed(pid);
         }
         if (!team.config.coordination?.enabled || team.paused) continue;
@@ -513,7 +571,7 @@ export class Coordination {
             w.lastDelivered()[0]?.since
           )
             continue;
-          const progress = this.timeline
+          const progress = this.activity.timeline
             .read(pid)
             .find((e) => e.kind === "report" && e.objectiveId === o.id && e.sessionId === id);
           if (record.warnedAt && record.warnedAt >= Math.max(latest, progress?.at ?? 0)) continue;

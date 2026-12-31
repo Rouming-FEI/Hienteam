@@ -38,7 +38,7 @@ interface SocketHost extends InputHost {
   removeAgent(id: string, agentId: string): void;
   abortAgent(id: string, agentId?: string): void;
   setDefaultAccount(ws: WebSocket, account: string | null): void;
-  search(query: string): Promise<SearchHit[]>;
+  search(query: string, filters?: Command<"search">["filters"]): Promise<SearchHit[]>;
   restartServer(): void;
 }
 
@@ -169,14 +169,14 @@ export class SocketRouter {
       case "list_dirs":
         return h.reply(ws, { type: "dirs", prefix: msg.prefix, dirs: completeDirs(msg.prefix) });
       case "search": {
-        const { query } = msg;
+        const { query, filters, requestId } = msg;
         void h
-          .search(query)
+          .search(query, filters)
           .catch((error: unknown) => {
             console.error("[search]", error);
             return [];
           })
-          .then((hits) => h.reply(ws, { type: "search_results", query, hits }));
+          .then((hits) => h.reply(ws, { type: "search_results", query, requestId, hits }));
         return;
       }
       case "delete_workspace":

@@ -7,7 +7,9 @@ import type { Objective } from "./objectives";
 import type { ReviewTarget } from "./review";
 import type { TaskTree } from "../../../shared/teams";
 import { mergeReviewed } from "../repo/collaboration";
-import { recycleTree } from "../repo/task-trees";
+import { inspectRecycle, recycleTree } from "../repo/task-trees";
+import type { RecyclePreview } from "../../../shared/collaboration";
+import { digest } from "./release-state";
 
 export class Delivery {
   private merging = new Set<string>();
@@ -83,29 +85,91 @@ export class Delivery {
     }
   }
 
-  async recycle(pid: string, root: string, key: string) {
+  private mergedTree(pid: string, key: string) {
     const tree = this.teams.get(pid)?.trees?.[key];
     if (!tree || tree.phase !== "merged") throw Error("只能回收本项目已合并的自动工作树。");
-    await recycleTree(root, tree, () => {
-      const attached = [...this.host.workspaces()].filter(
-        (w) => path.relative(w.cwd, tree.cwd) === "" && !w.isArchived,
+    return tree;
+  }
+
+  private attached(
+    pid: string,
+    key: string,
+    tree: TaskTree,
+    revisionId: string,
+    current: () => boolean,
+  ) {
+    const live = this.mergedTree(pid, key);
+    if (
+      !current() ||
+      live.cwd !== tree.cwd ||
+      live.branch !== tree.branch ||
+      live.target !== tree.target ||
+      live.head !== tree.head
+    )
+      throw Error("项目或工作树已变化，请重新检查。");
+    const attached = [...this.host.workspaces()].filter((w) => {
+      if (w.isArchived) return false;
+      const relative = path.relative(tree.cwd, w.cwd);
+      return (
+        !path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + path.sep)
       );
-      if (
-        attached.some(
-          (w) =>
-            !w.isQuiet ||
-            w.projectLink?.projectId !== pid ||
-            w.projectLink.unreported ||
-            this.registry
-              .objectivesOf(pid, w.id)
-              .some((o) =>
-                o.tasks.some(
-                  (t) => t.session === w.id && (t.state === "doing" || t.state === "review"),
-                ),
-              ),
-        )
+    });
+    const blockers: string[] = [];
+    for (const w of attached) {
+      if (w.projectLink?.projectId !== pid || w.projectLink.role !== "worker")
+        blockers.push(`其他会话正在使用该目录：${w.name}`);
+      else if (!w.isQuiet || w.projectLink.unreported)
+        blockers.push(`会话未空闲或尚未汇报：${w.name}`);
+      else if (
+        this.registry
+          .objectivesOf(pid, w.id)
+          .some((o) =>
+            o.tasks.some(
+              (t) => t.session === w.id && (t.state === "doing" || t.state === "review"),
+            ),
+          )
       )
-        return false;
+        blockers.push(`会话仍有进行中或待验收任务：${w.name}`);
+    }
+    const version = digest([pid, key, revisionId, attached.map((w) => [w.id, w.name]), blockers]);
+    return { attached, blockers, version };
+  }
+
+  async preflight(
+    pid: string,
+    root: string,
+    key: string,
+    current: () => boolean,
+  ): Promise<RecyclePreview> {
+    const tree = this.mergedTree(pid, key);
+    const check = await inspectRecycle(root, tree);
+    const { attached, blockers, version } = this.attached(
+      pid,
+      key,
+      tree,
+      check.revisionId,
+      current,
+    );
+    return {
+      key,
+      version,
+      cwd: tree.cwd,
+      source: tree.branch,
+      target: tree.target,
+      count: check.count,
+      files: check.files,
+      blockers: [...check.blockers, ...blockers],
+      sessions: attached.map((w) => w.name),
+    };
+  }
+
+  async recycle(pid: string, root: string, key: string, current: () => boolean, expected?: string) {
+    const tree = this.mergedTree(pid, key);
+    await recycleTree(root, tree, (revisionId) => {
+      const { attached, blockers, version } = this.attached(pid, key, tree, revisionId, current);
+      if (expected !== undefined && version !== expected)
+        throw Error("工作树或关联会话已变化，请重新检查。");
+      if (blockers.length) return false;
       return this.host.archiveWorkspaces(...attached);
     });
     this.update(pid, key, "recycled", tree.head);

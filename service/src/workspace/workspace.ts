@@ -162,6 +162,7 @@ export interface WorkspaceInfo {
   // A worker stopped on the user (project/manager.ts awaitsUser); the server
   // adds it to the list it sends.
   awaitsUser?: boolean;
+  pendingQuestion?: { text: string; at: number };
   // Messages since any client last showed the session: one count for every
   // device, so a reply read on the phone is read on the desktop too.
   unread: number;

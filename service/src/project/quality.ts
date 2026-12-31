@@ -14,6 +14,9 @@ import type { TeamStore } from "./teams";
 import type { BoardRegistry } from "./board-registry";
 import type { TaskRequest } from "./task-board";
 import { clean, executeCheck } from "../repo/review";
+import type { ProjectStore } from "./store";
+import type { ReviewCheck } from "../config/config";
+import { ReleaseService } from "./release";
 
 export function sources(root: string) {
   const list: CheckCatalog["sources"] = [];
@@ -54,17 +57,28 @@ export function projectChecks(checks: ProjectCheck[], cwd: string) {
 }
 
 export class ProjectQuality {
+  readonly release: ReleaseService;
   private trials = new Map<string, { data: CheckTrial; cancel: () => void; cwd: string }>();
   constructor(
     private teams: TeamStore,
     private registry: BoardRegistry,
     private activity: Activity,
-  ) {}
+    store: ProjectStore,
+    checks: ReviewCheck[],
+    busy: (cwd: string) => boolean,
+  ) {
+    this.release = new ReleaseService(store, teams, registry, activity, busy, (pid, root) => [
+      ...checks.filter((c) => path.relative(c.root, root) === ""),
+      ...this.checks(pid, root),
+    ]);
+  }
   close() {
+    this.release.close();
     for (const job of this.trials.values()) job.cancel();
     this.trials.clear();
   }
   busy(cwd: string) {
+    if (this.release.busy(cwd)) return true;
     return [...this.trials.values()].some((job) => job.cwd === cwd && job.data.state === "running");
   }
   checks(pid: string, cwd: string) {
@@ -158,17 +172,25 @@ export class ProjectQuality {
         )
       ) {
         const reports = this.activity.summaries(pid, all);
+        const needsMerge =
+          t.managed || steps.some((s) => team?.trees?.[s.key]?.phase === "pending");
         return {
           mode,
-          reason: "最后一项，等待你验收整体需求。",
+          reason: needsMerge
+            ? "仅验收本任务。请先将全部代码合入目标分支，再进行整体验证。"
+            : "最后一项，请核对整体需求。任务验收不会自动确认交付。",
           final: {
             title: run.title || o.title,
             requirement: run.requirement || o.goal,
-            steps: steps.map((s) => ({
-              ...s,
-              state: s.key === key ? "本次提交" : s.state === "done" ? "已交付" : "待合并",
-              ...reports.get(s.key),
-            })),
+            steps: steps.map((s) => {
+              const summary = reports.get(s.key);
+              return {
+                ...s,
+                state: s.key === key ? "本次提交" : s.state === "done" ? "已完成" : "待合并",
+                report: summary?.report,
+                receipt: summary?.receipt,
+              };
+            }),
           },
         };
       }

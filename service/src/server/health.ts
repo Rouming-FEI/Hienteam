@@ -23,6 +23,10 @@ async function size(file: string): Promise<number> {
   }
 }
 
+export function cursorConfigured(configured?: string, environment?: string) {
+  return !!(configured || environment);
+}
+
 export class RuntimeMonitor {
   config: RuntimeHealth["config"] = "loaded";
   private readonly loop = monitorEventLoopDelay({ resolution: 10 });
@@ -91,7 +95,7 @@ export class RuntimeMonitor {
           : config.projects.disabled_backends?.includes(name)
             ? "disabled"
             : name === "cursor"
-              ? config.cursor
+              ? cursorConfigured(config.cursor?.api_key, process.env.CURSOR_API_KEY)
                 ? "configured"
                 : "missing"
               : name === "claude" &&

@@ -7,7 +7,7 @@ import { save, type Activity } from "./activity";
 import type { BoardRegistry } from "./board-registry";
 import { LIMITS, type Objective } from "./objectives";
 import type { ObjectiveService } from "./objective-service";
-import { requireProject, type ProjectHost } from "./project-host";
+import { requireProject, type ProjectHost, type ProjectInfo } from "./project-host";
 import type { ProjectSessions } from "./project-sessions";
 import type { Project, ProjectStore } from "./store";
 import type { WorkerScheduler } from "./worker-scheduler";
@@ -34,7 +34,11 @@ type RecordData = { identity: string; recipients: Recipient[] };
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const conflict = () => Error("问题已处理或目标已更新，请核对最新内容。");
 
+const missedRecipient = (r: Recipient) => r.state === "failed" || r.state === "unknown";
+
 export class DecisionService {
+  private missed = new WeakMap<Project, Map<string, boolean>>();
+
   constructor(
     private store: ProjectStore,
     private registry: BoardRegistry,
@@ -47,6 +51,35 @@ export class DecisionService {
 
   private file(pid: string, oid: string, did: string) {
     return this.activity.file(pid, "decision-" + hash([oid, did]));
+  }
+
+  alerts(pid: string, objectives: ProjectInfo["objectives"]) {
+    const project = requireProject(this.store, pid);
+    const cache = this.missed.get(project) ?? new Map<string, boolean>();
+    const alerts: NonNullable<ProjectInfo["missedDecisions"]> = [];
+    for (const o of objectives) {
+      if ("error" in o || o.archived || (o.status !== "active" && o.status !== "done")) continue;
+      for (const d of o.decisions) {
+        if (!d.outcome) continue;
+        const identity = hash([project.createdAt, o.id, d.id, d.question, d.outcome]);
+        if (!cache.has(identity)) {
+          const file = this.file(pid, o.id, d.id);
+          try {
+            const data =
+              fs.existsSync(file) && (JSON.parse(fs.readFileSync(file, "utf8")) as RecordData);
+            cache.set(
+              identity,
+              !!data && data.identity === identity && data.recipients.some(missedRecipient),
+            );
+          } catch {
+            cache.set(identity, true);
+          }
+        }
+        if (cache.get(identity)) alerts.push({ objectiveId: o.id, decisionId: d.id });
+      }
+    }
+    this.missed.set(project, cache);
+    return alerts.length ? alerts : undefined;
   }
 
   track(pid: string, before: Objective | undefined, next: Objective) {
@@ -205,6 +238,10 @@ export class DecisionService {
         warning = "决策已保存，但通知回执未能保存。请在会话中核对。";
         for (const r of record.recipients) delete r.retryToken;
       }
+      const cache = this.missed.get(project) ?? new Map<string, boolean>();
+      cache.set(identity, !!warning || record.recipients.some(missedRecipient));
+      this.missed.set(project, cache);
+      this.registry.publish(projectId);
     }
     let notified = 0;
     const recipients = record.recipients.map((r): DecisionRecipient => {

@@ -15,7 +15,9 @@ import type { ProjectStore } from "./store";
 import { requireProject } from "./project-host";
 import { awaitsUser } from "./worker-scheduler";
 import { save, type Activity } from "./activity";
+import { confirmation } from "./operator";
 import type { Delivery } from "./delivery";
+import type { ProjectQuality } from "./quality";
 import { overview, livePatch, previewMerge } from "../repo/collaboration";
 
 const key = z.string().min(1);
@@ -37,7 +39,12 @@ export const collaborationOp = z.discriminatedUnion("op", [
   z.object({ op: z.literal("git") }),
   z.object({ op: z.literal("diff"), key }),
   z.object({ op: z.literal("preview"), key }),
-  z.object({ op: z.literal("recycle"), key }),
+  z.object({ op: z.literal("releases") }).strict(),
+  z.object({ op: z.literal("verifyRelease"), area: key, version: key }).strict(),
+  z.object({ op: z.literal("deliverRelease"), area: key, version: key }).strict(),
+  z.object({ op: z.literal("stopRelease"), area: key, runId: key }).strict(),
+  z.object({ op: z.literal("recyclePreview"), key }).strict(),
+  z.object({ op: z.literal("recycle"), key, version: key.optional() }).strict(),
   z.object({ op: z.literal("merge"), key, version: key }),
   z.object({ op: z.literal("notify"), sessionId: key, text }),
 ]);
@@ -54,6 +61,7 @@ export class Collaboration {
     private activity: Activity,
     private delivery: Delivery,
     private space: (w: Workspace) => void,
+    private quality: ProjectQuality,
   ) {}
   private local(pid: string) {
     const file = this.activity.file(pid, "memory");
@@ -205,6 +213,8 @@ export class Collaboration {
     const root = project.root;
     const objectives = () => this.registry.objectives(pid);
     const receipt = (id: string) => this.activity.receipt(pid, objectives(), id);
+    const current = () => this.store.get(pid) === project && project.archivedAt == null;
+    const { release } = this.quality;
     switch (op.op) {
       case "saveMemory":
       case "deleteMemory": {
@@ -230,7 +240,10 @@ export class Collaboration {
       case "memory":
         return { items: this.memory(pid) };
       case "timeline":
-        return { timeline: this.activity.timeline.read(pid) };
+        return {
+          timeline: this.activity.timeline.read(pid),
+          confirmed: confirmation(this.activity, pid),
+        };
       case "metrics":
         return { metrics: this.activity.metrics(pid, objectives()) };
       case "notify":
@@ -258,20 +271,34 @@ export class Collaboration {
       }
       case "preview":
         return { preview: await previewMerge(root, receipt(op.key)) };
+      case "releases":
+        return { releases: await release.list(project) };
+      case "verifyRelease":
+      case "deliverRelease":
+        await release.change(project, op.op, op.area, op.version);
+        return { releases: await release.list(project) };
+      case "stopRelease":
+        release.stop(project, op.area, op.runId);
+        return { releases: await release.list(project) };
+      case "recyclePreview":
+        return { recycle: await this.delivery.preflight(pid, root, op.key, current) };
       case "recycle":
-        return { message: await this.delivery.recycle(pid, root, op.key) };
+        return {
+          message: await release.exclusive(root, () =>
+            this.delivery.recycle(pid, root, op.key, current, op.version),
+          ),
+        };
       case "merge": {
         const r = receipt(op.key);
         return {
-          message: await this.delivery.merge(
-            pid,
-            root,
-            r,
-            op.version,
-            () =>
-              this.store.get(pid) === project &&
-              project.archivedAt == null &&
-              receipt(op.key).at === r.at,
+          message: await release.exclusive(root, () =>
+            this.delivery.merge(
+              pid,
+              root,
+              r,
+              op.version,
+              () => current() && receipt(op.key).at === r.at,
+            ),
           ),
         };
       }

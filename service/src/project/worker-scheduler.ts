@@ -278,23 +278,30 @@ export class WorkerScheduler {
 // task or on what the user wrote since, ended without calling finish_task.
 // Not what it answered the lead later, nor a turn that failed or was cut off.
 export function awaitsUser(w: Workspace): boolean {
+  return !!awaitingReply(w);
+}
+
+export function awaitingReply(w: Workspace) {
   const link = w.projectLink;
-  if (link?.role !== "worker" || link.unreported) return false;
-  if (w.isArchived || !w.messagesLoaded || !w.isQuiet) return false;
+  if (link?.role !== "worker" || link.unreported || w.isArchived || !w.messagesLoaded || !w.isQuiet)
+    return;
   const messages = w.getMessages();
   const task = taskOf(messages);
-  if (!task) return false;
-  return w.lastTurns().some(({ input, replies, stopped }) => {
-    if (input.id === link.handedOffTurn) return false;
-    const from = asked(messages, input);
-    if (from.from && from.id !== task.id) return false;
-    const last = replies[replies.length - 1];
-    if (stopped || last?.status !== "done" || last.content.endsWith(INTERRUPTED)) return false;
-    // A refused finish_task (a context too long, say) reported nothing.
-    return !replies.some((m) =>
-      m.events?.some((e) => e.toolName === "mcp__panel__finish_task" && !e.toolResultIsError),
-    );
-  });
+  if (!task) return;
+  return w
+    .lastTurns()
+    .find(({ input, replies, stopped }) => {
+      if (input.id === link.handedOffTurn) return false;
+      const from = asked(messages, input);
+      if (from.from && from.id !== task.id) return false;
+      const last = replies[replies.length - 1];
+      if (stopped || last?.status !== "done" || last.content.endsWith(INTERRUPTED)) return false;
+      // A refused finish_task (a context too long, say) reported nothing.
+      return !replies.some((m) =>
+        m.events?.some((e) => e.toolName === "mcp__panel__finish_task" && !e.toolResultIsError),
+      );
+    })
+    ?.replies.at(-1);
 }
 
 // A board assignment replaces the initial task. Ordinary lead follow-ups do not.
