@@ -102,19 +102,19 @@ export function useArchives(
           <span className={`explorer-caret${open ? " open" : ""}`} aria-hidden="true">
             ▸
           </span>
-          <span>Archived</span>
+          <span>已归档</span>
           {open && <span className="ws-group-count">{list.length}</span>}
           {open && g.project && (
             <button
               type="button"
               className="ws-archived-purge"
-              title={`Delete the archived sessions of ${g.label}`}
+              title={`删除 ${g.label} 的已归档会话`}
               onClick={(e) => {
                 e.stopPropagation();
                 p.onPurgeArchived(g.project!.id);
               }}
             >
-              Clear
+              清空
             </button>
           )}
         </div>
@@ -139,12 +139,12 @@ export function useArchives(
           <div
             className="ws-group-header ws-archived-header"
             onClick={() => setShelfOverride(!showShelf)}
-            title="Projects filed away. Their leads and history are still there."
+            title="已归档项目仍保留负责人会话和历史记录。"
           >
             <span className={`explorer-caret${showShelf ? " open" : ""}`} aria-hidden="true">
               ▸
             </span>
-            <span className="ws-group-label">Archived projects</span>
+            <span className="ws-group-label">已归档项目</span>
             <span className="ws-group-count">{shelved.length}</span>
             <span className="ws-group-dot-slot" aria-hidden="true" />
           </div>
@@ -158,24 +158,24 @@ export function useArchives(
           <div
             className="ws-group-header ws-archived-header"
             onClick={() => setArchivedOverride(!showArchived)}
-            title="Idle workspaces. History stays on disk; sending a message restores one."
+            title="闲置工作区的历史记录仍保留在磁盘上，发送消息即可恢复。"
           >
             <span className={`explorer-caret${showArchived ? " open" : ""}`} aria-hidden="true">
               ▸
             </span>
-            <span className="ws-group-label">Archived</span>
+            <span className="ws-group-label">已归档</span>
             {showArchived && <span className="ws-group-count">{archived.length}</span>}
             {showArchived && (
               <button
                 type="button"
                 className="ws-archived-purge"
-                title="Delete the archived workspaces that belong to no project"
+                title="删除未关联项目的已归档工作区"
                 onClick={(e) => {
                   e.stopPropagation();
                   p.onPurgeArchived(null);
                 }}
               >
-                Clear
+                清空
               </button>
             )}
             <span className="ws-group-dot-slot" aria-hidden="true" />

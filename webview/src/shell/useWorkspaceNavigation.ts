@@ -2,6 +2,13 @@ import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { AUTO_RELOAD } from "../state/useServer";
 import { groupWorkspaces } from "../sidebar/groups";
 import type { Server, Workspace } from "../state/useServer";
+import {
+  clearPosition,
+  readPosition,
+  visitProject,
+  rememberPosition,
+  type Position,
+} from "../project/location";
 
 function homeFromUrl(startPage: "projects" | "session") {
   const query = new URLSearchParams(window.location.search);
@@ -69,6 +76,12 @@ export function useWorkspaceNavigation(
     liveProjects.find((p) => p.id === lastProjectId) ??
     liveProjects.find((p) => p.id === activeProject?.id) ??
     liveProjects[0];
+  const homeId = homeProject?.id ?? "";
+  const [position, setPosition] = useState<{ id: string; value: Position }>();
+  const homePosition = useMemo(
+    () => (position?.id === homeId ? position.value : readPosition(homeId)),
+    [homeId, position],
+  );
   const currentProjectId = atHome
     ? homeProject?.id
     : activeProject?.archivedAt == null
@@ -137,6 +150,7 @@ export function useWorkspaceNavigation(
     (id: string) => {
       const url = new URL(window.location.href);
       if ((atHome || url.searchParams.has("ws")) && url.searchParams.get("ws") !== id) {
+        clearPosition(url);
         url.searchParams.delete("project");
         url.searchParams.set("ws", id);
         window.history.pushState(window.history.state, "", url);
@@ -146,17 +160,17 @@ export function useWorkspaceNavigation(
     [select, atHome],
   );
   const goHome = useCallback(
-    (projectId = homeProject?.id) => {
-      const url = new URL(window.location.href);
-      url.searchParams.delete("ws");
-      if (projectId) url.searchParams.set("project", projectId);
-      else url.searchParams.delete("project");
-      if (url.href !== window.location.href) history.pushState(history.state, "", url);
-      setRequestedProject(projectId ?? "");
+    (projectId = homeId, next?: Position, replace = false) => {
+      const value = next ?? readPosition(projectId, false);
+      if (atHome && !replace && !new URLSearchParams(location.search).has("project"))
+        visitProject(homeId, homePosition, true);
+      visitProject(projectId, value, replace);
+      setRequestedProject(projectId);
+      setPosition({ id: projectId, value });
       setSidebarOpen(false);
       closeAgentPopover();
     },
-    [homeProject?.id, closeAgentPopover],
+    [homeId, homePosition, atHome, closeAgentPopover],
   );
   useEffect(() => {
     const restore = () => {
@@ -164,13 +178,17 @@ export function useWorkspaceNavigation(
       if (id) select(id);
       else {
         setRequestedProject(homeFromUrl(startPage));
+        const id = new URLSearchParams(location.search).get("project") ?? homeId;
+        const value = readPosition(id);
+        rememberPosition(id, value);
+        setPosition({ id, value });
         setSidebarOpen(false);
         closeAgentPopover();
       }
     };
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
-  }, [select, startPage, closeAgentPopover]);
+  }, [select, startPage, closeAgentPopover, homeId]);
   // Links to other sessions (message senders, the board, the lead) can
   // outlive the session they point at.
   const workspacesRef = useRef(workspaces);
@@ -178,7 +196,7 @@ export function useWorkspaceNavigation(
   const openWorkspace = useCallback(
     (id: string) => {
       if (workspacesRef.current.some((w) => w.id === id)) onSelectWorkspace(id);
-      else setNotice("That session no longer exists.");
+      else setNotice("该会话已不存在。");
     },
     [onSelectWorkspace, setNotice],
   );
@@ -265,6 +283,7 @@ export function useWorkspaceNavigation(
   return {
     atHome,
     homeProject,
+    homePosition,
     directory,
     goHome,
     activeWsId: atHome ? null : activeWsId,

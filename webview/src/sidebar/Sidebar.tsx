@@ -18,6 +18,8 @@ import { useArchives } from "./useArchives";
 import { RoleTag } from "../workspace/RoleTag";
 import { NameInput } from "../project/NameInput";
 import { AnchoredMenu } from "../shell/AnchoredMenu";
+import type { HistorySearch } from "../shell/useHistorySearch";
+import { HistoryFilters, HistoryResults } from "./HistoryResults";
 
 export interface SidebarFilesPaneConfig {
   workspacesExpanded: boolean;
@@ -40,6 +42,7 @@ export interface SidebarProps {
   finishedStatus: Record<string, "done" | "failed">;
   searchQuery: string;
   searchHits: SearchHit[] | null;
+  historySearch?: HistorySearch;
   systemStatus: SystemStatus | null;
   accounts: string[];
   defaultAccount: string | null;
@@ -159,7 +162,7 @@ export const Sidebar = memo(function Sidebar(p: SidebarProps) {
       <button
         type="button"
         className="task-delete"
-        title={project ? "Delete project" : "Delete"}
+        title={project ? "删除项目" : "删除"}
         onClick={(e) => {
           e.stopPropagation();
           if (project && p.onDeleteProject) p.onDeleteProject(project);
@@ -199,7 +202,7 @@ export const Sidebar = memo(function Sidebar(p: SidebarProps) {
       <div key={g.key} className="ws-group">
         <div
           className={`ws-group-header${g.project ? " ws-group-project" : ""}${leadActive ? " active" : ""}${current ? " current" : ""}${menuOpen ? " menu-open" : ""}`}
-          title={lead ? `Open the lead of ${g.label}` : (g.project?.root ?? g.key)}
+          title={lead ? `打开 ${g.label} 的负责人会话` : (g.project?.root ?? g.key)}
           onClick={() => (lead ? p.onSelect(lead.id) : toggle())}
         >
           {lead && !hasContent ? (
@@ -208,7 +211,7 @@ export const Sidebar = memo(function Sidebar(p: SidebarProps) {
             <button
               type="button"
               className="ws-group-toggle"
-              aria-label={expanded ? `Fold ${g.label}` : `Unfold ${g.label}`}
+              aria-label={expanded ? `收起 ${g.label}` : `展开 ${g.label}`}
               aria-expanded={expanded}
               onClick={(e) => {
                 e.stopPropagation();
@@ -228,7 +231,7 @@ export const Sidebar = memo(function Sidebar(p: SidebarProps) {
           {g.project && renaming === g.project.id ? (
             <NameInput
               name={g.label}
-              label="Project name"
+              label="项目名称"
               className="ws-group-rename"
               onDone={(name) => {
                 setRenaming(null);
@@ -253,9 +256,9 @@ export const Sidebar = memo(function Sidebar(p: SidebarProps) {
             <button
               type="button"
               className="ws-group-add"
-              title={g.project ? `New session in ${g.project.name}` : `New workspace in ${g.key}`}
+              title={g.project ? `在 ${g.project.name} 中新建会话` : `在 ${g.key} 中新建工作区`}
               aria-label={
-                g.project ? `New session in ${g.project.name}` : `New workspace in ${g.key}`
+                g.project ? `在 ${g.project.name} 中新建会话` : `在 ${g.key} 中新建工作区`
               }
               onClick={() => p.onCreateIn(g.project?.root ?? g.key)}
             >
@@ -266,8 +269,8 @@ export const Sidebar = memo(function Sidebar(p: SidebarProps) {
                 <button
                   type="button"
                   className="ws-group-more"
-                  title={`Actions for ${g.label}`}
-                  aria-label={`Actions for ${g.label}`}
+                  title={`${g.label} 的操作`}
+                  aria-label={`${g.label} 的操作`}
                   aria-haspopup="menu"
                   aria-expanded={menuOpen}
                   onClick={(e) => {
@@ -284,7 +287,7 @@ export const Sidebar = memo(function Sidebar(p: SidebarProps) {
                   open={menuOpen}
                   anchorEl={menuOpen ? projectMenu.anchor : null}
                   align="end"
-                  ariaLabel={`${g.label} actions`}
+                  ariaLabel={`${g.label} 的操作`}
                   onClose={() => setProjectMenu(null)}
                 >
                   {lead && leadPreview && p.onOpenWorkspacePreview && (
@@ -297,7 +300,7 @@ export const Sidebar = memo(function Sidebar(p: SidebarProps) {
                       }}
                     >
                       <span className="sidebar-menu-label">
-                        {leadPreview.active ? "Open active preview" : "Open preview"}
+                        {leadPreview.active ? "打开当前预览" : "打开预览"}
                       </span>
                     </button>
                   )}
@@ -310,33 +313,33 @@ export const Sidebar = memo(function Sidebar(p: SidebarProps) {
                         setRenaming(g.project!.id);
                       }}
                     >
-                      <span className="sidebar-menu-label">Rename project</span>
+                      <span className="sidebar-menu-label">重命名项目</span>
                     </button>
                   )}
                   {!shelf && g.project && p.onArchiveProject && (
                     <button
                       type="button"
                       role="menuitem"
-                      title={`Archive ${g.label} with its sessions`}
+                      title={`归档 ${g.label} 及其会话`}
                       onClick={() => {
                         setProjectMenu(null);
                         p.onArchiveProject!(g.project!.id);
                       }}
                     >
-                      <span className="sidebar-menu-label">Archive project</span>
+                      <span className="sidebar-menu-label">归档项目</span>
                     </button>
                   )}
                   {shelf && g.project && p.onRestoreProject && (
                     <button
                       type="button"
                       role="menuitem"
-                      title={`Bring ${g.label} back among the projects`}
+                      title={`恢复项目 ${g.label}`}
                       onClick={() => {
                         setProjectMenu(null);
                         p.onRestoreProject!(g.project!.id);
                       }}
                     >
-                      <span className="sidebar-menu-label">Restore project</span>
+                      <span className="sidebar-menu-label">恢复项目</span>
                     </button>
                   )}
                   {lead && (
@@ -346,7 +349,7 @@ export const Sidebar = memo(function Sidebar(p: SidebarProps) {
                         type="button"
                         role="menuitem"
                         className="sidebar-menu-danger"
-                        title={leadProject ? "Delete project" : "Delete"}
+                        title={leadProject ? "删除项目" : "删除"}
                         onClick={() => {
                           setProjectMenu(null);
                           if (leadProject && p.onDeleteProject) p.onDeleteProject(leadProject);
@@ -354,7 +357,7 @@ export const Sidebar = memo(function Sidebar(p: SidebarProps) {
                         }}
                       >
                         <span className="sidebar-menu-label">
-                          {leadProject ? "Delete project…" : "Delete"}
+                          {leadProject ? "删除项目…" : "删除"}
                         </span>
                       </button>
                     </>
@@ -368,8 +371,8 @@ export const Sidebar = memo(function Sidebar(p: SidebarProps) {
             <button
               type="button"
               className="task-preview-btn ws-group-preview is-active"
-              title={`Open preview · ${leadPreview.branch || leadPreview.label}`}
-              aria-label={`Open preview for ${g.label}`}
+              title={`打开预览 · ${leadPreview.branch || leadPreview.label}`}
+              aria-label={`打开 ${g.label} 的预览`}
               onClick={(e) => {
                 e.stopPropagation();
                 p.onOpenWorkspacePreview!(leadPreview.id, lead.id);
@@ -428,8 +431,8 @@ export const Sidebar = memo(function Sidebar(p: SidebarProps) {
                     <button
                       type="button"
                       className={`task-preview-btn${wp.active ? " is-active" : ""}`}
-                      title={`Open preview · ${wp.branch || wp.label}`}
-                      aria-label={`Open preview for ${ws.name}`}
+                      title={`打开预览 · ${wp.branch || wp.label}`}
+                      aria-label={`打开 ${ws.name} 的预览`}
                       onClick={(e) => {
                         e.stopPropagation();
                         p.onOpenWorkspacePreview!(wp.id, ws.id);
@@ -474,7 +477,7 @@ export const Sidebar = memo(function Sidebar(p: SidebarProps) {
         <section
           ref={wsPaneRef}
           className={`sidebar-pane sidebar-workspaces-pane${workspacesExpanded ? " is-expanded" : " is-collapsed"}`}
-          aria-label="Workspaces"
+          aria-label="工作区"
           style={workspacesStyle}
         >
           <div className="sidebar-pane-header sidebar-header">
@@ -504,9 +507,9 @@ export const Sidebar = memo(function Sidebar(p: SidebarProps) {
               <button
                 type="button"
                 className={`sidebar-pane-icon-btn${showSearch ? " is-active" : ""}`}
-                aria-label="Search messages"
+                aria-label="搜索消息"
                 aria-pressed={showSearch}
-                title="Search messages"
+                title="搜索消息"
                 onClick={() => {
                   if (showSearch) {
                     p.onSearchChange("");
@@ -522,8 +525,8 @@ export const Sidebar = memo(function Sidebar(p: SidebarProps) {
               <button
                 type="button"
                 className="sidebar-pane-icon-btn"
-                title="New workspace"
-                aria-label="New workspace"
+                title="新建工作区"
+                aria-label="新建工作区"
                 onClick={p.onCreate}
               >
                 <Icon name="plus" />
@@ -533,10 +536,10 @@ export const Sidebar = memo(function Sidebar(p: SidebarProps) {
                   ref={headerMoreBtnRef}
                   type="button"
                   className="sidebar-pane-icon-btn"
-                  aria-label="More workspace actions"
+                  aria-label="更多工作区操作"
                   aria-haspopup="menu"
                   aria-expanded={headerMenuOpen}
-                  title="More actions"
+                  title="更多操作"
                   onClick={() => {
                     setProjectMenu(null);
                     setHeaderMenuOpen((o) => !o);
@@ -548,31 +551,31 @@ export const Sidebar = memo(function Sidebar(p: SidebarProps) {
                   open={headerMenuOpen}
                   anchorRef={headerMoreBtnRef}
                   align="end"
-                  ariaLabel="Workspace actions"
+                  ariaLabel="工作区操作"
                   onClose={() => setHeaderMenuOpen(false)}
                 >
                   <button
                     type="button"
                     role="menuitem"
-                    title="Replay rendering demo (synthetic events for visual review)"
+                    title="使用模拟事件回放消息，检查渲染效果"
                     onClick={() => {
                       setHeaderMenuOpen(false);
                       p.onReplayDemo();
                     }}
                   >
-                    <span className="sidebar-menu-label">Replay rendering demo</span>
+                    <span className="sidebar-menu-label">回放渲染演示</span>
                   </button>
                   <button
                     type="button"
                     role="menuitem"
                     className="sidebar-debug"
-                    title="Save a layout debug snapshot (viewport, geometry, DOM) on the server"
+                    title="在服务器上保存视口、页面布局和工作区状态快照"
                     onClick={() => {
                       setHeaderMenuOpen(false);
                       p.onDebugSnapshot();
                     }}
                   >
-                    <span className="sidebar-menu-label">Save debug snapshot</span>
+                    <span className="sidebar-menu-label">保存调试快照</span>
                   </button>
                 </AnchoredMenu>
               </div>
@@ -593,13 +596,14 @@ export const Sidebar = memo(function Sidebar(p: SidebarProps) {
                     setSearchOpen(false);
                   }
                 }}
-                placeholder="Search messages…"
+                aria-label="搜索历史消息"
+                placeholder="搜索历史消息…"
                 autoComplete="off"
               />
               <button
                 type="button"
                 className="search-clear"
-                aria-label="Close message search"
+                aria-label="关闭消息搜索"
                 onClick={() => {
                   p.onSearchChange("");
                   setSearchOpen(false);
@@ -612,33 +616,25 @@ export const Sidebar = memo(function Sidebar(p: SidebarProps) {
 
           {workspacesExpanded && (
             <div className="sidebar-pane-body">
-              {p.searchQuery.trim() ? (
-                <div className="search-results">
-                  {p.searchHits === null ? (
-                    <div className="search-empty">Searching…</div>
-                  ) : p.searchHits.length === 0 ? (
-                    <div className="search-empty">No results</div>
-                  ) : (
-                    p.searchHits.map((r, i) => (
-                      <div
-                        key={i}
-                        className="search-result-item"
-                        onClick={() => p.onJump(r.workspaceId, r.messageId)}
-                      >
-                        <div className="search-result-ws">{r.workspaceName}</div>
-                        <div className="search-result-snippet">{r.snippet}</div>
-                        <div className="search-result-time">
-                          {new Date(r.timestamp).toLocaleString([], {
-                            month: "short",
-                            day: "numeric",
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
+              {showSearch && p.historySearch && !p.historySearch.resultsCollapsed && (
+                <HistoryFilters search={p.historySearch} directory={p.directory} />
+              )}
+              {p.historySearch?.resultsCollapsed && (
+                <button
+                  type="button"
+                  className="search-reopen"
+                  onClick={p.historySearch.showResults}
+                >
+                  查看 {p.searchHits?.length} 条搜索结果
+                </button>
+              )}
+              {p.searchQuery.trim() && !p.historySearch?.resultsCollapsed ? (
+                <HistoryResults
+                  searchHits={p.searchHits}
+                  historySearch={p.historySearch}
+                  connected={p.connected}
+                  onJump={p.onJump}
+                />
               ) : (
                 <div className="task-list">
                   {groups.length === 0 && !hasArchived && (
@@ -657,7 +653,7 @@ export const Sidebar = memo(function Sidebar(p: SidebarProps) {
             className="sidebar-pane-sash"
             role="separator"
             aria-orientation="horizontal"
-            aria-label="Resize workspaces and files"
+            aria-label="调整工作区与文件面板的高度"
             aria-valuemin={filesExpanded ? 20 : 0}
             aria-valuemax={75}
             aria-valuenow={

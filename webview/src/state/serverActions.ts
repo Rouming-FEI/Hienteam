@@ -1,13 +1,18 @@
 import { useCallback } from "react";
-import type { SendMessage } from "../../../shared/protocol/client";
+import type { ClientMessage, SearchFilters, SendMessage } from "../../../shared/protocol/client";
 import type { useConnection } from "./connection";
+
+export interface LatestRequests {
+  search?: Extract<ClientMessage, { type: "search" }>;
+  prefix?: string;
+}
 
 export function useServerActions(
   { send, sendWhenLive }: ReturnType<typeof useConnection>,
   handleServerMessage: (frame: Record<string, unknown>) => void,
   markLoading: (wsId: string) => void,
   setLastError: (message: string | null) => void,
-  latest: React.RefObject<{ query?: string; prefix?: string }>,
+  latest: React.RefObject<LatestRequests>,
 ) {
   return {
     clearError: useCallback(() => setLastError(null), [setLastError]),
@@ -77,9 +82,9 @@ export function useServerActions(
     ),
 
     searchServer: useCallback(
-      (query: string) => {
-        latest.current.query = query;
-        return send({ type: "search", query });
+      (query: string, requestId?: number, filters?: SearchFilters) => {
+        latest.current.search = { type: "search", query, requestId, filters };
+        return send(latest.current.search);
       },
       [latest, send],
     ),

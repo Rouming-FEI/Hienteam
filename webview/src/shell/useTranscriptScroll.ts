@@ -1,42 +1,38 @@
-import { useState, useRef, useEffect, useLayoutEffect, useCallback } from "react";
+import { useRef, useEffect, useLayoutEffect, useCallback } from "react";
 import { type Workspace } from "../state/useServer";
 import type { Server } from "../state/useServer";
-import type { useHistorySearch } from "./useHistorySearch";
+import type { HistorySearch } from "./useHistorySearch";
 
-// Paging back to a search hit: the server's maximum page, and how far back
-// to go before giving up.
+// The largest older page accepted by the server.
 const JUMP_PAGE = 200;
-const JUMP_MAX_PAGES = 10;
 export function useTranscriptScroll(
   activeWs: Workspace | undefined,
   { connected, generation, loadMessages }: Server,
   messagesContainerRef: React.RefObject<HTMLDivElement | null>,
-  { pendingJump, setPendingJump }: ReturnType<typeof useHistorySearch>,
+  { jump, setJump, hitIndex }: HistorySearch,
   setNotice: (msg: string) => void,
   suspendFollowRef?: React.RefObject<boolean>,
 ) {
   const activeWsId = activeWs?.id;
-  const [highlight, setHighlight] = useState<{ wsId: string; msgId: string } | null>(null);
-  const highlightMsgId = highlight?.wsId === activeWsId ? highlight?.msgId : null;
+  const highlightMsgId = jump?.state === "found" && jump.wsId === activeWsId ? jump.msgId : null;
   useEffect(() => {
-    if (!highlight) return;
-    if (highlight.wsId !== activeWsId) {
-      setHighlight(null);
-      return;
-    }
+    if (!jump || !highlightMsgId) return;
     const scroll = setTimeout(
       () =>
         document
-          .getElementById("msg-" + highlight.msgId)
+          .getElementById("msg-" + highlightMsgId)
           ?.scrollIntoView({ behavior: "smooth", block: "center" }),
       100,
     );
-    const clear = setTimeout(() => setHighlight(null), 2100);
+    const clear = setTimeout(
+      () => setJump(jump.fromSearch ? { ...jump, state: "settled" } : null),
+      2100,
+    );
     return () => {
       clearTimeout(scroll);
       clearTimeout(clear);
     };
-  }, [highlight, activeWsId]);
+  }, [jump, highlightMsgId, setJump]);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   // Also on every reconnect: the newest page resyncs in place, without
   // touching the draft or the reader's scroll position.
@@ -63,7 +59,7 @@ export function useTranscriptScroll(
   );
   const onMessagesScroll = useCallback(() => {
     const el = messagesContainerRef.current;
-    if (!el || !activeWs || activeWs.loadingOlder) return;
+    if (!el || !activeWs || activeWs.loadingOlder || jump?.state === "loading") return;
     if (el.scrollTop < 80 && activeWs.hasMore) {
       const oldest = activeWs.messages[0];
       if (oldest) {
@@ -76,7 +72,7 @@ export function useTranscriptScroll(
         loadMessages(activeWs.id, oldest.timestamp);
       }
     }
-  }, [activeWs, loadMessages, messagesContainerRef]);
+  }, [activeWs, loadMessages, messagesContainerRef, jump?.state]);
 
   const firstMsgId = activeWs?.messages[0]?.id;
   useLayoutEffect(() => {
@@ -167,37 +163,34 @@ export function useTranscriptScroll(
     return () => cancelAnimationFrame(frame);
   }, [activeWsId]);
   useEffect(() => {
-    const jump = pendingJump;
     if (!jump) return;
-    if (activeWsId !== jump.wsId) {
+    if (activeWsId !== jump.wsId || (jump.fromSearch && hitIndex < 0)) {
       // The reader went elsewhere: coming back later must not resume it.
-      setPendingJump(null);
+      setJump(null);
       return;
     }
+    if (jump.state !== "loading" && jump.state !== "paused") return;
     if (!connected || !activeWs || !activeWs.messagesLoaded) return;
     if (jump.waitForPage === (activeWs.latestPageTick ?? 0)) return;
     if (activeWs.messages.some((m) => m.id === jump.msgId)) {
-      setPendingJump(null);
-      setHighlight(jump);
+      setJump({ ...jump, state: "found" });
       return;
     }
     if (activeWs.loadingOlder) return;
     const oldest = activeWs.messages[0];
-    if (activeWs.hasMore && oldest && jump.pages < JUMP_MAX_PAGES) {
+    if (!activeWs.hasMore || !oldest) {
+      setJump(jump.fromSearch ? { ...jump, state: "missing" } : null);
+      setNotice("历史记录中找不到这条消息。");
+    } else if (jump.pages >= jump.limit) {
+      if (jump.state !== "paused") setJump({ ...jump, state: "paused" });
+    } else {
       // Prepended pages must not pull the view back to the bottom.
       userScrolledUpRef.current = true;
       stuckToBottomRef.current = false;
       loadMessages(activeWs.id, oldest.timestamp, JUMP_PAGE);
-      setPendingJump({ ...jump, pages: jump.pages + 1 });
-    } else {
-      setPendingJump(null);
-      setNotice(
-        activeWs.hasMore && oldest
-          ? "Reached the 10-page search limit. Older messages no longer load automatically. Scroll up to continue."
-          : "That message is no longer in the history.",
-      );
+      setJump({ ...jump, pages: jump.pages + 1 });
     }
-  }, [pendingJump, activeWsId, activeWs, loadMessages, connected, setPendingJump, setNotice]);
+  }, [jump, hitIndex, activeWsId, activeWs, loadMessages, connected, setJump, setNotice]);
 
   return { messagesEndRef, highlightMsgId, onMessagesScrollTrack };
 }

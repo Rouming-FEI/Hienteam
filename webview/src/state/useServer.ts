@@ -12,7 +12,7 @@ import type {
 import type { PendingEvent } from "./stream";
 import { workspaceReducer, type DetailRequests } from "./workspaceReducer";
 import { projectReducer } from "./projectReducer";
-import { useServerActions } from "./serverActions";
+import { useServerActions, type LatestRequests } from "./serverActions";
 import { useStreamScheduler } from "./streamScheduler";
 import { useConnection } from "./connection";
 export { AUTO_RELOAD, HEARTBEAT_MS, PROBE_TIMEOUT_MS } from "./connection";
@@ -29,7 +29,7 @@ export function useServer() {
     projects: [],
     issues: {},
   });
-  const latest = useRef<{ query?: string; prefix?: string }>({});
+  const latest = useRef<LatestRequests>({});
   const apply = useCallback((batch: PendingEvent[]) => dispatch({ type: "batch", batch }), []);
   const scheduler = useStreamScheduler(apply);
   const markLoading = useCallback((wsId: string) => dispatch({ type: "loading", wsId }), []);
@@ -44,7 +44,12 @@ export function useServer() {
   const [archiveAfterDays, setArchiveAfterDays] = useState<number>(0);
   const [voiceEnabled, setVoiceEnabled] = useState<boolean>(false);
   const [lastError, setLastError] = useState<string | null>(null);
-  const [searchResults, setSearchResults] = useState<{ query: string; hits: SearchHit[] }>({
+  const [searchResults, setSearchResults] = useState<{
+    query: string;
+    requestId?: number;
+    filtersUnsupported?: boolean;
+    hits: SearchHit[];
+  }>({
     query: "",
     hits: [],
   });
@@ -121,10 +126,20 @@ export function useServer() {
           setDefaultAccountState(msg.account ?? null);
           break;
 
-        case "search_results":
-          if (latest.current.query !== undefined && latest.current.query !== msg.query) break;
-          setSearchResults({ query: msg.query, hits: msg.hits });
+        case "search_results": {
+          const request = latest.current.search;
+          if (!request || request.query !== msg.query) break;
+          if (msg.requestId != null && msg.requestId !== request.requestId) break;
+          latest.current.search = undefined;
+          const filtersUnsupported = msg.requestId == null && !!request.filters;
+          setSearchResults({
+            query: msg.query,
+            requestId: request.requestId,
+            filtersUnsupported,
+            hits: filtersUnsupported ? [] : msg.hits,
+          });
           break;
+        }
 
         case "dirs":
           if (latest.current.prefix !== undefined && latest.current.prefix !== msg.prefix) break;
