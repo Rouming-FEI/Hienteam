@@ -514,6 +514,9 @@ describe("ProjectManager", () => {
   it("persists individual failures and consumes each retry once even when the retry fails", async () => {
     const h = await failedDecision();
     const { worker, lead, receipt, retry, target } = h;
+    expect(h.manager.list()[0].missedDecisions).toEqual([
+      { objectiveId: "core/modules", decisionId: "d1" },
+    ]);
     expect(receipt).toMatchObject({
       notified: 1,
       missed: 1,
@@ -538,6 +541,9 @@ describe("ProjectManager", () => {
     const back = new ProjectManager(h.base, h.host);
     try {
       const inspect = { ...target, action: "decisionReceipt" as const };
+      expect(back.list()[0].missedDecisions).toEqual([
+        { objectiveId: "core/modules", decisionId: "d1" },
+      ]);
       expect(await back.reviews.handle(inspect)).toMatchObject({
         recipients: receipt.recipients,
       });
@@ -564,6 +570,7 @@ describe("ProjectManager", () => {
         recipients: [{ state: "sent" }, { state: "queued" }],
       });
       expect(repeated).toMatchObject({ missed: 0 });
+      expect(back.list()[0].missedDecisions).toBeUndefined();
       expect(await back.reviews.handle(retry)).toMatchObject({ missed: 0 });
       expect(await back.reviews.handle(inspect)).toMatchObject({ missed: 0 });
       for (const w of [lead, worker])

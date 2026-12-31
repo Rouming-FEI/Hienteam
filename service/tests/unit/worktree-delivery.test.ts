@@ -117,6 +117,37 @@ function coordinatedPlan(worktrees: boolean) {
   h.start(worktrees);
   return h;
 }
+it.each(["pauseDispatch", "controlPlan"])(
+  "retains the worktree prepared during %s and reuses it on resume",
+  async (action) => {
+    const h = scenario();
+    const area = "plan-abcdefgh";
+    const key = area + "/t1/t1";
+    const pause = (paused: boolean) => {
+      if (action === "pauseDispatch") h.send({ action, paused });
+      else {
+        const { basis } = livePlan(area, h.manager.list()[0].team!, h.objectives());
+        h.send({ action, area, basis, operation: paused ? "pause" : "resume" });
+      }
+    };
+    h.start(true);
+    await Promise.resolve();
+    pause(true);
+    await vi.waitFor(() => expect(h.manager.list()[0].team?.trees?.[key]?.phase).toBe("active"), {
+      timeout: 12000,
+    });
+    const prepared = new TeamStore(h.base).get(h.projectId)!.trees![key];
+    expect(h.workers()).toHaveLength(0);
+    expect(h.git(prepared.cwd, "branch", "--show-current")).toBe(prepared.branch);
+    pause(false);
+    expect((await h.worker(1)).cwd).toBe(prepared.cwd);
+    expect(h.git(h.root, "branch", "--list", "hienteam/*", "--format=%(refname:short)")).toBe(
+      prepared.branch,
+    );
+  },
+  30000,
+);
+
 it("automatically reassigns in the original worktree without losing unfinished edits", async () => {
   const h = coordinatedPlan(true);
   const first = await h.worker(1);

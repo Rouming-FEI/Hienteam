@@ -98,6 +98,68 @@ it("replaces a quota-paused worker on the fallback model and cancels its origina
   expect(h.worker.retryLast(agent.info.id)).toBe(false);
 });
 
+it("reuses only the quota-paused task's slot under a blocking concurrency budget", async () => {
+  const fallback = MODEL_OPTIONS.find((m) => m.id.startsWith("claude"))!.id;
+  const h = await scenario({ fallbackModel: fallback });
+  h.send({ action: "configureBudget", version: 0, rules: { mode: "block", concurrency: 1 } });
+  h.send({ action: "pauseDispatch", paused: true });
+  const agent = h.worker.resolveAgent()!;
+  h.worker.pauseAgent(agent.info.id, Date.now() + 600000, true);
+  await h.fail(h.worker, "usage limit");
+  await withTask(h.call, h.lead);
+  for (const objective_id of [h.oid, "core/modules"]) {
+    await expect(
+      h.call(h.lead, "start_session", {
+        title: "手动派发",
+        cwd: ".",
+        task: "继续",
+        objective_id,
+        task_id: "t1",
+      }),
+    ).rejects.toThrow(/并发/);
+  }
+  expect(agent.retryPending).toBe(true);
+  h.send({ action: "pauseDispatch", paused: false });
+  h.manager.recheckWorkers();
+  expect(h.workers()).toHaveLength(2);
+  const replacement = h.workers()[1];
+  expect(h.objective().tasks[0].session).toBe(replacement.id);
+  expect(replacement.resolveAgent()!.info.model).toBe(fallback);
+  expect(h.worker.retryLast(agent.info.id)).toBe(false);
+  expect(h.team().budgetUsage?.project.concurrency).toBe(1);
+});
+
+it("keeps the quota retry and ownership when the fallback model is blocked", async () => {
+  const fallback = MODEL_OPTIONS.find((m) => m.id.startsWith("claude"))!.id;
+  const h = await scenario({ fallbackModel: fallback });
+  h.send({
+    action: "configureBudget",
+    version: 0,
+    rules: { mode: "block", concurrency: 1, models: [fallback] },
+  });
+  const agent = h.worker.resolveAgent()!;
+  h.worker.pauseAgent(agent.info.id, Date.now() + 600000, true);
+  await h.fail(h.worker, "usage limit");
+  expect(h.workers()).toHaveLength(1);
+  expect(h.objective().tasks[0].session).toBe(h.worker.id);
+  expect(agent.retryPending).toBe(true);
+});
+
+it("does not reuse a user's pending retry for a requested handoff", async () => {
+  const fallback = MODEL_OPTIONS.find((m) => m.id.startsWith("claude"))!.id;
+  const h = await scenario({ fallbackModel: fallback });
+  h.send({ action: "configureBudget", version: 0, rules: { mode: "block", concurrency: 1 } });
+  h.endTurn(h.worker);
+  await h.worker.sendMessage("交接给同事");
+  await h.call(h.worker, "request_handoff", { summary: "补充用例" });
+  const agent = h.worker.resolveAgent()!;
+  h.worker.pauseAgent(agent.info.id, Date.now() + 600000, true);
+  await h.fail(h.worker, "usage limit");
+  expect(h.objective().tasks[0].session).toBe(h.worker.id);
+  expect(h.workers()).toHaveLength(1);
+  expect(agent.retryPending).toBe(true);
+});
+
 it("waits for an explicit handoff turn to end, keeps its notes and checks assignment before recovery", async () => {
   const h = await scenario();
   await h.call(h.worker, "request_handoff", { summary: "已完成表单，剩余验证码接入" });

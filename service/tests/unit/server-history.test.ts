@@ -254,10 +254,17 @@ describe("a real server saving histories", () => {
       ws("ws-b", [msg("b1", "a narwhal in the archive", 900)], 5),
     ]);
     vi.spyOn(console, "log").mockImplementation(() => {});
-    const { search, stop } = await start(base, web);
+    const { search, send, frames, stop } = await start(base, web);
     try {
       expect(await search("NARWHAL")).toEqual(["ws-b/b1"]);
       expect(await search("zeppelin")).toEqual(["ws-a/u1"]);
+      send({ type: "search", query: "zeppelin", filters: { kind: "agent" }, requestId: 42 });
+      await until(() => frames.some((f) => f.requestId === 42), "filtered search");
+      expect(frames.find((f) => f.requestId === 42)).toMatchObject({
+        type: "search_results",
+        query: "zeppelin",
+        hits: [],
+      });
     } finally {
       stop();
     }
